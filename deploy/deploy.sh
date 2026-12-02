@@ -54,12 +54,14 @@ scp "${SSH_OPTS[@]}" site/build.sh "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/bu
 scp "${SSH_OPTS[@]}" site/package.json site/package-lock.json site/eleventy.config.js site/tailwind.config.js "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/"
 scp -r "${SSH_OPTS[@]}" site/src/. "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/src/"
 
-echo "==> Fixing ownership..."
-ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "chown -R folio:folio ${REMOTE_DIR}"
-
 echo "==> Installing site dependencies and building on server..."
 ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" \
   "chmod +x ${REMOTE_DIR}/site/build.sh && cd ${REMOTE_DIR}/site && npm ci && SITE_DIST=${REMOTE_DIR}/site/dist BACKEND_URL=http://localhost:8082 bash build.sh"
+
+# The build above runs as root; hand everything (incl. the fresh site/dist and
+# node_modules) to the service user so its own rebuilds can replace them.
+echo "==> Fixing ownership..."
+ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "chown -R folio:folio ${REMOTE_DIR}"
 
 echo "==> Restarting service..."
 ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "systemctl restart folio"
