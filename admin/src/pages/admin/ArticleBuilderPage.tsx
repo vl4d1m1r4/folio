@@ -38,7 +38,7 @@ export default function ArticleBuilderPage() {
   });
 
   const { data: selectedArticle } = useQuery<Article>({
-    queryKey: ["admin", "articles", selectedArticleId],
+    queryKey: ["admin", "article", selectedArticleId],
     queryFn: () => adminApi.getArticle(selectedArticleId!),
     enabled: selectedArticleId !== null,
     staleTime: 30_000,
