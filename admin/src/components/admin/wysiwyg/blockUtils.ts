@@ -12,6 +12,7 @@ import {
   applyImageDefaults,
   applyVideoDefaults,
   applyButtonDefaults,
+  applyContactFormDefaults,
   applyNavLinksDefaults,
   applySubnavLinksDefaults,
   applySingleNavItemDefaults,
@@ -208,6 +209,7 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "image") applyImageDefaults(config);
   if (type === "video") applyVideoDefaults(config);
   if (type === "button") applyButtonDefaults(config);
+  if (type === "contact-form") applyContactFormDefaults(config);
   if (type === "nav-links") applyNavLinksDefaults(config);
   if (type === "subnav-links") applySubnavLinksDefaults(config);
   if (type === "single-nav-item") applySingleNavItemDefaults(config);
