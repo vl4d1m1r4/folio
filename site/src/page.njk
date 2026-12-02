@@ -13,8 +13,8 @@ permalink: "/{{ item.lang.code }}/{{ item.page.slug }}/index.html"
 {% set lang = langCode %}
 {% set customPage = item.page %}
 
-{% block title %}{{ customPage.meta_title | default(customPage.title) }} — {{ site.name }}{% endblock %}
-{% block description %}{{ customPage.meta_description | default(site.tagline) }}{% endblock %}
+{% block title %}{{ customPage.meta_title or customPage.title }} — {{ site.name }}{% endblock %}
+{% block description %}{{ customPage.meta_description or site.tagline }}{% endblock %}
 
 {% block content %}
 {# Render the block builder sections if any exist, otherwise fall back to body HTML #}
