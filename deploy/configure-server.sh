@@ -75,7 +75,7 @@ EOF
 chmod 600 /etc/folio.env
 
 echo "==> Installing systemd service..."
-cat > /etc/systemd/system/ <<'EOF'
+cat > /etc/systemd/system/folio.service <<'EOF'
 [Unit]
 Description=Folio Blog Server
 After=network.target
