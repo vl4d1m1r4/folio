@@ -1,7 +1,8 @@
 <article class="group flex flex-col overflow-hidden transition-shadow hover:shadow-lg" data-tag="{{ article.tag }}" style="background: var(--color-bg-surface); border-radius: var(--radius-card); border: 1px solid var(--color-border);">
-  {% if article.cover_image_path %}
+  {% set _ci = article | coverImage %}
+  {% if _ci %}
     <a href="/{{ lang }}/articles/{{ article.slug }}.html">
-      <img src="/uploads/{{ article.cover_image_path }}" alt="{{ article.title }}" class="w-full h-48 object-cover" loading="lazy" />
+      <img src="{{ _ci.thumb }}"{% if _ci.srcset %} srcset="{{ _ci.srcset }}" sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"{% endif %}{% if _ci.thumbWidth %} width="{{ _ci.thumbWidth }}" height="{{ _ci.thumbHeight }}"{% endif %} alt="{{ article.title }}" class="w-full h-48 object-cover" loading="lazy" decoding="async" />
     </a>
   {% endif %}
   <div class="flex flex-col flex-1 p-5">

@@ -23,6 +23,13 @@
 {%- set _imgStyle = "" -%}
 {%- if _br and _br > 0 and not cc.aspectRatio -%}{%- set _imgStyle = "border-radius:" + _br + "px;" -%}{%- endif -%}
 
+{# Optional responsive/loading attributes (set by article-image.njk) #}
+{%- set _extra = "" -%}
+{%- if cc.srcset -%}{%- set _extra = _extra + ' srcset="' + (cc.srcset | escape) + '" sizes="' + (cc.sizes | default("100vw") | escape) + '"' -%}{%- endif -%}
+{%- if cc.imgWidth and cc.imgHeight -%}{%- set _extra = _extra + ' width="' + cc.imgWidth + '" height="' + cc.imgHeight + '"' -%}{%- endif -%}
+{%- if cc.eager -%}{%- set _loadAttrs = ' fetchpriority="high"' -%}
+{%- else -%}{%- set _loadAttrs = ' loading="lazy" decoding="async"' -%}{%- endif -%}
+
 {# Wrapper classes — width + height + spacing #}
 {%- set _wCls = [_widthCls, _heightCls] -%}
 {%- set _wCls = (_wCls.push("pt-" + (cc.paddingTop if cc.paddingTop else 0)), _wCls) -%}
@@ -48,8 +55,7 @@
     {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}" tabindex="-1" aria-hidden="true">{%- endif -%}
     <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
          src="{{ cc.src }}"
-         alt="{{ cc.alt if cc.alt else '' }}"
-         loading="lazy"
+         alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{{ _loadAttrs | safe }}
          class="{{ _imgCls | join(' ') }}"{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %} />
     {%- if cc.linkUrl -%}</a>{%- endif -%}
   </div>
@@ -57,7 +63,7 @@
   {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}" tabindex="-1" aria-hidden="true">{%- endif -%}
   <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
        src="{{ cc.src }}"
-       alt="{{ cc.alt if cc.alt else '' }}"
+       alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{% if cc.eager or cc.srcset %}{{ _loadAttrs | safe }}{% endif %}
        class="{{ _imgCls | join(' ') }}"{% if _imgStyle or cc.customStyle %} style="{{ _imgStyle }}{{ cc.customStyle }}"{% endif %} />
   {%- if cc.linkUrl -%}</a>{%- endif -%}
   {%- endif -%}

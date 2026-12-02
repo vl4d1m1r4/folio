@@ -42,6 +42,7 @@
     <div class="grid grid-cols-1 md:grid-cols-{{ _gCols }} gap-{{ _gGap }}">
       {%- for _article in _gridArticles -%}
         {%- set _articleCtx = _article -%}
+        {%- set _articleHero = false -%}
         {%- if _cardTpl -%}
           {%- set b = _cardTpl -%}
           {%- include "partials/blocks/article-card.njk" -%}

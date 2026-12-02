@@ -14,10 +14,41 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
 {% block title %}{{ article.meta_title or article.title }} · {{ site.name }}{% endblock %}
 {% block description %}{{ article.meta_description or article.excerpt }}{% endblock %}
 
+{% block social %}
+{%- set _ci = article | coverImage -%}
+{%- set _pageUrl = ("/" + lang + "/articles/" + article.slug + ".html") | absoluteUrl(site.url) -%}
+{%- set _ogImage = (_ci.og if _ci else "") | absoluteUrl(site.url) -%}
+    <meta property="og:site_name" content="{{ site.name }}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="{{ article.meta_title or article.title }}" />
+    <meta property="og:description" content="{{ article.meta_description or article.excerpt }}" />
+    {%- if _pageUrl %}
+    <meta property="og:url" content="{{ _pageUrl }}" />
+    {%- endif %}
+    {%- if article.published_at %}
+    <meta property="article:published_time" content="{{ article.published_at }}" />
+    {%- endif %}
+    {%- if article.tag %}
+    <meta property="article:tag" content="{{ article.tag }}" />
+    {%- endif %}
+    {%- if _ogImage %}
+    <meta property="og:image" content="{{ _ogImage }}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="{{ article.title }}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="{{ _ogImage }}" />
+    {%- else %}
+    <meta name="twitter:card" content="summary" />
+    {%- endif %}
+{% endblock %}
+
 {% block content %}
 {% set _articleSections = article_layout.byLang[lang] %}
 {% if _articleSections | length %}
   {%- set _articleCtx = article -%}
+  {#- The article-image block renders this page's own cover as the hero image. -#}
+  {%- set _articleHero = true -%}
   {% for block in _articleSections %}
     {% if block.type === "hero" %}
       {% set b = block %}
@@ -93,10 +124,14 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
   </nav>
 
   <!-- Cover image -->
-  {% if article.cover_image_path %}
+  {% set _ci = article | coverImage %}
+  {% if _ci %}
     <img
       id="article-cover"
-      src="/uploads/{{ article.cover_image_path }}"
+      src="{{ _ci.src }}"{% if _ci.width %}
+      width="{{ _ci.width }}"
+      height="{{ _ci.height }}"{% endif %}
+      fetchpriority="high"
       alt="{{ article.title }}"
       class="w-full rounded-xl object-cover mb-10"
       style="max-height: 420px;"

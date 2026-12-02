@@ -1,13 +1,29 @@
 {#
   article-image.njk — sets src/alt/linkUrl/aspectRatio from _articleCtx then delegates to image.njk.
+  When _articleHero is true (set by article.njk) it renders the article page's own cover
+  (full image, fetchpriority=high); otherwise a card image (thumbnail + srcset, lazy).
   All image block properties (objectFit, borderRadius, spacing, etc.) apply via image.njk.
 #}
-{%- if _articleCtx and _articleCtx.cover_image_path -%}
+{%- set _ci = _articleCtx | coverImage -%}
+{%- if _ci -%}
+{%- if _articleHero -%}
+{#- Hero: the article page's own cover — full image, loaded first. -#}
 {%- set b = b | merge({config: b.config | merge({
-  src: "/uploads/" + _articleCtx.cover_image_path,
+  src: _ci.src, imgWidth: _ci.width, imgHeight: _ci.height, eager: true,
   alt: _articleCtx.title,
   linkUrl: "/" + lang + "/articles/" + _articleCtx.slug + ".html",
   aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "16/9"
 })}) -%}
+{%- else -%}
+{#- Card: thumbnail with srcset, lazy-loaded. -#}
+{%- set b = b | merge({config: b.config | merge({
+  src: _ci.thumb, srcset: _ci.srcset,
+  sizes: "(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw",
+  imgWidth: _ci.thumbWidth, imgHeight: _ci.thumbHeight, eager: false,
+  alt: _articleCtx.title,
+  linkUrl: "/" + lang + "/articles/" + _articleCtx.slug + ".html",
+  aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "16/9"
+})}) -%}
+{%- endif -%}
 {%- include "partials/blocks/image.njk" -%}
 {%- endif -%}
