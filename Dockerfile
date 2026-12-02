@@ -18,6 +18,7 @@ RUN go mod download
 COPY backend/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./cmd/server/main.go
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/create-admin ./cmd/create-admin/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/backfill-media ./cmd/backfill-media
 
 # ── Stage 3: Runtime — Node (for Eleventy rebuilds) + Go binary ───────────────
 FROM node:20-alpine
@@ -35,6 +36,7 @@ COPY site/ .
 WORKDIR /app
 COPY --from=go-builder /app/server ./server
 COPY --from=go-builder /app/create-admin ./create-admin
+COPY --from=go-builder /app/backfill-media ./backfill-media
 
 # Config & theme (read by the Go binary at startup)
 COPY config.yaml ./config.yaml

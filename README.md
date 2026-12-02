@@ -7,7 +7,7 @@ A self-hostable, multilingual blog platform you can deploy in minutes.
 ### Content management
 - **Articles** — create and publish posts with a rich-text editor (bold, italic, headings, links, images, lists, tables); cover image, per-language translations, custom slugs, tags, author, and publish date
 - **Custom pages** — build free-form pages with the visual block editor and link them in the navigation
-- **Media library** — upload images and files; JPEG and PNG uploads are resized and converted to WebP when `cwebp` is available
+- **Media library** — upload images and files; JPEG and PNG uploads are resized and converted to WebP when `cwebp` is available, and every image gets a card thumbnail and a 1200×630 social preview image (removed together with the image on delete)
 - **Tags** — manage content tags in Settings → General; reflected live in the article editor and public tag filter
 - **Contact submissions** — view and manage enquiries submitted through the public contact form
 - **Newsletter** — view and export the subscriber list; subscribers opt in via the public unsubscribe page
@@ -234,6 +234,19 @@ docker exec -it <container-name> ./create-admin
 ```
 
 The container name is shown in the ONCE dashboard.
+
+#### Upgrading: generate thumbnails for existing images
+
+Images uploaded before thumbnail support have no card thumbnail or social
+preview image yet. Generate them once (safe to re-run; already-processed
+images are skipped):
+
+```bash
+docker exec -it <container-name> ./backfill-media
+```
+
+Locally: `cd backend && go run ./cmd/backfill-media -db ../data/blog.db -uploads ./uploads`.
+Then trigger a site rebuild (save anything in the admin) so pages pick up the thumbnails.
 
 ### 5. Configure your site
 
