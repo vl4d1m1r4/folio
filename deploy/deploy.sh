@@ -16,6 +16,7 @@ SSH_KEY_FILE="${SSH_KEY_FILE:-}"
 REMOTE_USER="root"
 REMOTE_DIR="/opt/folio"
 REMOTE_BINARY="${REMOTE_DIR}/folio-server"
+REMOTE_BACKFILL="${REMOTE_DIR}/backfill-media"
 
 SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
 [[ -n "$SSH_KEY_FILE" ]] && SSH_OPTS+=(-i "$SSH_KEY_FILE")
@@ -27,6 +28,7 @@ echo "==> Building Go binary and admin UI..."
 cd "${REPO_DIR}"
 mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -C backend -o ../dist/folio-server ./cmd/server/main.go
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -C backend -o ../dist/backfill-media ./cmd/backfill-media
 cd "${REPO_DIR}/admin" && npm run build
 cd "${REPO_DIR}"
 
@@ -34,9 +36,10 @@ echo "==> Creating remote directories..."
 ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" \
   "mkdir -p ${REMOTE_DIR}/admin/dist ${REMOTE_DIR}/site/dist ${REMOTE_DIR}/uploads ${REMOTE_DIR}/data"
 
-echo "==> Uploading binary to ${REMOTE_USER}@${HOST}:${REMOTE_BINARY} ..."
+echo "==> Uploading binaries to ${REMOTE_USER}@${HOST}:${REMOTE_DIR} ..."
 scp "${SSH_OPTS[@]}" dist/folio-server "${REMOTE_USER}@${HOST}:${REMOTE_BINARY}"
-ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "chmod +x ${REMOTE_BINARY}"
+scp "${SSH_OPTS[@]}" dist/backfill-media "${REMOTE_USER}@${HOST}:${REMOTE_BACKFILL}"
+ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "chmod +x ${REMOTE_BINARY} ${REMOTE_BACKFILL}"
 
 echo "==> Uploading config files..."
 scp "${SSH_OPTS[@]}" config.yaml theme.json "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/"
@@ -65,3 +68,5 @@ echo ""
 echo "Deploy complete."
 echo "Check status: ssh ${REMOTE_USER}@${HOST} 'systemctl status folio'"
 echo "Check logs:   ssh ${REMOTE_USER}@${HOST} 'journalctl -u folio -n 50'"
+echo "Thumbnails for images uploaded before this version (safe to re-run):"
+echo "  ssh ${REMOTE_USER}@${HOST} 'sudo -u folio ${REMOTE_BACKFILL} -db ${REMOTE_DIR}/data/blog.db -uploads ${REMOTE_DIR}/uploads'"

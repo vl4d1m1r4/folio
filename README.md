@@ -245,6 +245,9 @@ images are skipped):
 docker exec -it <container-name> ./backfill-media
 ```
 
+On a server deployed with `deploy/deploy.sh`:
+`sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`.
+
 Locally: `cd backend && go run ./cmd/backfill-media` (uses the same `DB_PATH` / `UPLOAD_DIR` defaults as the dev server; pass `-db` / `-uploads` if yours differ).
 Then trigger a site rebuild (save anything in the admin) so pages pick up the thumbnails.
 
