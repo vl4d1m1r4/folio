@@ -96,6 +96,12 @@ type MediaFile struct {
 	MimeType     string    `json:"mime_type"`
 	SizeBytes    int64     `json:"size_bytes"`
 	UploadedAt   time.Time `json:"uploaded_at"`
+	// Dimensions of the stored main file (0 when not a raster image).
+	Width  int `json:"width"`
+	Height int `json:"height"`
+	// Generated variants in the upload dir ('' when none).
+	ThumbFilename string `json:"thumb_filename"`
+	OGFilename    string `json:"og_filename"`
 }
 
 // ── Custom Pages ─────────────────────────────────────────────────────────────

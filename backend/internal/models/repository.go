@@ -490,9 +490,9 @@ func (r *Repository) UnsubscribeByEmail(ctx context.Context, email string) (bool
 
 func (r *Repository) CreateMediaFile(ctx context.Context, m MediaFile) (int64, error) {
 	res, err := r.db.ExecContext(ctx,
-		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes)
-		 VALUES (?, ?, ?, ?)`,
-		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes,
+		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes, m.Width, m.Height, m.ThumbFilename, m.OGFilename,
 	)
 	if err != nil {
 		return 0, err
@@ -507,41 +507,73 @@ func (r *Repository) ListMediaFiles(ctx context.Context, limit, offset int) ([]M
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, filename, original_name, mime_type, size_bytes, uploaded_at
+		SELECT `+mediaCols+`
 		FROM media_files ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	result, err := scanMediaRows(rows)
+	return result, total, err
+}
 
+// ListAllMediaFiles returns every media row ordered by id (used by the backfill).
+func (r *Repository) ListAllMediaFiles(ctx context.Context) ([]MediaFile, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+mediaCols+` FROM media_files ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return scanMediaRows(rows)
+}
+
+// UpdateMediaVariants records the dimensions and generated variant filenames of a media row.
+func (r *Repository) UpdateMediaVariants(ctx context.Context, id int64, width, height int, thumb, og string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE media_files SET width = ?, height = ?, thumb_filename = ?, og_filename = ? WHERE id = ?`,
+		width, height, thumb, og, id,
+	)
+	return err
+}
+
+const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanMediaRow(row rowScanner) (MediaFile, error) {
+	var mf MediaFile
+	var ua string
+	err := row.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua,
+		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename)
+	if err != nil {
+		return mf, err
+	}
+	mf.UploadedAt = parseDateTime(ua)
+	return mf, nil
+}
+
+func scanMediaRows(rows *sql.Rows) ([]MediaFile, error) {
+	defer rows.Close()
 	var result []MediaFile
 	for rows.Next() {
-		var mf MediaFile
-		var ua string
-		if err := rows.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua); err != nil {
-			return nil, 0, err
+		mf, err := scanMediaRow(rows)
+		if err != nil {
+			return nil, err
 		}
-		mf.UploadedAt = parseDateTime(ua)
 		result = append(result, mf)
 	}
-	return result, total, rows.Err()
+	return result, rows.Err()
 }
 
 func (r *Repository) GetMediaFile(ctx context.Context, id int64) (*MediaFile, error) {
-	var mf MediaFile
-	var ua string
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, filename, original_name, mime_type, size_bytes, uploaded_at FROM media_files WHERE id = ?`, id,
-	).Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua)
+	mf, err := scanMediaRow(r.db.QueryRowContext(ctx,
+		`SELECT `+mediaCols+` FROM media_files WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	mf.UploadedAt = parseDateTime(ua)
 	return &mf, nil
 }
 
