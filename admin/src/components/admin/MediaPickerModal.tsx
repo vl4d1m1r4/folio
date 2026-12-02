@@ -151,8 +151,9 @@ export function MediaPickerModal({ mode = "image", onSelect, onClose }: Props) {
                         <div className="h-24 bg-(--color-bg) flex items-center justify-center overflow-hidden">
                           {isImg ? (
                             <img
-                              src={`/uploads/${f.filename}`}
+                              src={`/uploads/${f.thumb_filename || f.filename}`}
                               alt={f.original_name}
+                              loading="lazy"
                               className="h-full w-full object-cover"
                             />
                           ) : (
