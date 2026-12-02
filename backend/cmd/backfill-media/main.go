@@ -36,7 +36,7 @@ func main() {
 	}
 	defer database.Close()
 
-	processed, failed, err := run(context.Background(), models.NewRepository(database), *uploadDir, media.CWebP, os.Stdout)
+	processed, failed, err := media.Backfill(context.Background(), models.NewRepository(database), *uploadDir, media.CWebP, os.Stdout)
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -7,7 +7,9 @@ set -e
 if [ -z "$(ls -A /storage/site-dist 2>/dev/null)" ]; then
     echo "[startup] First run — building initial static site..."
 
-    /app/server &
+    # The temporary server only feeds the initial build; skip its startup media
+    # backfill so its own site rebuild can't race the build below.
+    FOLIO_SKIP_STARTUP_BACKFILL=1 /app/server &
     SERVER_PID=$!
 
     echo "[startup] Waiting for backend to be ready..."

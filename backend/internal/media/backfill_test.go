@@ -1,4 +1,4 @@
-package main
+package media_test
 
 import (
 	"bytes"
@@ -64,7 +64,7 @@ func gifBytes(t *testing.T, w, h int) []byte {
 
 func noWebP(image.Image, string, int) error { return media.ErrWebPUnavailable }
 
-func TestRun_ProcessesAndIsIdempotent(t *testing.T) {
+func TestBackfill_ProcessesAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	repo := newRepo(t)
 	dir := t.TempDir()
@@ -72,7 +72,7 @@ func TestRun_ProcessesAndIsIdempotent(t *testing.T) {
 	gifID := addMedia(t, repo, dir, "b.gif", "image/gif", gifBytes(t, 40, 30))
 	addMedia(t, repo, dir, "c.txt", "text/plain; charset=utf-8", []byte("notes"))
 
-	processed, failed, err := run(ctx, repo, dir, noWebP, io.Discard)
+	processed, failed, err := media.Backfill(ctx, repo, dir, noWebP, io.Discard)
 	if err != nil || processed != 2 || failed != 0 {
 		t.Fatalf("first run = (%d, %d, %v), want (2, 0, nil)", processed, failed, err)
 	}
@@ -85,31 +85,31 @@ func TestRun_ProcessesAndIsIdempotent(t *testing.T) {
 		t.Fatalf("gif row = %+v", g)
 	}
 
-	processed, failed, err = run(ctx, repo, dir, noWebP, io.Discard)
+	processed, failed, err = media.Backfill(ctx, repo, dir, noWebP, io.Discard)
 	if err != nil || processed != 0 || failed != 0 {
 		t.Fatalf("second run = (%d, %d, %v), want (0, 0, nil)", processed, failed, err)
 	}
 }
 
-func TestRun_MissingMainFileCountsAsFailed(t *testing.T) {
+func TestBackfill_MissingMainFileCountsAsFailed(t *testing.T) {
 	repo := newRepo(t)
 	dir := t.TempDir()
 	addMedia(t, repo, dir, "gone.png", "image/png", nil)
 
-	processed, failed, err := run(context.Background(), repo, dir, noWebP, io.Discard)
+	processed, failed, err := media.Backfill(context.Background(), repo, dir, noWebP, io.Discard)
 	if err != nil || processed != 0 || failed != 1 {
 		t.Fatalf("run = (%d, %d, %v), want (0, 1, nil)", processed, failed, err)
 	}
 }
 
-func TestRun_SniffsRowsWithGenericMimeType(t *testing.T) {
+func TestBackfill_SniffsRowsWithGenericMimeType(t *testing.T) {
 	ctx := context.Background()
 	repo := newRepo(t)
 	dir := t.TempDir()
 	// Pre-PR-5 uploads stored the client's Content-Type, e.g. octet-stream.
 	id := addMedia(t, repo, dir, "legacy.png", "application/octet-stream", pngBytes(t, 800, 400))
 
-	processed, failed, err := run(ctx, repo, dir, noWebP, io.Discard)
+	processed, failed, err := media.Backfill(ctx, repo, dir, noWebP, io.Discard)
 	if err != nil || processed != 1 || failed != 0 {
 		t.Fatalf("run = (%d, %d, %v), want (1, 0, nil)", processed, failed, err)
 	}

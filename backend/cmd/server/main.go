@@ -317,6 +317,13 @@ func main() {
 	// Public site — Eleventy static output, catch-all (must be registered last)
 	e.Static("/", siteDistDir)
 
-	// 10. Start
+	// 10. Generate thumbnails/social images for media uploaded before variants
+	// existed (e.g. right after an upgrade), then rebuild the site if needed.
+	// Runs in the background so the site serves immediately.
+	if os.Getenv("FOLIO_SKIP_STARTUP_BACKFILL") == "" {
+		go handlers.StartupMediaBackfill(repo, uploadDir)
+	}
+
+	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))
 }

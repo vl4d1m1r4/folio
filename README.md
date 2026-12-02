@@ -235,21 +235,17 @@ docker exec -it <container-name> ./create-admin
 
 The container name is shown in the ONCE dashboard.
 
-#### Upgrading: generate thumbnails for existing images
+#### Upgrading: thumbnails for existing images
 
-Images uploaded before thumbnail support have no card thumbnail or social
-preview image yet. Generate them once (safe to re-run; already-processed
-images are skipped):
+Images uploaded before thumbnail support get their card thumbnail and social
+preview image automatically: on startup the server processes any images still
+missing them in the background, then rebuilds the site. Nothing to run by hand.
 
-```bash
-docker exec -it <container-name> ./backfill-media
-```
+To run it manually instead (safe to re-run; processed images are skipped):
 
-On a server deployed with `deploy/deploy.sh`:
-`sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`.
-
-Locally: `cd backend && go run ./cmd/backfill-media` (uses the same `DB_PATH` / `UPLOAD_DIR` defaults as the dev server; pass `-db` / `-uploads` if yours differ).
-Then trigger a site rebuild (save anything in the admin) so pages pick up the thumbnails.
+- Docker: `docker exec -it <container-name> ./backfill-media`
+- `deploy/deploy.sh` servers: `sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`
+- Locally: `cd backend && go run ./cmd/backfill-media` (uses the dev server's `DB_PATH` / `UPLOAD_DIR` defaults)
 
 ### 5. Configure your site
 
