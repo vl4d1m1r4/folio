@@ -63,6 +63,19 @@ type PublicArticle struct {
 	Tag             string `json:"tag"`
 	MetaTitle       string `json:"meta_title"`
 	MetaDescription string `json:"meta_description"`
+	// CoverImage carries the cover's generated variants, resolved from media_files.
+	CoverImage CoverImage `json:"cover_image"`
+}
+
+// CoverImage describes an article cover and its generated variants. Src always
+// equals the article's cover_image_path; the other fields are empty/0 when the
+// cover has no matching media row or no variants.
+type CoverImage struct {
+	Src    string `json:"src"`
+	Thumb  string `json:"thumb"`
+	OG     string `json:"og"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
 }
 
 // ContactSubmission is a single contact form entry.

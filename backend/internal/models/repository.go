@@ -214,9 +214,11 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	queryArgs := append(args, limit, offset)
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
-		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description
+		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
+		       `+coverImageCols+`
 		FROM articles a
 		JOIN article_translations t ON t.article_id = a.id
+		`+coverImageJoin+`
 		`+where+`
 		ORDER BY a.created_at DESC LIMIT ? OFFSET ?`,
 		queryArgs...,
@@ -235,9 +237,11 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 		if err := rows.Scan(
 			&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
 			&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
+			&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 		); err != nil {
 			return nil, 0, err
 		}
+		p.CoverImage.Src = p.CoverImagePath
 		p.IsFeatured = isFeatured == 1
 		p.PublishedAt = parseDateTimePtr(publishedAt)
 		p.CreatedAt = parseDateTime(createdAt)
@@ -250,6 +254,13 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	return result, total, nil
 }
 
+// coverImageJoin / coverImageCols resolve an article's cover to its media row.
+// The subquery picks one row per filename so duplicates can never multiply articles.
+const coverImageJoin = `LEFT JOIN media_files m ON m.id = (
+		SELECT id FROM media_files WHERE filename = a.cover_image_path AND a.cover_image_path != '' ORDER BY id DESC LIMIT 1)`
+
+const coverImageCols = `COALESCE(m.thumb_filename, ''), COALESCE(m.og_filename, ''), COALESCE(m.width, 0), COALESCE(m.height, 0)`
+
 // GetPublishedArticleBySlug returns a single published article in the given lang.
 func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCode string) (*PublicArticle, error) {
 	var p PublicArticle
@@ -259,15 +270,18 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
-		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description
+		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
+		       `+coverImageCols+`
 		FROM articles a
 		JOIN article_translations t ON t.article_id = a.id
+		`+coverImageJoin+`
 		WHERE t.slug = ? AND t.lang_code = ?
 		  AND a.published_at IS NOT NULL AND a.published_at <= datetime('now')`,
 		slug, langCode,
 	).Scan(
 		&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
 		&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
+		&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -275,6 +289,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 	if err != nil {
 		return nil, err
 	}
+	p.CoverImage.Src = p.CoverImagePath
 	p.IsFeatured = isFeatured == 1
 	p.PublishedAt = parseDateTimePtr(publishedAt)
 	p.CreatedAt = parseDateTime(createdAt)

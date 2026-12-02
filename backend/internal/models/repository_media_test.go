@@ -3,6 +3,7 @@ package models_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"folio/internal/models"
 )
@@ -54,5 +55,75 @@ func TestUpdateMediaVariants(t *testing.T) {
 	all, err := repo.ListAllMediaFiles(ctx)
 	if err != nil || len(all) != 1 || all[0].OGFilename != "b-og.jpg" || all[0].Height != 600 {
 		t.Fatalf("list all: %+v %v", all, err)
+	}
+}
+
+func createPublishedArticle(t *testing.T, repo *models.Repository, slug, cover string) {
+	t.Helper()
+	published := time.Now().Add(-time.Hour).UTC()
+	_, err := repo.CreateArticle(context.Background(), models.Article{
+		CoverImagePath: cover,
+		PublishedAt:    &published,
+		Translations: []models.ArticleTranslation{
+			{LangCode: "en", Slug: slug, Title: "T", Excerpt: "x", Body: "y"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create article: %v", err)
+	}
+}
+
+func TestPublishedArticle_CoverImageJoined(t *testing.T) {
+	ctx := context.Background()
+	repo := models.NewRepository(openTestDB(t))
+	if _, err := repo.CreateMediaFile(ctx, models.MediaFile{
+		Filename: "x.webp", OriginalName: "x.png", MimeType: "image/webp", SizeBytes: 1,
+		Width: 1920, Height: 1080, ThumbFilename: "x-thumb.webp", OGFilename: "x-og.jpg",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	createPublishedArticle(t, repo, "with-cover", "x.webp")
+	want := models.CoverImage{Src: "x.webp", Thumb: "x-thumb.webp", OG: "x-og.jpg", Width: 1920, Height: 1080}
+
+	a, err := repo.GetPublishedArticleBySlug(ctx, "with-cover", "en")
+	if err != nil || a == nil {
+		t.Fatalf("get: %v %v", a, err)
+	}
+	if a.CoverImage != want {
+		t.Fatalf("by slug cover = %+v, want %+v", a.CoverImage, want)
+	}
+	// Migrations seed example articles, so look ours up by slug.
+	list, _, err := repo.ListPublishedArticles(ctx, "en", "", 50, 0)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	found := false
+	for _, item := range list {
+		if item.Slug == "with-cover" {
+			found = true
+			if item.CoverImage != want {
+				t.Fatalf("list cover = %+v, want %+v", item.CoverImage, want)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("article missing from list")
+	}
+}
+
+func TestPublishedArticle_CoverImageNoMediaRow(t *testing.T) {
+	ctx := context.Background()
+	repo := models.NewRepository(openTestDB(t))
+	createPublishedArticle(t, repo, "orphan-cover", "gone.png")
+
+	a, err := repo.GetPublishedArticleBySlug(ctx, "orphan-cover", "en")
+	if err != nil || a == nil {
+		t.Fatalf("get: %v %v", a, err)
+	}
+	if a.CoverImage != (models.CoverImage{Src: "gone.png"}) {
+		t.Fatalf("cover = %+v, want src only", a.CoverImage)
+	}
+	if a.CoverImagePath != "gone.png" {
+		t.Fatalf("cover_image_path = %q", a.CoverImagePath)
 	}
 }
