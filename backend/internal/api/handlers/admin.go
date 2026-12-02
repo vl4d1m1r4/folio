@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"folio/internal/config"
+	"folio/internal/media"
 	"folio/internal/models"
 
 	"github.com/labstack/echo/v4"
@@ -23,11 +24,21 @@ type AdminHandler struct {
 	repo      *models.Repository
 	cfg       *config.Config
 	uploadDir string
+	// optimize converts the main upload (cwebp in production).
+	optimize imageOptimizer
+	// webp encodes generated thumbnails (cwebp in production).
+	webp media.WebPEncoder
 }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
-	return &AdminHandler{repo: repo, cfg: cfg, uploadDir: uploadDir}
+	return &AdminHandler{
+		repo:      repo,
+		cfg:       cfg,
+		uploadDir: uploadDir,
+		optimize:  optimizeImageWithCWebP,
+		webp:      media.CWebP,
+	}
 }
 
 // triggerSiteRebuild runs site/build.sh asynchronously and returns a channel
@@ -298,7 +309,7 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	}
 	defer src.Close()
 
-	stored, err := storeMediaUpload(src, file.Filename, h.uploadDir, optimizeImageWithCWebP)
+	stored, err := storeMediaUpload(src, file.Filename, h.uploadDir, h.optimize)
 	if err != nil {
 		switch {
 		case errors.Is(err, errUploadTooLarge):
@@ -311,15 +322,25 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		}
 	}
 
+	// Variants are best-effort: a failure here never fails the upload.
+	variants, err := media.Process(h.uploadDir, stored.Filename, h.webp)
+	if err != nil {
+		log.Printf("[media] variants for %q: %v", stored.Filename, err)
+	}
+
 	mf := models.MediaFile{
-		Filename:     stored.Filename,
-		OriginalName: file.Filename,
-		MimeType:     stored.MimeType,
-		SizeBytes:    stored.Size,
+		Filename:      stored.Filename,
+		OriginalName:  file.Filename,
+		MimeType:      stored.MimeType,
+		SizeBytes:     stored.Size,
+		Width:         variants.Width,
+		Height:        variants.Height,
+		ThumbFilename: variants.ThumbFilename,
+		OGFilename:    variants.OGFilename,
 	}
 	id, err := h.repo.CreateMediaFile(c.Request().Context(), mf)
 	if err != nil {
-		_ = os.Remove(stored.Path)
+		media.RemoveFiles(h.uploadDir, stored.Filename, variants.ThumbFilename, variants.OGFilename)
 		return respondError(c, http.StatusInternalServerError, "failed to record media")
 	}
 	mf.ID = id
@@ -339,10 +360,12 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 	if mf == nil {
 		return respondError(c, http.StatusNotFound, "not found")
 	}
-	_ = os.Remove(filepath.Join(h.uploadDir, filepath.Base(mf.Filename)))
+	// Delete the row first so a failed file removal never leaves a row
+	// pointing at missing files; leftover files are only logged.
 	if err := h.repo.DeleteMediaFile(c.Request().Context(), id); err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to delete media")
 	}
+	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
 	return c.NoContent(http.StatusNoContent)
 }
 
