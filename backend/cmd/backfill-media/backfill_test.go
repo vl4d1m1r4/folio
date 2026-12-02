@@ -101,3 +101,20 @@ func TestRun_MissingMainFileCountsAsFailed(t *testing.T) {
 		t.Fatalf("run = (%d, %d, %v), want (0, 1, nil)", processed, failed, err)
 	}
 }
+
+func TestRun_SniffsRowsWithGenericMimeType(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t)
+	dir := t.TempDir()
+	// Pre-PR-5 uploads stored the client's Content-Type, e.g. octet-stream.
+	id := addMedia(t, repo, dir, "legacy.png", "application/octet-stream", pngBytes(t, 800, 400))
+
+	processed, failed, err := run(ctx, repo, dir, noWebP, io.Discard)
+	if err != nil || processed != 1 || failed != 0 {
+		t.Fatalf("run = (%d, %d, %v), want (1, 0, nil)", processed, failed, err)
+	}
+	mf, _ := repo.GetMediaFile(ctx, id)
+	if mf.Width != 800 || mf.ThumbFilename == "" || mf.OGFilename == "" {
+		t.Fatalf("row = %+v, want variants", mf)
+	}
+}

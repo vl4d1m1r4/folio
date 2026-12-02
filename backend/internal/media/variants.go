@@ -10,6 +10,7 @@ import (
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -28,6 +29,14 @@ const (
 	ThumbWebPQuality = 82
 	OGJPEGQuality    = 85
 )
+
+// MaxVariantPixels caps the image size (width × height) that is decoded to
+// generate variants; larger images only get their dimensions recorded. It
+// matches the upload limit in the handlers (a var so tests can lower it).
+var MaxVariantPixels int64 = 100_000_000
+
+// headerBytes is how much of a file is read to sniff its type and EXIF block.
+const headerBytes = 128 << 10
 
 // ErrWebPUnavailable is returned by a WebPEncoder when no WebP encoder can be run.
 var ErrWebPUnavailable = errors.New("webp encoder unavailable")
@@ -52,6 +61,34 @@ var variantTypes = map[string]bool{
 	"image/jpeg": true, "image/png": true, "image/webp": true,
 }
 
+// IsRaster reports whether a content type is a raster image whose dimensions are recorded.
+func IsRaster(contentType string) bool {
+	return rasterTypes[strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0])]
+}
+
+// SniffFile detects the content type of uploadDir/filename from its first bytes.
+func SniffFile(uploadDir, filename string) (string, error) {
+	head, err := readHeader(filepath.Join(uploadDir, filepath.Base(filename)))
+	if err != nil {
+		return "", err
+	}
+	return http.DetectContentType(head), nil
+}
+
+func readHeader(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	buf := make([]byte, headerBytes)
+	n, err := io.ReadFull(f, buf)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
 // NeedsProcessing reports whether the backfill should (re)process a media row.
 func NeedsProcessing(mimeType string, width int, thumb, og string) bool {
 	mimeType = strings.TrimSpace(strings.SplitN(mimeType, ";", 2)[0])
@@ -71,12 +108,12 @@ func NeedsProcessing(mimeType string, width int, thumb, og string) bool {
 func Process(uploadDir, filename string, enc WebPEncoder) (Result, error) {
 	filename = filepath.Base(filename)
 	path := filepath.Join(uploadDir, filename)
-	data, err := os.ReadFile(path)
+	head, err := readHeader(path)
 	if err != nil {
 		return Result{}, fmt.Errorf("read %s: %w", filename, err)
 	}
 
-	contentType := http.DetectContentType(data)
+	contentType := http.DetectContentType(head)
 	if !rasterTypes[contentType] {
 		return Result{}, nil
 	}
@@ -90,8 +127,19 @@ func Process(uploadDir, filename string, enc WebPEncoder) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("decode %s: %w", filename, err)
 	}
+	orientation := 1
+	if contentType == "image/jpeg" {
+		orientation = exifOrientation(head)
+	}
 	res := Result{Width: cfg.Width, Height: cfg.Height}
+	if orientationSwapsAxes(orientation) {
+		res.Width, res.Height = cfg.Height, cfg.Width
+	}
 	if !variantTypes[contentType] {
+		return res, nil
+	}
+	// Decoding allocates ~4 bytes per pixel; skip variants for huge images.
+	if int64(cfg.Width)*int64(cfg.Height) > MaxVariantPixels {
 		return res, nil
 	}
 
@@ -102,6 +150,7 @@ func Process(uploadDir, filename string, enc WebPEncoder) (Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("decode %s: %w", filename, err)
 	}
+	src = applyOrientation(src, orientation)
 
 	base := strings.TrimSuffix(filename, filepath.Ext(filename))
 	var written []string

@@ -275,3 +275,95 @@ func TestCWebP(t *testing.T) {
 		t.Fatalf("mode = %o, want 644", info.Mode().Perm())
 	}
 }
+
+func TestProcess_OverPixelLimitRecordsDimensionsOnly(t *testing.T) {
+	old := MaxVariantPixels
+	MaxVariantPixels = 1000
+	t.Cleanup(func() { MaxVariantPixels = old })
+
+	dir := t.TempDir()
+	writePNG(t, dir, "big.png", 50, 50) // 2500 px > limit
+	called := false
+	enc := func(image.Image, string, int) error { called = true; return nil }
+
+	res, err := Process(dir, "big.png", enc)
+	if err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if res != (Result{Width: 50, Height: 50}) || called {
+		t.Fatalf("result = %+v, encoder called = %v; want dimensions only", res, called)
+	}
+	if names := dirNames(t, dir); len(names) != 1 {
+		t.Fatalf("dir = %v, want only big.png", names)
+	}
+}
+
+// jpegWithOrientation encodes a w×h JPEG whose left half is red and right half
+// blue, then inserts an EXIF APP1 segment carrying the given orientation.
+func jpegWithOrientation(t *testing.T, w, h int, orientation uint16) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			c := color.RGBA{R: 255, A: 255}
+			if x >= w/2 {
+				c = color.RGBA{B: 255, A: 255}
+			}
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	// Big-endian TIFF with one IFD0 entry: Orientation (0x0112), SHORT, count 1.
+	tiff := []byte{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1,
+		0x01, 0x12, 0, 3, 0, 0, 0, 1, byte(orientation >> 8), byte(orientation), 0, 0,
+		0, 0, 0, 0}
+	payload := append([]byte("Exif\x00\x00"), tiff...)
+	seg := []byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}
+	seg = append(seg, payload...)
+	data := buf.Bytes()
+	out := append([]byte{}, data[:2]...) // SOI
+	out = append(out, seg...)
+	return append(out, data[2:]...)
+}
+
+func TestProcess_AppliesEXIFOrientation(t *testing.T) {
+	dir := t.TempDir()
+	// Stored landscape 200×100, Orientation=6 (rotate 90° clockwise to display).
+	if err := os.WriteFile(filepath.Join(dir, "phone.jpg"), jpegWithOrientation(t, 200, 100, 6), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var thumb image.Image
+	enc := func(img image.Image, dst string, _ int) error {
+		thumb = img
+		return os.WriteFile(dst, []byte("RIFF\x00\x00\x00\x00WEBP"), 0644)
+	}
+
+	res, err := Process(dir, "phone.jpg", enc)
+	if err != nil {
+		t.Fatalf("Process: %v", err)
+	}
+	if res.Width != 100 || res.Height != 200 {
+		t.Fatalf("dimensions = %dx%d, want displayed 100x200", res.Width, res.Height)
+	}
+	if thumb.Bounds().Dx() != 100 || thumb.Bounds().Dy() != 200 {
+		t.Fatalf("thumbnail bounds = %v, want 100x200", thumb.Bounds())
+	}
+	// Rotating 90° clockwise puts the stored left (red) half on top.
+	r, _, b, _ := thumb.At(50, 20).RGBA()
+	if r < b {
+		t.Fatalf("top of thumbnail is not red (r=%d b=%d): orientation not applied", r, b)
+	}
+}
+
+func TestEXIFOrientation_NoEXIF(t *testing.T) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 4)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := exifOrientation(buf.Bytes()); got != 1 {
+		t.Fatalf("orientation = %d, want 1", got)
+	}
+}

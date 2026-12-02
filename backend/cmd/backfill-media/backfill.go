@@ -18,7 +18,15 @@ func run(ctx context.Context, repo *models.Repository, uploadDir string, enc med
 		return 0, 0, fmt.Errorf("list media: %w", err)
 	}
 	for _, mf := range files {
-		if !media.NeedsProcessing(mf.MimeType, mf.Width, mf.ThumbFilename, mf.OGFilename) {
+		// Older uploads stored the client's Content-Type (often
+		// application/octet-stream); trust the file's own bytes instead.
+		contentType := mf.MimeType
+		if !media.IsRaster(contentType) {
+			if sniffed, serr := media.SniffFile(uploadDir, mf.Filename); serr == nil {
+				contentType = sniffed
+			}
+		}
+		if !media.NeedsProcessing(contentType, mf.Width, mf.ThumbFilename, mf.OGFilename) {
 			continue
 		}
 		res, perr := media.Process(uploadDir, mf.Filename, enc)
