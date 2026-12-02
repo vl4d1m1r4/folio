@@ -214,9 +214,11 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	queryArgs := append(args, limit, offset)
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
-		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description
+		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
+		       `+coverImageCols+`
 		FROM articles a
 		JOIN article_translations t ON t.article_id = a.id
+		`+coverImageJoin+`
 		`+where+`
 		ORDER BY a.created_at DESC LIMIT ? OFFSET ?`,
 		queryArgs...,
@@ -235,9 +237,11 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 		if err := rows.Scan(
 			&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
 			&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
+			&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 		); err != nil {
 			return nil, 0, err
 		}
+		p.CoverImage.Src = p.CoverImagePath
 		p.IsFeatured = isFeatured == 1
 		p.PublishedAt = parseDateTimePtr(publishedAt)
 		p.CreatedAt = parseDateTime(createdAt)
@@ -250,6 +254,13 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	return result, total, nil
 }
 
+// coverImageJoin / coverImageCols resolve an article's cover to its media row.
+// The subquery picks one row per filename so duplicates can never multiply articles.
+const coverImageJoin = `LEFT JOIN media_files m ON m.id = (
+		SELECT id FROM media_files WHERE filename = a.cover_image_path AND a.cover_image_path != '' ORDER BY id DESC LIMIT 1)`
+
+const coverImageCols = `COALESCE(m.thumb_filename, ''), COALESCE(m.og_filename, ''), COALESCE(m.width, 0), COALESCE(m.height, 0)`
+
 // GetPublishedArticleBySlug returns a single published article in the given lang.
 func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCode string) (*PublicArticle, error) {
 	var p PublicArticle
@@ -259,15 +270,18 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 
 	err := r.db.QueryRowContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
-		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description
+		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
+		       `+coverImageCols+`
 		FROM articles a
 		JOIN article_translations t ON t.article_id = a.id
+		`+coverImageJoin+`
 		WHERE t.slug = ? AND t.lang_code = ?
 		  AND a.published_at IS NOT NULL AND a.published_at <= datetime('now')`,
 		slug, langCode,
 	).Scan(
 		&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
 		&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
+		&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -275,6 +289,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 	if err != nil {
 		return nil, err
 	}
+	p.CoverImage.Src = p.CoverImagePath
 	p.IsFeatured = isFeatured == 1
 	p.PublishedAt = parseDateTimePtr(publishedAt)
 	p.CreatedAt = parseDateTime(createdAt)
@@ -490,9 +505,9 @@ func (r *Repository) UnsubscribeByEmail(ctx context.Context, email string) (bool
 
 func (r *Repository) CreateMediaFile(ctx context.Context, m MediaFile) (int64, error) {
 	res, err := r.db.ExecContext(ctx,
-		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes)
-		 VALUES (?, ?, ?, ?)`,
-		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes,
+		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes, m.Width, m.Height, m.ThumbFilename, m.OGFilename,
 	)
 	if err != nil {
 		return 0, err
@@ -507,41 +522,73 @@ func (r *Repository) ListMediaFiles(ctx context.Context, limit, offset int) ([]M
 	}
 
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, filename, original_name, mime_type, size_bytes, uploaded_at
+		SELECT `+mediaCols+`
 		FROM media_files ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	result, err := scanMediaRows(rows)
+	return result, total, err
+}
 
+// ListAllMediaFiles returns every media row ordered by id (used by the backfill).
+func (r *Repository) ListAllMediaFiles(ctx context.Context) ([]MediaFile, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT `+mediaCols+` FROM media_files ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	return scanMediaRows(rows)
+}
+
+// UpdateMediaVariants records the dimensions and generated variant filenames of a media row.
+func (r *Repository) UpdateMediaVariants(ctx context.Context, id int64, width, height int, thumb, og string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE media_files SET width = ?, height = ?, thumb_filename = ?, og_filename = ? WHERE id = ?`,
+		width, height, thumb, og, id,
+	)
+	return err
+}
+
+const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename`
+
+type rowScanner interface{ Scan(dest ...any) error }
+
+func scanMediaRow(row rowScanner) (MediaFile, error) {
+	var mf MediaFile
+	var ua string
+	err := row.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua,
+		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename)
+	if err != nil {
+		return mf, err
+	}
+	mf.UploadedAt = parseDateTime(ua)
+	return mf, nil
+}
+
+func scanMediaRows(rows *sql.Rows) ([]MediaFile, error) {
+	defer rows.Close()
 	var result []MediaFile
 	for rows.Next() {
-		var mf MediaFile
-		var ua string
-		if err := rows.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua); err != nil {
-			return nil, 0, err
+		mf, err := scanMediaRow(rows)
+		if err != nil {
+			return nil, err
 		}
-		mf.UploadedAt = parseDateTime(ua)
 		result = append(result, mf)
 	}
-	return result, total, rows.Err()
+	return result, rows.Err()
 }
 
 func (r *Repository) GetMediaFile(ctx context.Context, id int64) (*MediaFile, error) {
-	var mf MediaFile
-	var ua string
-	err := r.db.QueryRowContext(ctx,
-		`SELECT id, filename, original_name, mime_type, size_bytes, uploaded_at FROM media_files WHERE id = ?`, id,
-	).Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua)
+	mf, err := scanMediaRow(r.db.QueryRowContext(ctx,
+		`SELECT `+mediaCols+` FROM media_files WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	mf.UploadedAt = parseDateTime(ua)
 	return &mf, nil
 }
 

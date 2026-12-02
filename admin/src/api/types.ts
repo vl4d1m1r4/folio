@@ -60,6 +60,12 @@ export interface MediaFile {
   mime_type: string;
   size_bytes: number;
   uploaded_at: string;
+  /** Dimensions of the stored file; 0 when not a raster image. */
+  width: number;
+  height: number;
+  /** Generated thumbnail / social preview in /uploads; "" when none. */
+  thumb_filename: string;
+  og_filename: string;
 }
 
 // ── Contact / Newsletter ──────────────────────────────────────────────────────

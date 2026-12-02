@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -14,9 +13,9 @@ import (
 	"time"
 
 	"folio/internal/config"
+	"folio/internal/media"
 	"folio/internal/models"
 
-	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 )
 
@@ -25,11 +24,21 @@ type AdminHandler struct {
 	repo      *models.Repository
 	cfg       *config.Config
 	uploadDir string
+	// optimize converts the main upload (cwebp in production).
+	optimize imageOptimizer
+	// webp encodes generated thumbnails (cwebp in production).
+	webp media.WebPEncoder
 }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
-	return &AdminHandler{repo: repo, cfg: cfg, uploadDir: uploadDir}
+	return &AdminHandler{
+		repo:      repo,
+		cfg:       cfg,
+		uploadDir: uploadDir,
+		optimize:  optimizeImageWithCWebP,
+		webp:      media.CWebP,
+	}
 }
 
 // triggerSiteRebuild runs site/build.sh asynchronously and returns a channel
@@ -290,8 +299,7 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "file is required")
 	}
 
-	const maxSize = 20 << 20 // 20 MB
-	if file.Size > maxSize {
+	if file.Size > maxUploadSize {
 		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
 	}
 
@@ -301,31 +309,38 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	}
 	defer src.Close()
 
-	ext := filepath.Ext(file.Filename)
-	filename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
-	dst, err := os.Create(filepath.Join(h.uploadDir, filename))
+	stored, err := storeMediaUpload(src, file.Filename, h.uploadDir, h.optimize)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to save file")
+		switch {
+		case errors.Is(err, errUploadTooLarge):
+			return respondError(c, http.StatusRequestEntityTooLarge, err.Error())
+		case errors.Is(err, errInvalidImage), errors.Is(err, errImageTooLarge):
+			return respondError(c, http.StatusUnsupportedMediaType, err.Error())
+		default:
+			log.Printf("[media] failed to store %q: %v", file.Filename, err)
+			return respondError(c, http.StatusInternalServerError, "failed to save file")
+		}
 	}
-	defer dst.Close()
 
-	if _, err = io.Copy(dst, src); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to write file")
-	}
-
-	ct := file.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "application/octet-stream"
+	// Variants are best-effort: a failure here never fails the upload.
+	variants, err := media.Process(h.uploadDir, stored.Filename, h.webp)
+	if err != nil {
+		log.Printf("[media] variants for %q: %v", stored.Filename, err)
 	}
 
 	mf := models.MediaFile{
-		Filename:     filename,
-		OriginalName: file.Filename,
-		MimeType:     ct,
-		SizeBytes:    file.Size,
+		Filename:      stored.Filename,
+		OriginalName:  file.Filename,
+		MimeType:      stored.MimeType,
+		SizeBytes:     stored.Size,
+		Width:         variants.Width,
+		Height:        variants.Height,
+		ThumbFilename: variants.ThumbFilename,
+		OGFilename:    variants.OGFilename,
 	}
 	id, err := h.repo.CreateMediaFile(c.Request().Context(), mf)
 	if err != nil {
+		media.RemoveFiles(h.uploadDir, stored.Filename, variants.ThumbFilename, variants.OGFilename)
 		return respondError(c, http.StatusInternalServerError, "failed to record media")
 	}
 	mf.ID = id
@@ -345,10 +360,12 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 	if mf == nil {
 		return respondError(c, http.StatusNotFound, "not found")
 	}
-	_ = os.Remove(filepath.Join(h.uploadDir, filepath.Base(mf.Filename)))
+	// Delete the row first so a failed file removal never leaves a row
+	// pointing at missing files; leftover files are only logged.
 	if err := h.repo.DeleteMediaFile(c.Request().Context(), id); err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to delete media")
 	}
+	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
 	return c.NoContent(http.StatusNoContent)
 }
 

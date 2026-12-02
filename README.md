@@ -7,7 +7,7 @@ A self-hostable, multilingual blog platform you can deploy in minutes.
 ### Content management
 - **Articles** — create and publish posts with a rich-text editor (bold, italic, headings, links, images, lists, tables); cover image, per-language translations, custom slugs, tags, author, and publish date
 - **Custom pages** — build free-form pages with the visual block editor and link them in the navigation
-- **Media library** — upload images and files; pick them directly inside the article editor or from any block inspector
+- **Media library** — upload images and files; JPEG and PNG uploads are resized and converted to WebP when `cwebp` is available, and every image gets a card thumbnail and a 1200×630 social preview image (removed together with the image on delete)
 - **Tags** — manage content tags in Settings → General; reflected live in the article editor and public tag filter
 - **Contact submissions** — view and manage enquiries submitted through the public contact form
 - **Newsletter** — view and export the subscriber list; subscribers opt in via the public unsubscribe page
@@ -235,6 +235,18 @@ docker exec -it <container-name> ./create-admin
 
 The container name is shown in the ONCE dashboard.
 
+#### Upgrading: thumbnails for existing images
+
+Images uploaded before thumbnail support get their card thumbnail and social
+preview image automatically: on startup the server processes any images still
+missing them in the background, then rebuilds the site. Nothing to run by hand.
+
+To run it manually instead (safe to re-run; processed images are skipped):
+
+- Docker: `docker exec -it <container-name> ./backfill-media`
+- `deploy/deploy.sh` servers: `sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`
+- Locally: `cd backend && go run ./cmd/backfill-media` (uses the dev server's `DB_PATH` / `UPLOAD_DIR` defaults)
+
 ### 5. Configure your site
 
 Log in at `https://blog.example.com/admin` and use **Settings** to set your
@@ -382,4 +394,3 @@ Requires an Azure AD app registration with the `Mail.Send` application permissio
 ## License
 
 AGPL-3.0 license
-

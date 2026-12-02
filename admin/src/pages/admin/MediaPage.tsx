@@ -86,6 +86,17 @@ export default function MediaPage() {
         Drop images here or click to browse
       </div>
 
+      {uploadMutation.isError && (
+        <div
+          role="alert"
+          className="mb-6 border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+        >
+          {uploadMutation.error instanceof Error
+            ? uploadMutation.error.message
+            : "Upload failed"}
+        </div>
+      )}
+
       {/* Grid */}
       {files.length === 0 ? (
         <div className="text-center text-(--color-muted) text-sm py-12">
@@ -95,7 +106,6 @@ export default function MediaPage() {
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
           {files.map((file) => {
             const isImage = file.mime_type.startsWith("image/");
-            const url = `/uploads/${file.filename}`;
             return (
               <div
                 key={file.id}
@@ -104,8 +114,9 @@ export default function MediaPage() {
                 <div className="h-36 bg-(--color-bg) flex items-center justify-center overflow-hidden">
                   {isImage ? (
                     <img
-                      src={url}
+                      src={`/uploads/${file.thumb_filename || file.filename}`}
                       alt={file.original_name}
+                      loading="lazy"
                       className="h-full w-full object-cover"
                     />
                   ) : (

@@ -11,6 +11,8 @@
   are dispatched via the same include chain as container.njk.
 #}
 {%- set _acc = b.config -%}
+{#- Cards always render card images, even on an article page. -#}
+{%- set _articleHero = false -%}
 
 {# Resolve article context for standalone use #}
 {%- if not _articleCtx and _acc.articleSlug -%}
