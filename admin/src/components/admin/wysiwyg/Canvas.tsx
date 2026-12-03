@@ -185,8 +185,14 @@ export function Canvas({
   // Receive postMessages from iframe
   useEffect(() => {
     function onMessage(e: MessageEvent) {
+      // Only trust messages from our own canvas iframe.
+      if (e.source !== iframeRef.current?.contentWindow) return;
       const msg = e.data;
       if (!msg?.type) return;
+      if (msg.type === "hitTestResult") {
+        onPaletteDrop(msg.dropType as BlockType, (msg.id as string) ?? null);
+        return;
+      }
       if (msg.type === "select") onSelect(msg.id ?? null);
       if (msg.type === "reorder")
         onReorder(msg.fromId, msg.toId, msg.before ?? true);
@@ -231,6 +237,7 @@ export function Canvas({
     onDelete,
     onMoveToContainer,
     onMoveToRoot,
+    onPaletteDrop,
     blocks,
     activeLang,
     mode,
@@ -292,24 +299,24 @@ export function Canvas({
       setIsDragOver(false);
       if (!paletteDragType) return;
 
+      // The canvas iframe is sandboxed (opaque origin), so the parent cannot
+      // read its DOM: ask the iframe which block is under the drop point.
+      // It answers with a "hitTestResult" message handled in onMessage.
       const iframe = iframeRef.current;
-      let targetId: string | null = null;
-
-      if (iframe?.contentDocument) {
-        const rect = iframe.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        const el = iframe.contentDocument.elementFromPoint(
-          x,
-          y,
-        ) as HTMLElement | null;
-        const blockEl = el?.closest?.(
-          "[data-wysiwyg-id]",
-        ) as HTMLElement | null;
-        targetId = blockEl?.dataset?.wysiwygId ?? null;
+      if (!iframe?.contentWindow) {
+        onPaletteDrop(paletteDragType, null);
+        return;
       }
-
-      onPaletteDrop(paletteDragType, targetId);
+      const rect = iframe.getBoundingClientRect();
+      iframe.contentWindow.postMessage(
+        {
+          type: "hitTest",
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          dropType: paletteDragType,
+        },
+        "*",
+      );
     },
     [paletteDragType, onPaletteDrop],
   );
@@ -348,6 +355,9 @@ export function Canvas({
           <iframe
             ref={iframeRef}
             srcDoc={initialSrcdocRef.current}
+            // Never add allow-same-origin: client custom JS runs in here and
+            // must not reach the admin's token or API.
+            sandbox="allow-scripts"
             className="w-full border-none block"
             style={{ height: `${iframeHeight}px`, minHeight: "400px" }}
             title="WYSIWYG Canvas"

@@ -1792,7 +1792,13 @@ function buildInteractionScript(): string {
   },true);
   document.addEventListener('click',function(){window.parent.postMessage({type:'select',id:null},'*');});
   window.addEventListener('message',function(e){
+    if(e.source!==window.parent)return;
     var msg=e.data;if(!msg||!msg.type)return;
+    if(msg.type==='hitTest'){
+      var hit=document.elementFromPoint(msg.x,msg.y);
+      var hb=hit&&hit.closest?hit.closest('[data-wysiwyg-id]'):null;
+      window.parent.postMessage({type:'hitTestResult',id:hb?hb.getAttribute('data-wysiwyg-id'):null,dropType:msg.dropType},'*');
+    }
     if(msg.type==='updateTheme'){
       var ts=document.getElementById('wysiwyg-theme-vars');
       if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.appendChild(ts);}
