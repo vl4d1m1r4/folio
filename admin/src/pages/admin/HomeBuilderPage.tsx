@@ -89,6 +89,7 @@ export default function HomeBuilderPage() {
       mode="home"
       title="Home Page Builder"
       themeVars={themeVars}
+      customCode={settings?.custom_code ?? undefined}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

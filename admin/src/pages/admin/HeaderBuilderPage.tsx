@@ -86,6 +86,7 @@ export default function HeaderBuilderPage() {
       title="Header Builder"
       subtitle="Compose the site header with blocks"
       themeVars={themeVars}
+      customCode={settings?.custom_code ?? undefined}
       themeColors={themeColors}
       languages={languages}
       activeLang={activeLang}

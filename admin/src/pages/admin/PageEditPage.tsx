@@ -380,6 +380,7 @@ function PageForm({
       title={isNew ? "New Page" : t.title || "Edit Page"}
       subtitle={t.slug ? `/${activeLang}/${t.slug}/` : undefined}
       themeVars={themeVars}
+      customCode={settings?.custom_code ?? undefined}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

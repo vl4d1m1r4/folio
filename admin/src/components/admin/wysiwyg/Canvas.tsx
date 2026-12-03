@@ -1,7 +1,8 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { BlockType } from "../../../api/types";
+import type { BlockType, CustomCode } from "../../../api/types";
 import {
   buildSrcdoc,
+  escapeStyleContent,
   renderBlocksHtml,
   type RenderBlock,
   type NavSnapshot,
@@ -29,6 +30,8 @@ interface CanvasProps {
   articleCtx?: ArticleCtx;
   navSnapshot?: NavSnapshot;
   animating?: boolean;
+  /** Settings → Custom Code: CSS + JS applied in the preview (site_html never is). */
+  customCode?: CustomCode;
 }
 
 export function Canvas({
@@ -49,6 +52,7 @@ export function Canvas({
   articleCtx,
   navSnapshot = {},
   animating = false,
+  customCode,
 }: CanvasProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const initialSrcdocRef = useRef<string | null>(null);
@@ -56,6 +60,12 @@ export function Canvas({
   const latestHtmlRef = useRef<string>("");
   const [iframeHeight, setIframeHeight] = useState(600);
   const [isDragOver, setIsDragOver] = useState(false);
+  // Bumped to make React re-apply a rebuilt srcdoc (reloads the iframe).
+  const [, setSrcdocVersion] = useState(0);
+  // The custom JS baked into the current srcdoc; a change requires a reload.
+  const srcdocJsRef = useRef<string>(customCode?.js ?? "");
+  const customCss = customCode?.css ?? "";
+  const customJs = customCode?.js ?? "";
 
   // State for the inline rich-text editor overlay
   type RichEditState = {
@@ -126,8 +136,33 @@ export function Canvas({
       mode,
       navSnapshot,
       articleCtx,
+      customCode,
     );
   }
+
+  // Custom JS changed: rebuild the srcdoc so the script runs from a clean page.
+  useEffect(() => {
+    if (customJs === srcdocJsRef.current) return;
+    srcdocJsRef.current = customJs;
+    initialSrcdocRef.current = buildSrcdoc(
+      blocks,
+      themeVars,
+      activeLang,
+      mode,
+      navSnapshot,
+      articleCtx,
+      customCode,
+    );
+    setSrcdocVersion((v) => v + 1);
+  }, [customJs]);
+
+  // Custom CSS changed: swap the style tag in place.
+  useEffect(() => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      "*",
+    );
+  }, [customCss]);
 
   // Send updated blocks to iframe whenever they change
   useEffect(() => {
@@ -271,6 +306,10 @@ export function Canvas({
       "*",
     );
     iframe.contentWindow.postMessage(
+      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      "*",
+    );
+    iframe.contentWindow.postMessage(
       { type: "updateBlocks", html: latestHtmlRef.current },
       "*",
     );
@@ -278,7 +317,7 @@ export function Canvas({
       { type: "select", id: selectedBlockId },
       "*",
     );
-  }, [selectedBlockId, themeVars]);
+  }, [selectedBlockId, themeVars, customCss]);
 
   // Handle drop from the element palette (via transparent overlay)
   const handlePaletteDragOver = useCallback(

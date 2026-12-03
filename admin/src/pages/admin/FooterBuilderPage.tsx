@@ -95,6 +95,7 @@ export default function FooterBuilderPage() {
           : "Compose the site footer with blocks"
       }
       themeVars={themeVars}
+      customCode={settings?.custom_code ?? undefined}
       themeColors={themeColors}
       languages={languages}
       activeLang={activeLang}

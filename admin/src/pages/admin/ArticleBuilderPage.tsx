@@ -166,6 +166,7 @@ export default function ArticleBuilderPage() {
         ) : undefined
       }
       themeVars={themeVars}
+      customCode={settings?.custom_code ?? undefined}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

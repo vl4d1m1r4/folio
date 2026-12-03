@@ -2,7 +2,7 @@
  * Converts block data into iframe-ready HTML strings.
  * Pure functions — no React imports.
  */
-import type { BlockType } from "../../../api/types";
+import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
@@ -52,8 +52,13 @@ export function buildSrcdoc(
   mode: "home" | "page" | "article" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
+  customCode?: CustomCode,
 ): string {
   const themeStyle = buildThemeStyle(themeVars);
+  const customCss = escapeStyleContent(customCode?.css ?? "");
+  const customJs = (customCode?.js ?? "").trim()
+    ? escapeScriptContent(customCode!.js)
+    : "";
   const blocksHtml = renderBlocksHtml(
     blocks,
     activeLang,
@@ -70,28 +75,9 @@ export function buildSrcdoc(
   <link rel="stylesheet" href="${location.origin}/site-assets/tailwind.css">
   <script src="${location.origin}/site-assets/animations.js" defer></script>
   <script src="${location.origin}/site-assets/slideshow.js" defer></script>
-  <style>
+  <style id="wysiwyg-site-mirror">
     ${themeStyle}
     body { margin: 0; padding: 0; font-family: var(--font-body, system-ui, sans-serif); color: var(--color-text, #111); background-color: var(--color-bg, #fff); }
-    [data-wysiwyg-id] { position: relative; cursor: pointer; transition: outline 80ms; }
-    [data-wysiwyg-id]:hover:not(.wysiwyg-selected) { outline: 1px dashed rgba(59,130,246,0.45); outline-offset: 1px; }
-    .wysiwyg-selected { outline: 2px solid #3b82f6 !important; outline-offset: 1px; }
-    .wysiwyg-selected > .wysiwyg-label { display: flex; }
-    .wysiwyg-label { display: none; position: absolute; top: -22px; left: -2px; background: #3b82f6; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px 4px 0 0; white-space: nowrap; z-index: 9; pointer-events: none; align-items: center; gap: 4px; }
-    .wysiwyg-drop-before { border-top: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-after  { border-bottom: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-left   { border-left: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-right  { border-right: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-inside { outline: 2px dashed #3b82f6 !important; background: rgba(59,130,246,0.04) !important; }
-    [contenteditable="false"] { cursor: inherit; user-select: none; }
-    [contenteditable="true"] { outline: none; cursor: text; }
-    [contenteditable="true"]:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    [data-wysiwyg-content-id]:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
-    #wysiwyg-root-dropzone { display:none; min-height:52px; margin:6px; border-radius:8px; border:2px dashed #d1d5db; align-items:center; justify-content:center; font-size:12px; color:#9ca3af; gap:6px; }
-    #wysiwyg-root-dropzone.dz-visible { display:flex; }
-    #wysiwyg-root-dropzone.dz-active { border-color:#3b82f6; background:rgba(59,130,246,0.05); color:#3b82f6; }
-    .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
-    .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     .contact-form-preview-grid { display:grid; grid-template-columns:repeat(var(--contact-columns,1),minmax(0,1fr)); gap:1rem; }
     @media (max-width:639px) { .contact-form-preview-grid { grid-template-columns:1fr; } }
     .prose p { margin-bottom: .875em; line-height: 1.75; }
@@ -104,8 +90,6 @@ export function buildSrcdoc(
     .prose code { background: #f3f4f6; padding: .1em .3em; border-radius: 4px; font-size: .875em; }
     .prose pre { background: #1f2937; color: #f9fafb; padding: 1em; border-radius: 8px; overflow-x: auto; }
     .prose a { color: var(--color-accent, #3b82f6); text-decoration: underline; }
-    a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
-    .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
     /* Editor mode: keep animation children fully visible; only hide them during preview */
     body:not([data-anim-preview]) .anim-child { opacity: 1 !important; animation: none !important; }
     /* In editor preview h-screen would expand the iframe unboundedly; cap it */
@@ -140,10 +124,37 @@ export function buildSrcdoc(
     @media (max-width:479px) { .gallery-preview-grid { grid-template-columns:1fr; } }
     .gallery-preview-grid[data-columns="1"] { grid-template-columns:1fr; }
   </style>
+  <style id="folio-custom-css">${customCss}</style>
+  <style id="wysiwyg-chrome">
+    /* Editor chrome: after client CSS so it cannot be hidden by it */
+    [data-wysiwyg-id] { position: relative; cursor: pointer; transition: outline 80ms; }
+    [data-wysiwyg-id]:hover:not(.wysiwyg-selected) { outline: 1px dashed rgba(59,130,246,0.45); outline-offset: 1px; }
+    .wysiwyg-selected { outline: 2px solid #3b82f6 !important; outline-offset: 1px; }
+    .wysiwyg-selected > .wysiwyg-label { display: flex; }
+    .wysiwyg-label { display: none; position: absolute; top: -22px; left: -2px; background: #3b82f6; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px 4px 0 0; white-space: nowrap; z-index: 9; pointer-events: none; align-items: center; gap: 4px; }
+    .wysiwyg-drop-before { border-top: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-after  { border-bottom: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-left   { border-left: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-right  { border-right: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-inside { outline: 2px dashed #3b82f6 !important; background: rgba(59,130,246,0.04) !important; }
+    [contenteditable="false"] { cursor: inherit; user-select: none; }
+    [contenteditable="true"] { outline: none; cursor: text; }
+    [contenteditable="true"]:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    [data-wysiwyg-content-id]:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
+    #wysiwyg-root-dropzone { display:none; min-height:52px; margin:6px; border-radius:8px; border:2px dashed #d1d5db; align-items:center; justify-content:center; font-size:12px; color:#9ca3af; gap:6px; }
+    #wysiwyg-root-dropzone.dz-visible { display:flex; }
+    #wysiwyg-root-dropzone.dz-active { border-color:#3b82f6; background:rgba(59,130,246,0.05); color:#3b82f6; }
+    .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
+    .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
+    a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
+    .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
+  </style>
 </head>
 <body>
   <div id="wysiwyg-root">${blocksHtml}</div>
   <script>${buildInteractionScript()}</script>
+  ${customJs ? `<script id="folio-custom-js">${customJs}</script>` : ""}
+  <script>window.__folioFireRender&&window.__folioFireRender();</script>
 </body>
 </html>`;
 }
@@ -1613,6 +1624,11 @@ function socialIconSvg(platform: string): string {
 function buildInteractionScript(): string {
   return `(function(){
   var activeContentId=null,dragFromId=null,selectedId=null;
+  // Settings → Custom Code: client scripts (re)initialise on this event.
+  function fireRender(){
+    try{document.dispatchEvent(new Event('folio:render'));}catch(err){console.error('[folio custom js]',err);}
+  }
+  window.__folioFireRender=fireRender;
   function reportHeight(){
     var h=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,400);
     window.parent.postMessage({type:'height',value:h},'*');
@@ -1745,8 +1761,12 @@ function buildInteractionScript(): string {
     });
     // Text editing: double-click to activate, blur to save, Escape to exit
     document.querySelectorAll('[data-wysiwyg-content-id]').forEach(function(el){
+      // Clean rendered HTML, captured before client JS (folio:render) can mutate it
+      el.__folioClean=el.innerHTML;
       el.addEventListener('dblclick',function(e){
         e.stopPropagation();
+        // Drop client-JS DOM changes so only the user's edits get saved
+        if(el.getAttribute('contenteditable')!=='true'&&el.__folioClean!=null&&el.innerHTML!==el.__folioClean) el.innerHTML=el.__folioClean;
         el.setAttribute('contenteditable','true');
         el.focus();
         // Place caret at the clicked position
@@ -1801,8 +1821,13 @@ function buildInteractionScript(): string {
     }
     if(msg.type==='updateTheme'){
       var ts=document.getElementById('wysiwyg-theme-vars');
-      if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.appendChild(ts);}
+      if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.insertBefore(ts,document.getElementById('folio-custom-css'));}
       ts.textContent=msg.css;
+    }
+    if(msg.type==='updateCustomCss'){
+      var cs=document.getElementById('folio-custom-css');
+      if(!cs){cs=document.createElement('style');cs.id='folio-custom-css';document.head.insertBefore(cs,document.getElementById('wysiwyg-chrome'));}
+      cs.textContent=msg.css;
     }
     if(msg.type==='select'){
       selectedId=msg.id!=null?msg.id:null;
@@ -1816,12 +1841,13 @@ function buildInteractionScript(): string {
       // Re-initialise animation triggers for newly inserted DOM nodes
       if(typeof window.__animInitBlocks === 'function') window.__animInitBlocks();
       if(typeof window.__slideshowInitAll === 'function') window.__slideshowInitAll();
+      fireRender();
       reportHeight();
     }
     if(msg.type==='setContent'){
       var inner=document.querySelector('[data-wysiwyg-content-id="'+msg.id+'"]');
       var target=inner||(document.querySelector('[data-wysiwyg-id="'+msg.id+'"]'));
-      if(target&&document.activeElement!==target) target.innerHTML=msg.html;
+      if(target&&document.activeElement!==target){target.innerHTML=msg.html;if(inner)inner.__folioClean=msg.html;}
     }
   });
   new MutationObserver(function(){reportHeight();}).observe(document.body,{childList:true,subtree:true,attributes:false});
@@ -1831,6 +1857,17 @@ function buildInteractionScript(): string {
 }
 
 // ── Escape helpers ────────────────────────────────────────────────────────────
+
+// Mirror of site/lib/customCode.js — keep in sync.
+/** Stop CSS from closing its own <style> tag. */
+export function escapeStyleContent(css: string): string {
+  return css.replace(/<\/style/gi, (m) => "<\\/" + m.slice(2));
+}
+
+/** Stop JS from closing its own <script> tag. */
+export function escapeScriptContent(js: string): string {
+  return js.replace(/<\/script/gi, (m) => "<\\/" + m.slice(2));
+}
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

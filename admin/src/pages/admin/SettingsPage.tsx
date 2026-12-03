@@ -2022,9 +2022,7 @@ function CustomCodeTab({
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-1">
-          Site-only HTML
-        </label>
+        <label className="block text-sm font-medium mb-1">Site-only HTML</label>
         <textarea
           rows={8}
           spellCheck={false}
