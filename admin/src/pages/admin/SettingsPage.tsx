@@ -6,6 +6,7 @@ import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
 import type {
   AllSettings,
+  CustomCode,
   Language,
   NavLink,
   SocialLink,
@@ -299,6 +300,7 @@ const TABS = [
   "Languages",
   "Translations",
   "Email",
+  "Custom Code",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -357,6 +359,9 @@ export default function SettingsPage() {
   const [uiStrings, setUiStrings] = useState<
     Record<string, Record<string, string>>
   >(settings?.ui_strings ?? {});
+  const [customCode, setCustomCode] = useState<CustomCode>(
+    settings?.custom_code ?? { css: "", js: "", site_html: "" },
+  );
 
   // Sync once loaded
   useEffect(() => {
@@ -368,6 +373,7 @@ export default function SettingsPage() {
     if (settings.theme) setTheme(settings.theme);
     if (settings.languages) setLangs(settings.languages);
     if (settings.ui_strings) setUiStrings(settings.ui_strings);
+    if (settings.custom_code) setCustomCode(settings.custom_code);
   }, [settings]);
 
   // Apply theme CSS variables and load Google Fonts as soon as theme is available,
@@ -387,6 +393,7 @@ export default function SettingsPage() {
       social_links: socialLinks,
       languages: langs,
       ui_strings: uiStrings,
+      custom_code: customCode,
       settings_updated_at: settings?.settings_updated_at,
     } as Partial<AllSettings>);
   }
@@ -480,6 +487,9 @@ export default function SettingsPage() {
           onChange={setSite}
           savedContactEmail={settings?.site?.contactEmail ?? ""}
         />
+      )}
+      {activeTab === "Custom Code" && (
+        <CustomCodeTab value={customCode} onChange={setCustomCode} />
       )}
     </div>
   );
@@ -1937,6 +1947,99 @@ function EmailTab({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── Custom Code tab ───────────────────────────────────────────────────────────
+
+const CUSTOM_CODE_WARNING =
+  "Runs on your public site with full access to the page. Only paste code you trust.";
+
+const JS_EXAMPLE = `document.addEventListener("folio:render", () => {
+  document.querySelectorAll(".my-widget").forEach(init);
+});`;
+
+function CustomCodeTab({
+  value,
+  onChange,
+}: {
+  value: CustomCode;
+  onChange: (v: CustomCode) => void;
+}) {
+  const textareaCls =
+    "w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent) resize-y";
+  const help = "text-xs text-(--color-muted) mt-1";
+  const warn = "text-xs text-(--color-destructive) mt-1";
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-(--color-muted)">
+        Global code shared by every page. Changes take effect on the site after
+        saving and rebuilding.
+      </p>
+
+      <div>
+        <label className="block text-sm font-medium mb-1">Global CSS</label>
+        <textarea
+          rows={12}
+          spellCheck={false}
+          value={value.css}
+          onChange={(e) => onChange({ ...value, css: e.target.value })}
+          placeholder=".card-soft { border-radius: var(--radius-lg); box-shadow: 0 4px 24px #0002; }"
+          className={textareaCls}
+        />
+        <p className={help}>
+          Applies to the site and every editor preview. Loaded after the theme,
+          so it can override it and use variables like{" "}
+          <code className="font-mono">var(--color-accent)</code>. Use these
+          classes in raw HTML inside <strong>text</strong> blocks (rich-text
+          blocks drop classes) or in a block's "CSS classes" field.
+        </p>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-1">
+          Global JavaScript
+        </label>
+        <textarea
+          rows={12}
+          spellCheck={false}
+          value={value.js}
+          onChange={(e) => onChange({ ...value, js: e.target.value })}
+          className={textareaCls}
+        />
+        <p className={help}>
+          Runs on the site and in editor previews. Initialise widgets on the{" "}
+          <code className="font-mono">folio:render</code> event, which fires
+          once on the site and after every change in the editor. In the editor
+          widgets show their initial state (clicks select blocks).
+        </p>
+        <pre className="text-xs font-mono bg-(--color-bg-surface) border border-(--color-border) rounded p-2 mt-1 overflow-x-auto">
+          {JS_EXAMPLE}
+        </pre>
+        <p className={warn}>{CUSTOM_CODE_WARNING}</p>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium mb-1">
+          Site-only HTML
+        </label>
+        <textarea
+          rows={8}
+          spellCheck={false}
+          value={value.site_html}
+          onChange={(e) => onChange({ ...value, site_html: e.target.value })}
+          placeholder='<script async src="https://analytics.example.com/script.js"></script>'
+          className={textareaCls}
+        />
+        <p className={help}>
+          Analytics, tracking pixels, chat widgets. Pasted as-is before{" "}
+          <code className="font-mono">&lt;/body&gt;</code> on every page. Never
+          runs in the editor.
+        </p>
+        <p className={warn}>{CUSTOM_CODE_WARNING}</p>
+      </div>
     </div>
   );
 }
