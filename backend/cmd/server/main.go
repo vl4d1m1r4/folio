@@ -268,6 +268,8 @@ func main() {
 
 	api.POST("/auth/login", authH.Login, loginLimit)
 	api.POST("/auth/refresh", authH.Refresh, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.POST("/auth/logout", authH.Logout)
 
 	// Public config
 	api.GET("/config/languages", publicH.GetLanguages)
