@@ -281,6 +281,7 @@ func main() {
 	api.GET("/config/footer-sections", publicH.GetFooterSections)
 	api.GET("/config/article-layout", publicH.GetArticleLayoutConfig)
 	api.GET("/config/ui-strings", publicH.GetUIStrings)
+	api.GET("/config/custom-code", publicH.GetCustomCode)
 
 	// Public articles
 	api.GET("/articles", publicH.ListArticles)
