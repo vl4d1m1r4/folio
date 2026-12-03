@@ -5,6 +5,7 @@ import type { HomeBlock, Language, NavLink, SocialLink } from "../../api/types";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
 import type { NavSnapshot } from "../../components/admin/wysiwyg/iframeRenderer";
 import { buildFooterPreset } from "../../components/admin/wysiwyg/presets";
+import { normalizeCustomCode } from "../../utils/customCode";
 
 function buildDefaultFooterTemplate(lang: string) {
   return buildFooterPreset(lang);
@@ -95,7 +96,7 @@ export default function FooterBuilderPage() {
           : "Compose the site footer with blocks"
       }
       themeVars={themeVars}
-      customCode={settings?.custom_code ?? undefined}
+      customCode={normalizeCustomCode(settings?.custom_code)}
       themeColors={themeColors}
       languages={languages}
       activeLang={activeLang}

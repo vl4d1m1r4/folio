@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
+import { normalizeCustomCode } from "../../utils/customCode";
 import type {
   AllSettings,
   CustomCode,
@@ -360,7 +361,7 @@ export default function SettingsPage() {
     Record<string, Record<string, string>>
   >(settings?.ui_strings ?? {});
   const [customCode, setCustomCode] = useState<CustomCode>(
-    settings?.custom_code ?? { css: "", js: "", site_html: "" },
+    normalizeCustomCode(settings?.custom_code),
   );
 
   // Sync once loaded
@@ -373,7 +374,8 @@ export default function SettingsPage() {
     if (settings.theme) setTheme(settings.theme);
     if (settings.languages) setLangs(settings.languages);
     if (settings.ui_strings) setUiStrings(settings.ui_strings);
-    if (settings.custom_code) setCustomCode(settings.custom_code);
+    if (settings.custom_code)
+      setCustomCode(normalizeCustomCode(settings.custom_code));
   }, [settings]);
 
   // Apply theme CSS variables and load Google Fonts as soon as theme is available,

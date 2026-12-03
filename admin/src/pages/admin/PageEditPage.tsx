@@ -9,6 +9,7 @@ import type {
   Language,
 } from "../../api/types";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
+import { normalizeCustomCode } from "../../utils/customCode";
 
 function emptyTranslation(langCode: string): PageTranslation {
   return {
@@ -380,7 +381,7 @@ function PageForm({
       title={isNew ? "New Page" : t.title || "Edit Page"}
       subtitle={t.slug ? `/${activeLang}/${t.slug}/` : undefined}
       themeVars={themeVars}
-      customCode={settings?.custom_code ?? undefined}
+      customCode={normalizeCustomCode(settings?.custom_code)}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

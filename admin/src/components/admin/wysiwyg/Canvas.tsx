@@ -166,10 +166,6 @@ export function Canvas({
 
   // Send updated blocks to iframe whenever they change
   useEffect(() => {
-    if (skipUpdateRef.current) {
-      skipUpdateRef.current = false;
-      return;
-    }
     const html = renderBlocksHtml(
       blocks,
       activeLang,
@@ -177,7 +173,13 @@ export function Canvas({
       navSnapshot,
       articleCtx,
     );
+    // Always keep the latest HTML: a srcdoc reload (custom JS change) replays
+    // it in handleLoad, even after an inline edit skipped the push below.
     latestHtmlRef.current = html;
+    if (skipUpdateRef.current) {
+      skipUpdateRef.current = false;
+      return;
+    }
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage({ type: "updateBlocks", html }, "*");

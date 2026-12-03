@@ -9,6 +9,7 @@ import type {
 } from "../../api/types";
 import type { ArticleCtx } from "../../components/admin/wysiwyg/iframeRenderer";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
+import { normalizeCustomCode } from "../../utils/customCode";
 
 export default function ArticleBuilderPage() {
   const [blocks, setBlocks] = useState<HomeBlock[]>([]);
@@ -166,7 +167,7 @@ export default function ArticleBuilderPage() {
         ) : undefined
       }
       themeVars={themeVars}
-      customCode={settings?.custom_code ?? undefined}
+      customCode={normalizeCustomCode(settings?.custom_code)}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

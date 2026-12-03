@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type { HomeBlock, Language } from "../../api/types";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
+import { normalizeCustomCode } from "../../utils/customCode";
 
 export default function HomeBuilderPage() {
   const [blocks, setBlocks] = useState<HomeBlock[]>([]);
@@ -89,7 +90,7 @@ export default function HomeBuilderPage() {
       mode="home"
       title="Home Page Builder"
       themeVars={themeVars}
-      customCode={settings?.custom_code ?? undefined}
+      customCode={normalizeCustomCode(settings?.custom_code)}
       languages={languages}
       activeLang={activeLang}
       onActiveLangChange={setActiveLang}

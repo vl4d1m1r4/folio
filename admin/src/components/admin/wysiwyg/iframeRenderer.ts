@@ -1835,6 +1835,8 @@ function buildInteractionScript(): string {
       });
       el.addEventListener('focus',function(){activeContentId=el.dataset.wysiwygContentId;});
       el.addEventListener('blur',function(){
+        // The saved content is the new clean baseline (no updateBlocks follows a content save)
+        el.__folioClean=el.innerHTML;
         window.parent.postMessage({type:'content',id:el.dataset.wysiwygContentId,html:el.innerHTML},'*');
         el.setAttribute('contenteditable','false');
         activeContentId=null;
