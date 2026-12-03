@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { videoAspectRatio, videoEmbedUrl } from "./lib/video.js";
+import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -291,6 +292,24 @@ export default function (eleventyConfig) {
       const tag = `<style id="folio-theme">:root {\n${vars}\n}</style>`;
       const parts = [fontLinks, fontFaceTag, tag].filter(Boolean);
       return content.replace("</head>", `${parts.join("\n")}\n</head>`);
+    },
+  );
+
+  // ── Custom CSS injection transform ──────────────────────────────────────────
+  // Settings → Custom Code CSS. Registered after "theme-inject" so the tag lands
+  // after #folio-theme and can override Tailwind and theme variables.
+  let _cachedCustomCss = null;
+  eleventyConfig.addTransform(
+    "custom-css-inject",
+    async function (content, outputPath) {
+      if (!outputPath || !outputPath.endsWith(".html")) return content;
+      if (_cachedCustomCss === null) {
+        _cachedCustomCss = (await fetchCustomCode(BACKEND_URL)).css;
+      }
+      if (!_cachedCustomCss.trim()) return content;
+      const tag = `<style id="folio-custom-css">${escapeStyleContent(_cachedCustomCss)}</style>`;
+      // Function replacer: user CSS may contain "$&"-style replacement patterns.
+      return content.replace("</head>", () => `${tag}\n</head>`);
     },
   );
 

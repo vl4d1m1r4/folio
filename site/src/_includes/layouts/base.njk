@@ -40,6 +40,10 @@
     <script src="/site-assets/animations.js" defer></script>
     <script src="/site-assets/slideshow.js" defer></script>
     <script src="/site-assets/gallery.js" defer></script>
+    {# Settings → Custom Code: site-only HTML, global JS, then one folio:render #}
+    {% if customCode.site_html %}{{ customCode.site_html | safe }}{% endif %}
+    {% if customCode.js %}<script id="folio-custom-js">{{ customCode.js | safe }}</script>{% endif %}
+    <script>(function(){function r(){document.dispatchEvent(new Event("folio:render"));}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",r);}else{r();}})();</script>
     {% block scripts %}{% endblock %}
   </body>
 </html>
