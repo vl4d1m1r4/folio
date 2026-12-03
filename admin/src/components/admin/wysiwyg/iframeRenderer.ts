@@ -258,6 +258,68 @@ function blockToHtml(
   articleCtx?: MockArticle | ArticleCtx,
 ): string {
   if (block.visible === false) return "";
+  const html = blockToHtmlInner(
+    block,
+    activeLang,
+    mode,
+    navSnapshot,
+    articleCtx,
+  );
+  // Text-like blocks, buttons and images put customClass on their inner
+  // element themselves (where the site puts it); everything else on the root.
+  return INNER_CLASS_TYPES.has(block.type)
+    ? html
+    : withRootClass(html, customClassOf(block.config));
+}
+
+/** Block types whose renderer applies customClass to an inner element. */
+const INNER_CLASS_TYPES = new Set<string>([
+  "text",
+  "button",
+  "image",
+  "article-title",
+  "article-excerpt",
+  "article-date",
+  "article-tag",
+  "article-image",
+  "nav-links",
+  "subnav-links",
+  "single-nav-item",
+  "social-links",
+  "single-social-link",
+  "article-grid",
+  "article-card",
+]);
+
+/** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
+function customClassOf(c: Record<string, unknown>): string {
+  return typeof c.customClass === "string" ? c.customClass.trim() : "";
+}
+
+/** Append `cls` to the class attribute of the first tag in `html`. */
+function withRootClass(html: string, cls: string): string {
+  if (!cls) return html;
+  const start = html.indexOf("<");
+  const end = html.indexOf(">", start);
+  if (start === -1 || end === -1) return html;
+  const tag = html.slice(start, end + 1);
+  const escaped = escAttr(cls);
+  const newTag = / class="/.test(tag)
+    ? tag.replace(
+        / class="([^"]*)"/,
+        (_m, v: string) => ` class="${v ? v + " " : ""}${escaped}"`,
+      )
+    : tag.replace(/\s*\/?>$/, (m) => ` class="${escaped}"${m}`);
+  return html.slice(0, start) + newTag + html.slice(end + 1);
+}
+
+function blockToHtmlInner(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article",
+  navSnapshot: NavSnapshot,
+  articleCtx?: MockArticle | ArticleCtx,
+): string {
   switch (block.type) {
     case "container":
       return containerToHtml(block, activeLang, mode, navSnapshot, articleCtx);
@@ -336,9 +398,7 @@ function videoToHtml(
   const ratio = allowedRatios.has(c.aspectRatio as string)
     ? (c.aspectRatio as string)
     : "16 / 9";
-  const idAttr = c.elementId
-    ? ` id="${escAttr(c.elementId as string)}"`
-    : "";
+  const idAttr = c.elementId ? ` id="${escAttr(c.elementId as string)}"` : "";
   const customStyle = (c.customStyle as string) || "";
   const label = `<span class="wysiwyg-label">Video</span>`;
 
@@ -362,9 +422,9 @@ function galleryToHtml(block: RenderBlock): string {
     Math.max(120, Number(c.imageHeight) || 280),
   );
   const items = Array.isArray(c.items)
-    ? (c.items as Array<{ src?: string; alt?: string; caption?: string }>).filter(
-        (item) => item.src,
-      )
+    ? (
+        c.items as Array<{ src?: string; alt?: string; caption?: string }>
+      ).filter((item) => item.src)
     : [];
   const label = `<span class="wysiwyg-label">▦ Gallery</span>`;
   const elementId = (c.elementId as string) || "";
@@ -678,7 +738,7 @@ function articleImageHtml(block: RenderBlock, ctx?: MockArticle): string {
     return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-image"${idAttr} class="${escAttr(allWrapCls)}" style="${escAttr(imgWrapStyle)}"${animDataAttr}>
       <span class="wysiwyg-label">↗ Article Image</span>
       <div style="position:relative;width:100%;padding-bottom:${pct}%;overflow:hidden;border-radius:${br}px;">
-        <img src="${escAttr(ctx.cover)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:${escAttr(fit)};" />
+        <img src="${escAttr(ctx.cover)}" alt=""${customClassOf(c) ? ` class="${escAttr(customClassOf(c))}"` : ""} style="position:absolute;inset:0;width:100%;height:100%;object-fit:${escAttr(fit)};" />
       </div>
     </div>`;
   }
@@ -765,7 +825,7 @@ function buildArticleTextCls(
 
   const allStyle = dynStyle.join("") + customStyle;
   return {
-    classAttr: cls.filter(Boolean).join(" "),
+    classAttr: [...cls, customClassOf(c)].filter(Boolean).join(" "),
     styleAttr: allStyle ? ` style="${escAttr(allStyle)}"` : "",
   };
 }
@@ -1160,7 +1220,7 @@ function textToHtml(
 
   if (maxWidth) dynStyle.push(`max-width:${maxWidth};`);
 
-  const classAttr = cls.filter(Boolean).join(" ");
+  const classAttr = [...cls, customClassOf(c)].filter(Boolean).join(" ");
   const allStyle = dynStyle.join("") + customStyle;
   const styleAttr = allStyle ? ` style="${escAttr(allStyle)}"` : "";
   const idAttr = elementId ? ` id="${escAttr(elementId)}"` : "";
@@ -1268,7 +1328,7 @@ function buttonToHtml(block: RenderBlock): string {
   const animData = anim.cls ? ` ${anim.data}` : "";
   const wrapStyle = anim.style ? ` style="${escAttr(anim.style)}"` : "";
 
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="button" class="${escAttr(wrapCls.join(" "))}"${wrapStyle}${animData}><span class="wysiwyg-label">⬤ Button</span><a${btnIdAttr} href="${escAttr(href)}" target="${escAttr(target)}" class="${escAttr(btnCls.join(" "))}"${btnStyleAttr}>${escHtml(label)}</a></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="button" class="${escAttr(wrapCls.join(" "))}"${wrapStyle}${animData}><span class="wysiwyg-label">⬤ Button</span><a${btnIdAttr} href="${escAttr(href)}" target="${escAttr(target)}" class="${escAttr([...btnCls, customClassOf(c)].filter(Boolean).join(" "))}"${btnStyleAttr}>${escHtml(label)}</a></div>`;
 }
 
 // ── Image ─────────────────────────────────────────────────────────────────────
@@ -1322,7 +1382,7 @@ function imageToHtml(block: RenderBlock): string {
     return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="block-placeholder ${escAttr(wrapCls.join(" "))}"><span class="wysiwyg-label">⬛ Image</span><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Select an image in the inspector</span></div>`;
   }
 
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span><img${imgIdAttr} src="${escAttr(src)}" alt="${alt}" class="${escAttr(imgCls.join(" "))}"${imgStyleAttr} /></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span><img${imgIdAttr} src="${escAttr(src)}" alt="${alt}" class="${escAttr([...imgCls, customClassOf(c)].filter(Boolean).join(" "))}"${imgStyleAttr} /></div>`;
 }
 
 // ── Rich text inline renderer ────────────────────────────────────────────────
@@ -1395,9 +1455,7 @@ function contactFormToHtml(
   const showLastName = c.showLastName !== false;
   const showCompany = c.showCompany !== false;
   const showPhone = c.showPhone !== false;
-  const idAttr = c.elementId
-    ? ` id="${escAttr(String(c.elementId))}"`
-    : "";
+  const idAttr = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
   const customStyle = (c.customStyle as string) || "";
   const field = (
     name: string,

@@ -19,6 +19,7 @@ import { NavBlockInspector } from "./NavBlockInspector";
 import { videoEmbedUrl } from "./videoEmbed";
 import {
   SpacingSection,
+  CustomClassSection,
   ElementIdSection,
   CustomStyleSection,
 } from "./InspectorShared";
@@ -170,6 +171,7 @@ function BlockTypeFields({
           </label>
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -224,6 +226,7 @@ function BlockTypeFields({
           )}
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -405,6 +408,7 @@ function BlockTypeFields({
 
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -438,6 +442,7 @@ function BlockTypeFields({
           </div>
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -471,6 +476,7 @@ function BlockTypeFields({
           />
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -490,6 +496,7 @@ function BlockTypeFields({
           <div className="p-3 space-y-0 divide-y divide-(--color-border)">
             <SpacingSection config={block.config} onChange={onConfigChange} />
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -546,6 +553,7 @@ function BlockTypeFields({
           )}
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -565,6 +573,7 @@ function BlockTypeFields({
           />
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}
@@ -603,6 +612,7 @@ function BlockTypeFields({
           />
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
+            <CustomClassSection config={block.config} onChange={onConfigChange} />
             <CustomStyleSection
               config={block.config}
               onChange={onConfigChange}

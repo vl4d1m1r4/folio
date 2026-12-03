@@ -563,6 +563,34 @@ export function ElementIdSection({
   );
 }
 
+// ── CustomClassSection ────────────────────────────────────────────────────────
+// Extra CSS classes on the rendered element, defined in Settings → Custom Code.
+
+export function CustomClassSection({
+  config: c,
+  onChange,
+}: {
+  config: Record<string, unknown>;
+  onChange: (key: string, value: unknown) => void;
+}) {
+  return (
+    <div className="py-3">
+      <p className={sLabel}>CSS classes</p>
+      <p className="text-[11px] text-(--color-muted) mb-1.5">
+        Use classes defined in Settings → Custom Code.
+      </p>
+      <input
+        type="text"
+        value={(c.customClass as string) ?? ""}
+        onChange={(e) => onChange("customClass", e.target.value || null)}
+        placeholder="e.g. card-soft highlight"
+        className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm font-mono bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+        spellCheck={false}
+      />
+    </div>
+  );
+}
+
 // ── CustomStyleSection ────────────────────────────────────────────────────────
 // Raw inline CSS appended directly to the element's style attribute.
 

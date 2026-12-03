@@ -38,7 +38,7 @@
 {%- set _inSlideshow = true -%}
 
 <div {% if cc.elementId %}id="{{ cc.elementId }}"{% endif %}
-     class="relative overflow-hidden {{ _wClass }} {{ _hClass }}"
+     class="relative overflow-hidden {{ _wClass }} {{ _hClass }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"
      data-slideshow
      data-slideshow-id="{{ b.id }}"
      data-slideshow-transition="{{ _transition }}"

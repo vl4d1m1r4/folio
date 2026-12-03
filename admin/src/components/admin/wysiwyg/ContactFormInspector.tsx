@@ -1,6 +1,10 @@
 import type { HomeBlock, PageBlock } from "../../../api/types";
 import { Field } from "../blockShared";
-import { CustomStyleSection, ElementIdSection } from "./InspectorShared";
+import {
+  CustomClassSection,
+  CustomStyleSection,
+  ElementIdSection,
+} from "./InspectorShared";
 
 interface Props {
   block: HomeBlock | PageBlock;
@@ -152,6 +156,7 @@ export function ContactFormInspector({
             config={block.config}
             onChange={onConfigChange}
           />
+          <CustomClassSection config={block.config} onChange={onConfigChange} />
           <CustomStyleSection
             config={block.config}
             onChange={onConfigChange}

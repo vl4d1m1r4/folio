@@ -3,9 +3,9 @@
 {%- set columns = 2 if cc.columns === 2 else 1 -%}
 {%- set rows = cc.messageRows if cc.messageRows and cc.messageRows >= 3 and cc.messageRows <= 12 else 5 -%}
 {%- if _inContainer -%}
-<div data-contact-block class="w-full"{% if cc.elementId %} id="{{ cc.elementId | escape }}"{% endif %}{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %}>
+<div data-contact-block class="w-full{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if cc.elementId %} id="{{ cc.elementId | escape }}"{% endif %}{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %}>
 {%- else -%}
-<section data-contact-block class="w-full max-w-3xl mx-auto px-6 py-10"{% if cc.elementId %} id="{{ cc.elementId | escape }}"{% endif %}{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %}>
+<section data-contact-block class="w-full max-w-3xl mx-auto px-6 py-10{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if cc.elementId %} id="{{ cc.elementId | escape }}"{% endif %}{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %}>
 {%- endif %}
   <div class="mb-6">
     {% if cc.title %}<h2 class="text-3xl font-bold mb-2" style="color:var(--color-text);">{{ cc.title }}</h2>{% endif %}

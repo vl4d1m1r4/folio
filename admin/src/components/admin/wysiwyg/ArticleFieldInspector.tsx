@@ -1,6 +1,7 @@
 import { TextInspector } from "./TextInspector";
 import {
   SpacingSection,
+  CustomClassSection,
   ElementIdSection,
   CustomStyleSection,
   sLabel,
@@ -141,6 +142,7 @@ function ArticleImageSettings({
         </div>
         <SpacingSection config={c} onChange={onConfigChange} />
         <ElementIdSection config={c} onChange={onConfigChange} />
+        <CustomClassSection config={c} onChange={onConfigChange} />
         <CustomStyleSection config={c} onChange={onConfigChange} />
       </div>
       <AnimationSection config={c} onConfigChange={onConfigChange} />

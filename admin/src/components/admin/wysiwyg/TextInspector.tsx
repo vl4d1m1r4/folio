@@ -4,6 +4,7 @@ import {
   TypographySection,
   SpacingSection,
   SizingSection,
+  CustomClassSection,
   ElementIdSection,
   CustomStyleSection,
 } from "./InspectorShared";
@@ -146,6 +147,7 @@ export function TextInspector({
 
         {/* Element ID */}
         <ElementIdSection config={c} onChange={onConfigChange} />
+        <CustomClassSection config={c} onChange={onConfigChange} />
 
         {/* Custom Style */}
         <CustomStyleSection config={c} onChange={onConfigChange} />

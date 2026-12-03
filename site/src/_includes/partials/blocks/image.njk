@@ -56,7 +56,7 @@
     <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
          src="{{ cc.src }}"
          alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{{ _loadAttrs | safe }}
-         class="{{ _imgCls | join(' ') }}"{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %} />
+         class="{{ _imgCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %} />
     {%- if cc.linkUrl -%}</a>{%- endif -%}
   </div>
   {%- else -%}
@@ -64,7 +64,7 @@
   <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
        src="{{ cc.src }}"
        alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{% if cc.eager or cc.srcset %}{{ _loadAttrs | safe }}{% endif %}
-       class="{{ _imgCls | join(' ') }}"{% if _imgStyle or cc.customStyle %} style="{{ _imgStyle }}{{ cc.customStyle }}"{% endif %} />
+       class="{{ _imgCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if _imgStyle or cc.customStyle %} style="{{ _imgStyle }}{{ cc.customStyle }}"{% endif %} />
   {%- if cc.linkUrl -%}</a>{%- endif -%}
   {%- endif -%}
 </div>

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { MediaPickerModal } from "../MediaPickerModal";
 import {
   SpacingSection,
+  CustomClassSection,
   ElementIdSection,
   CustomStyleSection,
 } from "./InspectorShared";
@@ -154,6 +155,7 @@ export function ImageInspector({
 
         {/* Element ID */}
         <ElementIdSection config={c} onChange={onConfigChange} />
+        <CustomClassSection config={c} onChange={onConfigChange} />
 
         {/* Custom Style */}
         <CustomStyleSection config={c} onChange={onConfigChange} />
