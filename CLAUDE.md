@@ -31,7 +31,7 @@ go test ./internal/models -run TestName      # single test
 go run ./cmd/create-admin/main.go            # create an admin user
 ```
 
-Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no frontend tests.
+Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no admin tests. Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
 
 Site: `npm run build` builds Tailwind CSS and then Eleventy. The build fetches all its data from a running backend (`BACKEND_URL`, default `http://localhost:8080`), so start the backend first.
 
@@ -55,6 +55,10 @@ CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then th
 3. The public render: `site/src/_includes/partials/blocks/<type>.njk`, dispatched by type in `site/src/page.njk`, `index.njk` and related templates
 
 Block styling uses Tailwind classes that are built dynamically. The site keeps them through safelist patterns in `site/tailwind.config.js`, so a new dynamic class family needs a safelist entry there. The admin preview loads the site's built `tailwind.css`, `animations.js` and `slideshow.js` from `site/src/site-assets/`.
+
+The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-scripts"` so that admin-authored custom JS can't reach the admin token or API. Never add `allow-same-origin`. The parent can't read the iframe's DOM, so all communication goes through `postMessage` (for example the `hitTest` / `hitTestResult` round-trip for palette drops). Blocks that support `elementId` also take `customClass`, which goes on the same element in both the `.njk` template and `iframeRenderer.ts`.
+
+**Global custom code.** Settings → Custom Code stores `custom_code` = `{css, js, site_html}`, served by `GET /api/v1/config/custom-code`. On the site, the `custom-css-inject` transform in `eleventy.config.js` adds the CSS after `#folio-theme`, and `base.njk` adds `site_html`, then the JS, then a single `folio:render` event. The canvas gets the same CSS and JS (never `site_html`) and fires `folio:render` again after every block update, so client scripts should initialize on that event. Escaping helpers live in `site/lib/customCode.js` and are mirrored in `iframeRenderer.ts`.
 
 **Theming.** Theme JSON is flattened into CSS custom properties (`--color-*`, `--font-*`, `--radius-*`) and injected as `<style id="folio-theme">`. The Eleventy config does this from `/api/v1/config/theme`, and a Vite plugin in `admin/vite.config.ts` does it from `theme.json`. Use these variables instead of hard-coded colors and fonts, e.g. `className="text-(--color-accent)"` in admin.
 
