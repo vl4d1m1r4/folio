@@ -1705,8 +1705,12 @@ function buildInteractionScript(): string {
     try{document.dispatchEvent(new Event('folio:render'));}catch(err){console.error('[folio custom js]',err);}
   }
   window.__folioFireRender=fireRender;
+  var lastHeight=0,resizeBudget=5;
+  function reportHeightFresh(){resizeBudget=5;reportHeight();}
   function reportHeight(){
     var h=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,400);
+    if(h===lastHeight) return;
+    lastHeight=h;
     window.parent.postMessage({type:'height',value:h},'*');
   }
   // Returns true if targetEl is the same as or a DOM descendant of the element
@@ -1920,7 +1924,7 @@ function buildInteractionScript(): string {
       if(typeof window.__animInitBlocks === 'function') window.__animInitBlocks();
       if(typeof window.__slideshowInitAll === 'function') window.__slideshowInitAll();
       fireRender();
-      reportHeight();
+      reportHeightFresh();
     }
     if(msg.type==='setContent'){
       var inner=document.querySelector('[data-wysiwyg-content-id="'+msg.id+'"]');
@@ -1928,7 +1932,23 @@ function buildInteractionScript(): string {
       if(target&&document.activeElement!==target){target.innerHTML=msg.html;if(inner)inner.__folioClean=msg.html;}
     }
   });
-  new MutationObserver(function(){reportHeight();}).observe(document.body,{childList:true,subtree:true,attributes:false});
+  new MutationObserver(function(){reportHeightFresh();}).observe(document.body,{childList:true,subtree:true,attributes:false});
+  // Content also grows without DOM mutations (images and fonts loading,
+  // custom CSS/JS, animations). Report every size change, or the canvas
+  // iframe ends up shorter than its content and shows its own scrollbar.
+  // Content sized in vh grows with the iframe, which would loop forever, so
+  // the observer may only grow the canvas a few times in a row. Any real
+  // change (mutation, block update, load) resets the budget.
+  if(typeof ResizeObserver==='function') new ResizeObserver(function(){
+    if(resizeBudget<=0) return;
+    var before=lastHeight;
+    reportHeight();
+    if(lastHeight>before) resizeBudget--;
+  }).observe(document.body);
+  window.addEventListener('load',reportHeightFresh);
+  // Each image/iframe that finishes loading (load doesn't bubble; capture it).
+  document.addEventListener('load',reportHeightFresh,true);
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(reportHeightFresh);
   bindInteractions();
   reportHeight();
 })();`;
