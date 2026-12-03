@@ -1,13 +1,15 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { BlockType } from "../../../api/types";
+import type { BlockType, CustomCode } from "../../../api/types";
 import {
   buildSrcdoc,
+  escapeStyleContent,
   renderBlocksHtml,
   type RenderBlock,
   type NavSnapshot,
   type ArticleCtx,
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
+import { canvasThemeCss } from "../../../utils/theme";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
@@ -29,6 +31,8 @@ interface CanvasProps {
   articleCtx?: ArticleCtx;
   navSnapshot?: NavSnapshot;
   animating?: boolean;
+  /** Settings → Custom Code: CSS + JS applied in the preview (site_html never is). */
+  customCode?: CustomCode;
 }
 
 export function Canvas({
@@ -49,6 +53,7 @@ export function Canvas({
   articleCtx,
   navSnapshot = {},
   animating = false,
+  customCode,
 }: CanvasProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const initialSrcdocRef = useRef<string | null>(null);
@@ -56,6 +61,12 @@ export function Canvas({
   const latestHtmlRef = useRef<string>("");
   const [iframeHeight, setIframeHeight] = useState(600);
   const [isDragOver, setIsDragOver] = useState(false);
+  // Bumped to make React re-apply a rebuilt srcdoc (reloads the iframe).
+  const [, setSrcdocVersion] = useState(0);
+  // The custom JS baked into the current srcdoc; a change requires a reload.
+  const srcdocJsRef = useRef<string>(customCode?.js ?? "");
+  const customCss = customCode?.css ?? "";
+  const customJs = customCode?.js ?? "";
 
   // State for the inline rich-text editor overlay
   type RichEditState = {
@@ -126,15 +137,36 @@ export function Canvas({
       mode,
       navSnapshot,
       articleCtx,
+      customCode,
     );
   }
 
+  // Custom JS changed: rebuild the srcdoc so the script runs from a clean page.
+  useEffect(() => {
+    if (customJs === srcdocJsRef.current) return;
+    srcdocJsRef.current = customJs;
+    initialSrcdocRef.current = buildSrcdoc(
+      blocks,
+      themeVars,
+      activeLang,
+      mode,
+      navSnapshot,
+      articleCtx,
+      customCode,
+    );
+    setSrcdocVersion((v) => v + 1);
+  }, [customJs]);
+
+  // Custom CSS changed: swap the style tag in place.
+  useEffect(() => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      "*",
+    );
+  }, [customCss]);
+
   // Send updated blocks to iframe whenever they change
   useEffect(() => {
-    if (skipUpdateRef.current) {
-      skipUpdateRef.current = false;
-      return;
-    }
     const html = renderBlocksHtml(
       blocks,
       activeLang,
@@ -142,7 +174,13 @@ export function Canvas({
       navSnapshot,
       articleCtx,
     );
+    // Always keep the latest HTML: a srcdoc reload (custom JS change) replays
+    // it in handleLoad, even after an inline edit skipped the push below.
     latestHtmlRef.current = html;
+    if (skipUpdateRef.current) {
+      skipUpdateRef.current = false;
+      return;
+    }
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage({ type: "updateBlocks", html }, "*");
@@ -185,8 +223,14 @@ export function Canvas({
   // Receive postMessages from iframe
   useEffect(() => {
     function onMessage(e: MessageEvent) {
+      // Only trust messages from our own canvas iframe.
+      if (e.source !== iframeRef.current?.contentWindow) return;
       const msg = e.data;
       if (!msg?.type) return;
+      if (msg.type === "hitTestResult") {
+        onPaletteDrop(msg.dropType as BlockType, (msg.id as string) ?? null);
+        return;
+      }
       if (msg.type === "select") onSelect(msg.id ?? null);
       if (msg.type === "reorder")
         onReorder(msg.fromId, msg.toId, msg.before ?? true);
@@ -231,25 +275,18 @@ export function Canvas({
     onDelete,
     onMoveToContainer,
     onMoveToRoot,
+    onPaletteDrop,
     blocks,
     activeLang,
     mode,
   ]);
-
-  // Build theme CSS string from themeVars
-  function buildThemeCss(vars: Record<string, string>): string {
-    const lines = Object.entries(vars)
-      .map(([k, v]) => `  ${k}: ${v};`)
-      .join("\n");
-    return `:root {\n${lines}\n}`;
-  }
 
   // Push updated theme vars into the iframe whenever they change
   useEffect(() => {
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage(
-      { type: "updateTheme", css: buildThemeCss(themeVars) },
+      { type: "updateTheme", css: canvasThemeCss(themeVars) },
       "*",
     );
   }, [themeVars]);
@@ -260,7 +297,11 @@ export function Canvas({
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage(
-      { type: "updateTheme", css: buildThemeCss(themeVars) },
+      { type: "updateTheme", css: canvasThemeCss(themeVars) },
+      "*",
+    );
+    iframe.contentWindow.postMessage(
+      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
       "*",
     );
     iframe.contentWindow.postMessage(
@@ -271,7 +312,7 @@ export function Canvas({
       { type: "select", id: selectedBlockId },
       "*",
     );
-  }, [selectedBlockId, themeVars]);
+  }, [selectedBlockId, themeVars, customCss]);
 
   // Handle drop from the element palette (via transparent overlay)
   const handlePaletteDragOver = useCallback(
@@ -292,24 +333,24 @@ export function Canvas({
       setIsDragOver(false);
       if (!paletteDragType) return;
 
+      // The canvas iframe is sandboxed (opaque origin), so the parent cannot
+      // read its DOM: ask the iframe which block is under the drop point.
+      // It answers with a "hitTestResult" message handled in onMessage.
       const iframe = iframeRef.current;
-      let targetId: string | null = null;
-
-      if (iframe?.contentDocument) {
-        const rect = iframe.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        const el = iframe.contentDocument.elementFromPoint(
-          x,
-          y,
-        ) as HTMLElement | null;
-        const blockEl = el?.closest?.(
-          "[data-wysiwyg-id]",
-        ) as HTMLElement | null;
-        targetId = blockEl?.dataset?.wysiwygId ?? null;
+      if (!iframe?.contentWindow) {
+        onPaletteDrop(paletteDragType, null);
+        return;
       }
-
-      onPaletteDrop(paletteDragType, targetId);
+      const rect = iframe.getBoundingClientRect();
+      iframe.contentWindow.postMessage(
+        {
+          type: "hitTest",
+          x: e.clientX - rect.left,
+          y: e.clientY - rect.top,
+          dropType: paletteDragType,
+        },
+        "*",
+      );
     },
     [paletteDragType, onPaletteDrop],
   );
@@ -348,6 +389,9 @@ export function Canvas({
           <iframe
             ref={iframeRef}
             srcDoc={initialSrcdocRef.current}
+            // Never add allow-same-origin: client custom JS runs in here and
+            // must not reach the admin's token or API.
+            sandbox="allow-scripts"
             className="w-full border-none block"
             style={{ height: `${iframeHeight}px`, minHeight: "400px" }}
             title="WYSIWYG Canvas"

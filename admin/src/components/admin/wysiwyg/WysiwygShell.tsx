@@ -7,6 +7,7 @@ import {
 } from "react";
 import type {
   BlockType,
+  CustomCode,
   HomeBlock,
   Language,
   NavLink,
@@ -41,6 +42,8 @@ export interface WysiwygShellProps {
   title: string;
   subtitle?: ReactNode;
   themeVars: Record<string, string>;
+  /** Settings → Custom Code, applied in the canvas preview. */
+  customCode?: CustomCode;
   languages: Language[];
   activeLang: string;
   onActiveLangChange: (code: string) => void;
@@ -73,6 +76,7 @@ export function WysiwygShell({
   title,
   subtitle,
   themeVars,
+  customCode,
   languages,
   activeLang,
   onActiveLangChange,
@@ -585,6 +589,7 @@ export function WysiwygShell({
           activeLang={activeLang}
           mode={mode}
           themeVars={themeVars}
+          customCode={customCode}
           viewportMode={viewportMode}
           onSelect={setSelectedBlockId}
           onReorder={handleReorder}

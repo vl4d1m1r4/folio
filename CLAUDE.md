@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Folio is a self-hostable, multilingual blog platform made of three modules shipped as one Docker image:
+
+| Module    | Root       | Stack                                                   |
+| --------- | ---------- | ------------------------------------------------------- |
+| `backend` | `backend/` | Go 1.25, Echo v4, SQLite (`modernc.org/sqlite`, no CGO) |
+| `admin`   | `admin/`   | React 19, TypeScript, Vite, TanStack Query, Tailwind v4 |
+| `site`    | `site/`    | Eleventy 3, Nunjucks, **Tailwind v3** (`tailwind.config.js`) |
+
+## Commands
+
+```bash
+cp .env.example .env          # JWT_SECRET is required or the server exits
+make setup                    # npm install (admin, site), go mod tidy, create admin user
+make dev                      # backend (:$PORT, default 8080) + Eleventy dev server (:8081)
+cd admin && npm run dev       # admin UI on :5173 (proxies /api and /uploads to :8080); not started by make dev
+make build                    # Go binary -> dist/, admin -> admin/dist, site -> site/dist
+make docker-up / docker-down
+```
+
+Backend (run from `backend/`):
+```bash
+go vet ./...
+go test ./...
+go test ./internal/models -run TestName      # single test
+go run ./cmd/create-admin/main.go            # create an admin user
+```
+
+Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no admin tests. Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
+
+Site: `npm run build` builds Tailwind CSS and then Eleventy. The build fetches all its data from a running backend (`BACKEND_URL`, default `http://localhost:8080`), so start the backend first.
+
+CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then the admin `npm run build`, then a site build against a backend it starts itself.
+
+## Architecture
+
+**Request flow.** A single Go server (`backend/cmd/server/main.go`) serves everything:
+- `/api/v1/*`: public read endpoints (`/config/*`, `/articles`, `/pages`, forms) and JWT-protected `/api/v1/admin/*`
+- `/admin/*`: the built React SPA (`ADMIN_DIST`), with an `index.html` fallback
+- `/uploads`: the media files
+- `/`: the static Eleventy output (`SITE_DIST`), registered last as the catch-all
+
+**Content → static site.** The public site is fully static. Saving content in the admin calls `triggerSiteRebuild()` (`backend/internal/api/handlers/admin.go`), which runs `site/build.sh` in a goroutine. That script builds into a temp dir and swaps it atomically into `$SITE_DIST`; keep the swap logic intact if you change it. Never block the HTTP response on the rebuild. The Eleventy data files in `site/src/_data/*.js` each fetch one backend endpoint at build time. To expose new data to the site, add an API endpoint and a matching `_data` file.
+
+**Config seeding.** `config.yaml` and `theme.json` (repo root) are read **only on first boot**. `seedSettings()` in `main.go` copies them, along with the default `nav_links`, `header_sections`, `home_sections`, `ui_strings` and so on, into the `site_settings` key-value table. After that the DB is the source of truth. `themes/*.json` holds the four bundled presets.
+
+**Block system (the cross-module part).** The home page, header, footer and custom pages are trees of blocks (`{id, type, visible, order, config, translations, children}`) stored as JSON in settings or the pages table. One block type is implemented in three places, and all three must stay in sync:
+1. Admin definitions and defaults: `admin/src/components/admin/blockShared.tsx`, with an inspector in `admin/src/components/admin/wysiwyg/*Inspector.tsx`
+2. The admin canvas preview: `admin/src/components/admin/wysiwyg/iframeRenderer.ts` turns blocks into HTML for the iframe, mirroring the Nunjucks output
+3. The public render: `site/src/_includes/partials/blocks/<type>.njk`, dispatched by type in `site/src/page.njk`, `index.njk` and related templates
+
+Block styling uses Tailwind classes that are built dynamically. The site keeps them through safelist patterns in `site/tailwind.config.js`, so a new dynamic class family needs a safelist entry there. The admin preview loads the site's built `tailwind.css`, `animations.js` and `slideshow.js` from `site/src/site-assets/`.
+
+The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-scripts"` so that admin-authored custom JS can't reach the admin token or API. Never add `allow-same-origin`. The parent can't read the iframe's DOM, so all communication goes through `postMessage` (for example the `hitTest` / `hitTestResult` round-trip for palette drops). Blocks that support `elementId` also take `customClass`, which goes on the same element in both the `.njk` template and `iframeRenderer.ts`.
+
+**Global custom code.** Settings → Custom Code stores `custom_code` = `{css, js, site_html}`, served by `GET /api/v1/config/custom-code`. On the site, the `custom-css-inject` transform in `eleventy.config.js` adds the CSS after `#folio-theme`, and `base.njk` adds `site_html`, then the JS, then a single `folio:render` event. The canvas gets the same CSS and JS (never `site_html`) and fires `folio:render` again after every block update, so client scripts should initialize on that event. Escaping helpers live in `site/lib/customCode.js` and are mirrored in `iframeRenderer.ts`.
+
+**Theming.** Theme JSON is flattened into CSS custom properties (`--color-*`, `--font-*`, `--radius-*`) and injected as `<style id="folio-theme">`. The Eleventy config does this from `/api/v1/config/theme`, and a Vite plugin in `admin/vite.config.ts` does it from `theme.json`. Use these variables instead of hard-coded colors and fonts, e.g. `className="text-(--color-accent)"` in admin.
+
+## Backend conventions
+
+- No ORM: raw SQL and manual scanning in `internal/models/repository.go`.
+- Migrations are numbered SQL files in `internal/db/migrations/` (`004_*.sql`, …). They are embedded and applied automatically on `db.Open`.
+- Send responses through `respondError(c, code, msg)` / `msgResponse(c, code, msg)`, and paginate with `paginationParams(c)`.
+- Optimistic concurrency: article updates take `knownUpdatedAt`, and settings writes go through `SetSettingIfFresh`, which compares against `MAX(updated_at)`. Handlers turn `ErrStaleWrite` into a 409. See `repository_concurrency_test.go`.
+- Uploads are flat, UUID-named files in `$UPLOAD_DIR` with no subdirectories.
+- Path resolution depends on the working directory. In dev the server runs from `backend/` and finds `../config.yaml` and `../site/build.sh`. In Docker, `CONFIG_PATH`, `SITE_BUILD_SCRIPT`, `ADMIN_DIST` and `SITE_DIST` are set explicitly.
+
+## Admin conventions
+
+- Call the API through `adminApi.*` in `src/api/client.ts`. It adds the JWT (stored in `localStorage` as `blog_admin_token`) and redirects on a 401. Auth state lives in `AuthContext`.
+- TanStack Query keys start with `["admin", ...]` for authenticated data. Public data has no prefix, e.g. `["languages"]`.
+- Vite `base` is `/admin/` to match the production mount path.
+
+## Commits
+
+Use Conventional Commits: `<type>(<scope>): <description>` with a lowercase type. Scopes are `backend`, `admin` and `site`; omit the scope for cross-cutting changes. Types are `feat`, `fix`, `perf`, `refactor`, `docs`, `chore`, `ci`, `test`, `style` and `build`. Only `feat`, `fix` and `perf` reach the changelog, which git-cliff generates (`cliff.toml`). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Releases are cut by pushing a `vX.Y.Z[-beta.N]` tag, which builds and publishes the image to ghcr.io.
+
+Design specs and implementation plans for past features are in `docs/superpowers/`.

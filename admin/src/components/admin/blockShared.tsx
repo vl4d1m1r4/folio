@@ -1187,6 +1187,24 @@ export function ContainerBlockEditor({
           </p>
         </div>
 
+        {/* CSS classes */}
+        <div>
+          <label className="block text-[11px] text-(--color-muted) mb-1">
+            CSS classes
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. card-soft highlight"
+            value={(c.customClass as string) ?? ""}
+            onChange={(e) => setConfig("customClass", e.target.value || null)}
+            className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono"
+            spellCheck={false}
+          />
+          <p className="text-[10px] text-(--color-muted) mt-1">
+            Use classes defined in Settings → Custom Code.
+          </p>
+        </div>
+
         {/* Custom style */}
         <div>
           <label className="block text-[11px] text-(--color-muted) mb-1">

@@ -79,7 +79,7 @@
 {%- endif -%}
 {%- set _bgStyle = (_bgStyle + (cc.customStyle if cc.customStyle else "")) -%}
 
-<div {% if cc.elementId %}id="{{ cc.elementId }}"{% endif %} class="flex {{ _dir }}{{ _wrap }} {{ _wClass }}{{ _hClass }} {{ _jus }} {{ _ali }} {{ _gap }} {{ _pad }} {{ _mar }} {{ _xCls | join(' ') }} {{ _proseCls }}"
+<div {% if cc.elementId %}id="{{ cc.elementId }}"{% endif %} class="flex {{ _dir }}{{ _wrap }} {{ _wClass }}{{ _hClass }} {{ _jus }} {{ _ali }} {{ _gap }} {{ _pad }} {{ _mar }} {{ _xCls | join(' ') }} {{ _proseCls }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"
   {%- if cc.animation and cc.animation !== "none" %} data-anim-trigger="{{ cc.animTrigger if cc.animTrigger else 'scroll' }}" data-anim-once="{{ 'false' if cc.animOnce === false else 'true' }}"{% endif %}
   style="{% if cc.animation and cc.animation !== 'none' %}--anim-duration:{{ cc.animDuration if cc.animDuration else 600 }}ms;--anim-easing:{{ cc.animEasing if cc.animEasing else 'ease-out' }};--anim-delay:{{ cc.animDelay if cc.animDelay else 0 }}ms;{% endif %}{{ _wStyle }}{{ _hStyle }}{{ _bgStyle }}">
   {{ _articleCtx.body | safe }}

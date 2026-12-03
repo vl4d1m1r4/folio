@@ -254,6 +254,13 @@ export interface HomeBlock {
   children?: HomeBlock[];
 }
 
+/** Settings → Custom Code: global CSS/JS for the site and editor previews. */
+export interface CustomCode {
+  css: string;
+  js: string;
+  site_html: string;
+}
+
 export interface AllSettings {
   site: SiteSettingsData | null;
   theme: ThemeSettings | null;
@@ -266,6 +273,7 @@ export interface AllSettings {
   article_sections: HomeBlock[] | null;
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
+  custom_code: CustomCode | null;
   email_status: { provider: string; configured: boolean } | null;
   /** Global version stamp for optimistic concurrency. Returned by GET, sent back on PUT. */
   settings_updated_at?: string;

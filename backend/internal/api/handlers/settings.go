@@ -38,6 +38,7 @@ var settingsKeys = []string{
 	"article_sections",
 	"languages",
 	"ui_strings",
+	"custom_code",
 }
 
 // GetSettings — GET /api/v1/admin/settings

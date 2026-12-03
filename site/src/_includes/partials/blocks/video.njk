@@ -5,9 +5,9 @@
   {%- set videoCaption = vc.caption or "" -%}
   {%- set ratio = vc.aspectRatio | videoAspectRatio -%}
   {% if _inContainer or _inSlideshow %}
-<div class="w-full"{% if vc.elementId %} id="{{ vc.elementId | escape }}"{% endif %}{% if vc.customStyle %} style="{{ vc.customStyle }}"{% endif %}>
+<div class="w-full{% if vc.customClass %} {{ vc.customClass | escape }}{% endif %}"{% if vc.elementId %} id="{{ vc.elementId | escape }}"{% endif %}{% if vc.customStyle %} style="{{ vc.customStyle }}"{% endif %}>
   {% else %}
-<section class="w-full max-w-5xl mx-auto px-6 py-10"{% if vc.elementId %} id="{{ vc.elementId | escape }}"{% endif %}{% if vc.customStyle %} style="{{ vc.customStyle }}"{% endif %}>
+<section class="w-full max-w-5xl mx-auto px-6 py-10{% if vc.customClass %} {{ vc.customClass | escape }}{% endif %}"{% if vc.elementId %} id="{{ vc.elementId | escape }}"{% endif %}{% if vc.customStyle %} style="{{ vc.customStyle }}"{% endif %}>
   {% endif %}
   {% if vc.title %}<h2 class="text-2xl font-bold mb-4">{{ vc.title | escape }}</h2>{% endif %}
   <div class="relative w-full overflow-hidden bg-black" style="aspect-ratio: {{ ratio }};">

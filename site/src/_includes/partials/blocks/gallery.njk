@@ -1,9 +1,9 @@
 {% set galleryItems = b.config.items if b.config.items and b.config.items.length else [] %}
 {% if galleryItems | length %}
 {%- if _inContainer -%}
-<div class="gallery-block w-full"{% if b.config.elementId %} id="{{ b.config.elementId }}"{% endif %}{% if b.config.customStyle %} style="{{ b.config.customStyle }}"{% endif %}>
+<div class="gallery-block w-full{% if b.config.customClass %} {{ b.config.customClass | escape }}{% endif %}"{% if b.config.elementId %} id="{{ b.config.elementId }}"{% endif %}{% if b.config.customStyle %} style="{{ b.config.customStyle }}"{% endif %}>
 {%- else -%}
-<section class="gallery-block max-w-5xl mx-auto px-6 py-10"{% if b.config.elementId %} id="{{ b.config.elementId }}"{% endif %}{% if b.config.customStyle %} style="{{ b.config.customStyle }}"{% endif %}>
+<section class="gallery-block max-w-5xl mx-auto px-6 py-10{% if b.config.customClass %} {{ b.config.customClass | escape }}{% endif %}"{% if b.config.elementId %} id="{{ b.config.elementId }}"{% endif %}{% if b.config.customStyle %} style="{{ b.config.customStyle }}"{% endif %}>
 {%- endif -%}
   <div
     class="gallery-grid"

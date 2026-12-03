@@ -2,8 +2,9 @@
  * Converts block data into iframe-ready HTML strings.
  * Pure functions — no React imports.
  */
-import type { BlockType } from "../../../api/types";
+import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
+import { canvasThemeCss } from "../../../utils/theme";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -52,8 +53,13 @@ export function buildSrcdoc(
   mode: "home" | "page" | "article" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
+  customCode?: CustomCode,
 ): string {
-  const themeStyle = buildThemeStyle(themeVars);
+  const themeStyle = canvasThemeCss(themeVars);
+  const customCss = escapeStyleContent(customCode?.css ?? "");
+  const customJs = (customCode?.js ?? "").trim()
+    ? escapeScriptContent(customCode!.js)
+    : "";
   const blocksHtml = renderBlocksHtml(
     blocks,
     activeLang,
@@ -70,28 +76,10 @@ export function buildSrcdoc(
   <link rel="stylesheet" href="${location.origin}/site-assets/tailwind.css">
   <script src="${location.origin}/site-assets/animations.js" defer></script>
   <script src="${location.origin}/site-assets/slideshow.js" defer></script>
-  <style>
+  <style id="wysiwyg-site-mirror">
     ${themeStyle}
-    body { margin: 0; padding: 0; font-family: var(--font-body, system-ui, sans-serif); color: var(--color-text, #111); background-color: var(--color-bg, #fff); }
-    [data-wysiwyg-id] { position: relative; cursor: pointer; transition: outline 80ms; }
-    [data-wysiwyg-id]:hover:not(.wysiwyg-selected) { outline: 1px dashed rgba(59,130,246,0.45); outline-offset: 1px; }
-    .wysiwyg-selected { outline: 2px solid #3b82f6 !important; outline-offset: 1px; }
-    .wysiwyg-selected > .wysiwyg-label { display: flex; }
-    .wysiwyg-label { display: none; position: absolute; top: -22px; left: -2px; background: #3b82f6; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px 4px 0 0; white-space: nowrap; z-index: 9; pointer-events: none; align-items: center; gap: 4px; }
-    .wysiwyg-drop-before { border-top: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-after  { border-bottom: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-left   { border-left: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-right  { border-right: 3px solid #3b82f6 !important; }
-    .wysiwyg-drop-inside { outline: 2px dashed #3b82f6 !important; background: rgba(59,130,246,0.04) !important; }
-    [contenteditable="false"] { cursor: inherit; user-select: none; }
-    [contenteditable="true"] { outline: none; cursor: text; }
-    [contenteditable="true"]:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
-    [data-wysiwyg-content-id]:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
-    #wysiwyg-root-dropzone { display:none; min-height:52px; margin:6px; border-radius:8px; border:2px dashed #d1d5db; align-items:center; justify-content:center; font-size:12px; color:#9ca3af; gap:6px; }
-    #wysiwyg-root-dropzone.dz-visible { display:flex; }
-    #wysiwyg-root-dropzone.dz-active { border-color:#3b82f6; background:rgba(59,130,246,0.05); color:#3b82f6; }
-    .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
-    .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
+    body { margin: 0; padding: 0; font-family: var(--font-body, var(--font-fallback, system-ui)); color: var(--color-text, #111); background-color: var(--color-bg, #fff); }
+    h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading, var(--font-body, var(--font-fallback, system-ui))); }
     .contact-form-preview-grid { display:grid; grid-template-columns:repeat(var(--contact-columns,1),minmax(0,1fr)); gap:1rem; }
     @media (max-width:639px) { .contact-form-preview-grid { grid-template-columns:1fr; } }
     .prose p { margin-bottom: .875em; line-height: 1.75; }
@@ -104,8 +92,6 @@ export function buildSrcdoc(
     .prose code { background: #f3f4f6; padding: .1em .3em; border-radius: 4px; font-size: .875em; }
     .prose pre { background: #1f2937; color: #f9fafb; padding: 1em; border-radius: 8px; overflow-x: auto; }
     .prose a { color: var(--color-accent, #3b82f6); text-decoration: underline; }
-    a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
-    .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
     /* Editor mode: keep animation children fully visible; only hide them during preview */
     body:not([data-anim-preview]) .anim-child { opacity: 1 !important; animation: none !important; }
     /* In editor preview h-screen would expand the iframe unboundedly; cap it */
@@ -140,10 +126,37 @@ export function buildSrcdoc(
     @media (max-width:479px) { .gallery-preview-grid { grid-template-columns:1fr; } }
     .gallery-preview-grid[data-columns="1"] { grid-template-columns:1fr; }
   </style>
+  <style id="folio-custom-css">${customCss}</style>
+  <style id="wysiwyg-chrome">
+    /* Editor chrome: after client CSS so it cannot be hidden by it */
+    [data-wysiwyg-id] { position: relative; cursor: pointer; transition: outline 80ms; }
+    [data-wysiwyg-id]:hover:not(.wysiwyg-selected) { outline: 1px dashed rgba(59,130,246,0.45); outline-offset: 1px; }
+    .wysiwyg-selected { outline: 2px solid #3b82f6 !important; outline-offset: 1px; }
+    .wysiwyg-selected > .wysiwyg-label { display: flex; }
+    .wysiwyg-label { display: none; position: absolute; top: -22px; left: -2px; background: #3b82f6; color: #fff; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 4px 4px 0 0; white-space: nowrap; z-index: 9; pointer-events: none; align-items: center; gap: 4px; }
+    .wysiwyg-drop-before { border-top: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-after  { border-bottom: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-left   { border-left: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-right  { border-right: 3px solid #3b82f6 !important; }
+    .wysiwyg-drop-inside { outline: 2px dashed #3b82f6 !important; background: rgba(59,130,246,0.04) !important; }
+    [contenteditable="false"] { cursor: inherit; user-select: none; }
+    [contenteditable="true"] { outline: none; cursor: text; }
+    [contenteditable="true"]:focus { outline: 2px solid #3b82f6; outline-offset: 1px; }
+    [data-wysiwyg-content-id]:empty::before { content: attr(data-placeholder); color: #9ca3af; pointer-events: none; }
+    #wysiwyg-root-dropzone { display:none; min-height:52px; margin:6px; border-radius:8px; border:2px dashed #d1d5db; align-items:center; justify-content:center; font-size:12px; color:#9ca3af; gap:6px; }
+    #wysiwyg-root-dropzone.dz-visible { display:flex; }
+    #wysiwyg-root-dropzone.dz-active { border-color:#3b82f6; background:rgba(59,130,246,0.05); color:#3b82f6; }
+    .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
+    .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
+    a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
+    .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
+  </style>
 </head>
 <body>
   <div id="wysiwyg-root">${blocksHtml}</div>
   <script>${buildInteractionScript()}</script>
+  ${customJs ? `<script id="folio-custom-js">${customJs}</script>` : ""}
+  <script>window.__folioFireRender&&window.__folioFireRender();</script>
 </body>
 </html>`;
 }
@@ -247,6 +260,83 @@ function blockToHtml(
   articleCtx?: MockArticle | ArticleCtx,
 ): string {
   if (block.visible === false) return "";
+  const html = blockToHtmlInner(
+    block,
+    activeLang,
+    mode,
+    navSnapshot,
+    articleCtx,
+  );
+  // Text-like blocks, buttons and images put elementId/customClass on their
+  // inner element themselves (where the site puts them); everything else on
+  // the root, as the site templates do.
+  return INNER_CLASS_TYPES.has(block.type)
+    ? html
+    : withRootAttrs(
+        html,
+        typeof block.config.elementId === "string"
+          ? block.config.elementId.trim()
+          : "",
+        customClassOf(block.config),
+      );
+}
+
+/** Block types whose renderer applies customClass to an inner element. */
+const INNER_CLASS_TYPES = new Set<string>([
+  "text",
+  "button",
+  "image",
+  "article-title",
+  "article-excerpt",
+  "article-date",
+  "article-tag",
+  "article-image",
+  "nav-links",
+  "subnav-links",
+  "single-nav-item",
+  "social-links",
+  "single-social-link",
+  "article-grid",
+  "article-card",
+]);
+
+/** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
+function customClassOf(c: Record<string, unknown>): string {
+  return typeof c.customClass === "string" ? c.customClass.trim() : "";
+}
+
+/**
+ * Add the block's elementId (when the root tag has no id yet) and append its
+ * customClass to the first tag in `html`, mirroring the site templates.
+ */
+function withRootAttrs(html: string, id: string, cls: string): string {
+  if (!id && !cls) return html;
+  const start = html.indexOf("<");
+  const end = html.indexOf(">", start);
+  if (start === -1 || end === -1) return html;
+  let tag = html.slice(start, end + 1);
+  if (cls) {
+    const escaped = escAttr(cls);
+    tag = / class="/.test(tag)
+      ? tag.replace(
+          / class="([^"]*)"/,
+          (_m, v: string) => ` class="${v ? v + " " : ""}${escaped}"`,
+        )
+      : tag.replace(/\s*\/?>$/, (m) => ` class="${escaped}"${m}`);
+  }
+  if (id && !/\sid="/.test(tag)) {
+    tag = tag.replace(/^<[a-zA-Z0-9-]+/, (m) => `${m} id="${escAttr(id)}"`);
+  }
+  return html.slice(0, start) + tag + html.slice(end + 1);
+}
+
+function blockToHtmlInner(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article",
+  navSnapshot: NavSnapshot,
+  articleCtx?: MockArticle | ArticleCtx,
+): string {
   switch (block.type) {
     case "container":
       return containerToHtml(block, activeLang, mode, navSnapshot, articleCtx);
@@ -325,9 +415,7 @@ function videoToHtml(
   const ratio = allowedRatios.has(c.aspectRatio as string)
     ? (c.aspectRatio as string)
     : "16 / 9";
-  const idAttr = c.elementId
-    ? ` id="${escAttr(c.elementId as string)}"`
-    : "";
+  const idAttr = c.elementId ? ` id="${escAttr(c.elementId as string)}"` : "";
   const customStyle = (c.customStyle as string) || "";
   const label = `<span class="wysiwyg-label">Video</span>`;
 
@@ -351,9 +439,9 @@ function galleryToHtml(block: RenderBlock): string {
     Math.max(120, Number(c.imageHeight) || 280),
   );
   const items = Array.isArray(c.items)
-    ? (c.items as Array<{ src?: string; alt?: string; caption?: string }>).filter(
-        (item) => item.src,
-      )
+    ? (
+        c.items as Array<{ src?: string; alt?: string; caption?: string }>
+      ).filter((item) => item.src)
     : [];
   const label = `<span class="wysiwyg-label">▦ Gallery</span>`;
   const elementId = (c.elementId as string) || "";
@@ -429,15 +517,15 @@ function containerToHtml(
     inner = `<div style="min-height:40px;width:100%;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px;pointer-events:none;">Drop blocks here</div>`;
   }
 
-  if (hasOverlay) {
-    return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}" style="${escAttr(fullStyle)}"${animData}>
-${label}
-  <div style="position:absolute;inset:0;background:${escAttr(overlayColor)};pointer-events:none;"></div>
-  <div style="position:relative;z-index:1;width:100%;display:flex;flex-direction:inherit;flex-wrap:inherit;justify-content:inherit;align-items:inherit;gap:inherit;">${inner}</div>
-</div>`;
-  }
-
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}"${styleAttr}${animData}>${label}${inner}</div>`;
+  // Same DOM shape as container.njk — root > [overlay] > flex wrapper >
+  // children — so custom CSS like `#id > div > div` matches in both. The
+  // editor label goes last to keep :first-child selectors aligned.
+  const overlay = hasOverlay
+    ? `<div style="position:absolute;inset:0;background:${escAttr(overlayColor)};pointer-events:none;${c.borderRadius ? `border-radius:${Number(c.borderRadius)}px;` : ""}" aria-hidden="true"></div>`
+    : "";
+  const innerW = c.width === "w-auto" ? "auto" : "100%";
+  const wrapper = `<div style="position:relative;display:flex;flex-direction:inherit;flex-wrap:inherit;justify-content:inherit;align-items:inherit;gap:inherit;width:${innerW};height:100%;min-width:0;">${inner}</div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}"${styleAttr}${animData}>${overlay}${wrapper}${label}</div>`;
 }
 
 // ── Slideshow ─────────────────────────────────────────────────────────────────
@@ -667,7 +755,7 @@ function articleImageHtml(block: RenderBlock, ctx?: MockArticle): string {
     return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-image"${idAttr} class="${escAttr(allWrapCls)}" style="${escAttr(imgWrapStyle)}"${animDataAttr}>
       <span class="wysiwyg-label">↗ Article Image</span>
       <div style="position:relative;width:100%;padding-bottom:${pct}%;overflow:hidden;border-radius:${br}px;">
-        <img src="${escAttr(ctx.cover)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:${escAttr(fit)};" />
+        <img src="${escAttr(ctx.cover)}" alt=""${customClassOf(c) ? ` class="${escAttr(customClassOf(c))}"` : ""} style="position:absolute;inset:0;width:100%;height:100%;object-fit:${escAttr(fit)};" />
       </div>
     </div>`;
   }
@@ -754,7 +842,7 @@ function buildArticleTextCls(
 
   const allStyle = dynStyle.join("") + customStyle;
   return {
-    classAttr: cls.filter(Boolean).join(" "),
+    classAttr: [...cls, customClassOf(c)].filter(Boolean).join(" "),
     styleAttr: allStyle ? ` style="${escAttr(allStyle)}"` : "",
   };
 }
@@ -1149,7 +1237,7 @@ function textToHtml(
 
   if (maxWidth) dynStyle.push(`max-width:${maxWidth};`);
 
-  const classAttr = cls.filter(Boolean).join(" ");
+  const classAttr = [...cls, customClassOf(c)].filter(Boolean).join(" ");
   const allStyle = dynStyle.join("") + customStyle;
   const styleAttr = allStyle ? ` style="${escAttr(allStyle)}"` : "";
   const idAttr = elementId ? ` id="${escAttr(elementId)}"` : "";
@@ -1217,7 +1305,8 @@ function buttonToHtml(block: RenderBlock): string {
     "border-solid",
   ];
 
-  const accent = "var(--color-accent,#3b82f6)";
+  // Exactly as button.njk writes it: custom CSS may select on this inline style
+  const accent = "var(--color-accent)";
   const btnStyleParts: string[] = [`border-radius:${borderRadius}px;`];
   if (variant === "filled") {
     btnStyleParts.push(`background-color:${bgColor ?? accent};`);
@@ -1257,7 +1346,7 @@ function buttonToHtml(block: RenderBlock): string {
   const animData = anim.cls ? ` ${anim.data}` : "";
   const wrapStyle = anim.style ? ` style="${escAttr(anim.style)}"` : "";
 
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="button" class="${escAttr(wrapCls.join(" "))}"${wrapStyle}${animData}><span class="wysiwyg-label">⬤ Button</span><a${btnIdAttr} href="${escAttr(href)}" target="${escAttr(target)}" class="${escAttr(btnCls.join(" "))}"${btnStyleAttr}>${escHtml(label)}</a></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="button" class="${escAttr(wrapCls.join(" "))}"${wrapStyle}${animData}><span class="wysiwyg-label">⬤ Button</span><a${btnIdAttr} href="${escAttr(href)}" target="${escAttr(target)}" class="${escAttr([...btnCls, customClassOf(c)].filter(Boolean).join(" "))}"${btnStyleAttr}>${escHtml(label)}</a></div>`;
 }
 
 // ── Image ─────────────────────────────────────────────────────────────────────
@@ -1311,7 +1400,7 @@ function imageToHtml(block: RenderBlock): string {
     return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="block-placeholder ${escAttr(wrapCls.join(" "))}"><span class="wysiwyg-label">⬛ Image</span><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Select an image in the inspector</span></div>`;
   }
 
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span><img${imgIdAttr} src="${escAttr(src)}" alt="${alt}" class="${escAttr(imgCls.join(" "))}"${imgStyleAttr} /></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span><img${imgIdAttr} src="${escAttr(src)}" alt="${alt}" class="${escAttr([...imgCls, customClassOf(c)].filter(Boolean).join(" "))}"${imgStyleAttr} /></div>`;
 }
 
 // ── Rich text inline renderer ────────────────────────────────────────────────
@@ -1384,9 +1473,7 @@ function contactFormToHtml(
   const showLastName = c.showLastName !== false;
   const showCompany = c.showCompany !== false;
   const showPhone = c.showPhone !== false;
-  const idAttr = c.elementId
-    ? ` id="${escAttr(String(c.elementId))}"`
-    : "";
+  const idAttr = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
   const customStyle = (c.customStyle as string) || "";
   const field = (
     name: string,
@@ -1613,6 +1700,11 @@ function socialIconSvg(platform: string): string {
 function buildInteractionScript(): string {
   return `(function(){
   var activeContentId=null,dragFromId=null,selectedId=null;
+  // Settings → Custom Code: client scripts (re)initialise on this event.
+  function fireRender(){
+    try{document.dispatchEvent(new Event('folio:render'));}catch(err){console.error('[folio custom js]',err);}
+  }
+  window.__folioFireRender=fireRender;
   function reportHeight(){
     var h=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,400);
     window.parent.postMessage({type:'height',value:h},'*');
@@ -1745,8 +1837,12 @@ function buildInteractionScript(): string {
     });
     // Text editing: double-click to activate, blur to save, Escape to exit
     document.querySelectorAll('[data-wysiwyg-content-id]').forEach(function(el){
+      // Clean rendered HTML, captured before client JS (folio:render) can mutate it
+      el.__folioClean=el.innerHTML;
       el.addEventListener('dblclick',function(e){
         e.stopPropagation();
+        // Drop client-JS DOM changes so only the user's edits get saved
+        if(el.getAttribute('contenteditable')!=='true'&&el.__folioClean!=null&&el.innerHTML!==el.__folioClean) el.innerHTML=el.__folioClean;
         el.setAttribute('contenteditable','true');
         el.focus();
         // Place caret at the clicked position
@@ -1757,6 +1853,8 @@ function buildInteractionScript(): string {
       });
       el.addEventListener('focus',function(){activeContentId=el.dataset.wysiwygContentId;});
       el.addEventListener('blur',function(){
+        // The saved content is the new clean baseline (no updateBlocks follows a content save)
+        el.__folioClean=el.innerHTML;
         window.parent.postMessage({type:'content',id:el.dataset.wysiwygContentId,html:el.innerHTML},'*');
         el.setAttribute('contenteditable','false');
         activeContentId=null;
@@ -1792,11 +1890,22 @@ function buildInteractionScript(): string {
   },true);
   document.addEventListener('click',function(){window.parent.postMessage({type:'select',id:null},'*');});
   window.addEventListener('message',function(e){
+    if(e.source!==window.parent)return;
     var msg=e.data;if(!msg||!msg.type)return;
+    if(msg.type==='hitTest'){
+      var hit=document.elementFromPoint(msg.x,msg.y);
+      var hb=hit&&hit.closest?hit.closest('[data-wysiwyg-id]'):null;
+      window.parent.postMessage({type:'hitTestResult',id:hb?hb.getAttribute('data-wysiwyg-id'):null,dropType:msg.dropType},'*');
+    }
     if(msg.type==='updateTheme'){
       var ts=document.getElementById('wysiwyg-theme-vars');
-      if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.appendChild(ts);}
+      if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.insertBefore(ts,document.getElementById('folio-custom-css'));}
       ts.textContent=msg.css;
+    }
+    if(msg.type==='updateCustomCss'){
+      var cs=document.getElementById('folio-custom-css');
+      if(!cs){cs=document.createElement('style');cs.id='folio-custom-css';document.head.insertBefore(cs,document.getElementById('wysiwyg-chrome'));}
+      cs.textContent=msg.css;
     }
     if(msg.type==='select'){
       selectedId=msg.id!=null?msg.id:null;
@@ -1810,12 +1919,13 @@ function buildInteractionScript(): string {
       // Re-initialise animation triggers for newly inserted DOM nodes
       if(typeof window.__animInitBlocks === 'function') window.__animInitBlocks();
       if(typeof window.__slideshowInitAll === 'function') window.__slideshowInitAll();
+      fireRender();
       reportHeight();
     }
     if(msg.type==='setContent'){
       var inner=document.querySelector('[data-wysiwyg-content-id="'+msg.id+'"]');
       var target=inner||(document.querySelector('[data-wysiwyg-id="'+msg.id+'"]'));
-      if(target&&document.activeElement!==target) target.innerHTML=msg.html;
+      if(target&&document.activeElement!==target){target.innerHTML=msg.html;if(inner)inner.__folioClean=msg.html;}
     }
   });
   new MutationObserver(function(){reportHeight();}).observe(document.body,{childList:true,subtree:true,attributes:false});
@@ -1825,6 +1935,17 @@ function buildInteractionScript(): string {
 }
 
 // ── Escape helpers ────────────────────────────────────────────────────────────
+
+// Mirror of site/lib/customCode.js — keep in sync.
+/** Stop CSS from closing its own <style> tag. */
+export function escapeStyleContent(css: string): string {
+  return css.replace(/<\/style/gi, (m) => "<\\/" + m.slice(2));
+}
+
+/** Stop JS from closing its own <script> tag. */
+export function escapeScriptContent(js: string): string {
+  return js.replace(/<\/script/gi, (m) => "<\\/" + m.slice(2));
+}
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1840,11 +1961,4 @@ function escAttr(s: string): string {
 
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function buildThemeStyle(vars: Record<string, string>): string {
-  const lines = Object.entries(vars)
-    .map(([k, v]) => `  ${k}: ${v};`)
-    .join("\n");
-  return `:root {\n${lines}\n}`;
 }

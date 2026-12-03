@@ -1,4 +1,4 @@
-<section class="relative overflow-hidden"
+<section class="relative overflow-hidden{% if b.config.customClass %} {{ b.config.customClass | escape }}{% endif %}"
   {% if b.config.elementId %}id="{{ b.config.elementId }}"{% endif %}
   {% if b.config.bg_image %}
     style="background: url('{{ b.config.bg_image }}') center/cover no-repeat;{{ b.config.customStyle or '' }}"

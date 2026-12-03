@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import { canvasThemeVars } from "../../utils/theme";
 import type { HomeBlock, Language, NavLink, SocialLink } from "../../api/types";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
 import type { NavSnapshot } from "../../components/admin/wysiwyg/iframeRenderer";
 import { buildFooterPreset } from "../../components/admin/wysiwyg/presets";
+import { normalizeCustomCode } from "../../utils/customCode";
 
 function buildDefaultFooterTemplate(lang: string) {
   return buildFooterPreset(lang);
@@ -43,13 +45,7 @@ export default function FooterBuilderPage() {
   useEffect(() => {
     const theme = settings?.theme;
     if (!theme?.colors) return;
-    const vars: Record<string, string> = {};
-    for (const [k, v] of Object.entries(theme.colors)) {
-      vars[`--color-${k}`] = v;
-    }
-    if (theme.fonts?.body) vars["--font-body"] = theme.fonts.body;
-    if (theme.fonts?.fallback) vars["--font-fallback"] = theme.fonts.fallback;
-    setThemeVars(vars);
+    setThemeVars(canvasThemeVars(theme));
   }, [settings]);
 
   useEffect(() => {
@@ -95,6 +91,7 @@ export default function FooterBuilderPage() {
           : "Compose the site footer with blocks"
       }
       themeVars={themeVars}
+      customCode={normalizeCustomCode(settings?.custom_code)}
       themeColors={themeColors}
       languages={languages}
       activeLang={activeLang}

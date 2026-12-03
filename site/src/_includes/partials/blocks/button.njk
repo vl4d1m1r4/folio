@@ -69,5 +69,5 @@
   <a{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
      href="{{ cc.href if cc.href else '#' }}"
      target="{{ cc.target if cc.target else '_self' }}"
-     class="{{ _btnCls | join(' ') }}" style="{{ _btnStyle }}{{ cc.customStyle }}">{{ cc.label if cc.label else "Button" }}</a>
+     class="{{ _btnCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}" style="{{ _btnStyle }}{{ cc.customStyle }}">{{ cc.label if cc.label else "Button" }}</a>
 </div>

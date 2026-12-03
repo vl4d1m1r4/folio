@@ -5,6 +5,7 @@ import {
   numInput,
   ColorRow,
   SpacingSection,
+  CustomClassSection,
   ElementIdSection,
   CustomStyleSection,
   AlignLeftIcon,
@@ -255,6 +256,7 @@ export function ButtonInspector({
 
         {/* Element ID */}
         <ElementIdSection config={c} onChange={onConfigChange} />
+        <CustomClassSection config={c} onChange={onConfigChange} />
 
         {/* Custom Style */}
         <CustomStyleSection config={c} onChange={onConfigChange} />

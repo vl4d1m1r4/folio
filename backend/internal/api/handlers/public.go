@@ -188,6 +188,30 @@ func (h *PublicHandler) GetThemeConfig(c echo.Context) error {
 	return h.getSettingOrDefault(c, "theme", "null")
 }
 
+// customCode is the public shape of the custom_code setting.
+type customCode struct {
+	CSS      string `json:"css"`
+	JS       string `json:"js"`
+	SiteHTML string `json:"site_html"`
+}
+
+// GetCustomCode returns the global custom CSS, JS and site-only HTML.
+// Missing or malformed values yield empty strings.
+// GET /api/v1/config/custom-code
+func (h *PublicHandler) GetCustomCode(c echo.Context) error {
+	raw, err := h.repo.GetSetting(c.Request().Context(), "custom_code")
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to load custom_code")
+	}
+	var out customCode
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			out = customCode{}
+		}
+	}
+	return c.JSON(http.StatusOK, out)
+}
+
 // GetHomeSections returns the home page section builder config.
 // GET /api/v1/config/home?lang=en
 func (h *PublicHandler) GetHomeSections(c echo.Context) error {
