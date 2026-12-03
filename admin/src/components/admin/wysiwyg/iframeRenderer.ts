@@ -267,11 +267,18 @@ function blockToHtml(
     navSnapshot,
     articleCtx,
   );
-  // Text-like blocks, buttons and images put customClass on their inner
-  // element themselves (where the site puts it); everything else on the root.
+  // Text-like blocks, buttons and images put elementId/customClass on their
+  // inner element themselves (where the site puts them); everything else on
+  // the root, as the site templates do.
   return INNER_CLASS_TYPES.has(block.type)
     ? html
-    : withRootClass(html, customClassOf(block.config));
+    : withRootAttrs(
+        html,
+        typeof block.config.elementId === "string"
+          ? block.config.elementId.trim()
+          : "",
+        customClassOf(block.config),
+      );
 }
 
 /** Block types whose renderer applies customClass to an inner element. */
@@ -298,21 +305,29 @@ function customClassOf(c: Record<string, unknown>): string {
   return typeof c.customClass === "string" ? c.customClass.trim() : "";
 }
 
-/** Append `cls` to the class attribute of the first tag in `html`. */
-function withRootClass(html: string, cls: string): string {
-  if (!cls) return html;
+/**
+ * Add the block's elementId (when the root tag has no id yet) and append its
+ * customClass to the first tag in `html`, mirroring the site templates.
+ */
+function withRootAttrs(html: string, id: string, cls: string): string {
+  if (!id && !cls) return html;
   const start = html.indexOf("<");
   const end = html.indexOf(">", start);
   if (start === -1 || end === -1) return html;
-  const tag = html.slice(start, end + 1);
-  const escaped = escAttr(cls);
-  const newTag = / class="/.test(tag)
-    ? tag.replace(
-        / class="([^"]*)"/,
-        (_m, v: string) => ` class="${v ? v + " " : ""}${escaped}"`,
-      )
-    : tag.replace(/\s*\/?>$/, (m) => ` class="${escaped}"${m}`);
-  return html.slice(0, start) + newTag + html.slice(end + 1);
+  let tag = html.slice(start, end + 1);
+  if (cls) {
+    const escaped = escAttr(cls);
+    tag = / class="/.test(tag)
+      ? tag.replace(
+          / class="([^"]*)"/,
+          (_m, v: string) => ` class="${v ? v + " " : ""}${escaped}"`,
+        )
+      : tag.replace(/\s*\/?>$/, (m) => ` class="${escaped}"${m}`);
+  }
+  if (id && !/\sid="/.test(tag)) {
+    tag = tag.replace(/^<[a-zA-Z0-9-]+/, (m) => `${m} id="${escAttr(id)}"`);
+  }
+  return html.slice(0, start) + tag + html.slice(end + 1);
 }
 
 function blockToHtmlInner(
@@ -502,15 +517,15 @@ function containerToHtml(
     inner = `<div style="min-height:40px;width:100%;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px;pointer-events:none;">Drop blocks here</div>`;
   }
 
-  if (hasOverlay) {
-    return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}" style="${escAttr(fullStyle)}"${animData}>
-${label}
-  <div style="position:absolute;inset:0;background:${escAttr(overlayColor)};pointer-events:none;"></div>
-  <div style="position:relative;z-index:1;width:100%;display:flex;flex-direction:inherit;flex-wrap:inherit;justify-content:inherit;align-items:inherit;gap:inherit;">${inner}</div>
-</div>`;
-  }
-
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}"${styleAttr}${animData}>${label}${inner}</div>`;
+  // Same DOM shape as container.njk — root > [overlay] > flex wrapper >
+  // children — so custom CSS like `#id > div > div` matches in both. The
+  // editor label goes last to keep :first-child selectors aligned.
+  const overlay = hasOverlay
+    ? `<div style="position:absolute;inset:0;background:${escAttr(overlayColor)};pointer-events:none;${c.borderRadius ? `border-radius:${Number(c.borderRadius)}px;` : ""}" aria-hidden="true"></div>`
+    : "";
+  const innerW = c.width === "w-auto" ? "auto" : "100%";
+  const wrapper = `<div style="position:relative;display:flex;flex-direction:inherit;flex-wrap:inherit;justify-content:inherit;align-items:inherit;gap:inherit;width:${innerW};height:100%;min-width:0;">${inner}</div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="container" class="${escAttr(fullCls)}"${styleAttr}${animData}>${overlay}${wrapper}${label}</div>`;
 }
 
 // ── Slideshow ─────────────────────────────────────────────────────────────────
@@ -1290,7 +1305,8 @@ function buttonToHtml(block: RenderBlock): string {
     "border-solid",
   ];
 
-  const accent = "var(--color-accent,#3b82f6)";
+  // Exactly as button.njk writes it: custom CSS may select on this inline style
+  const accent = "var(--color-accent)";
   const btnStyleParts: string[] = [`border-radius:${borderRadius}px;`];
   if (variant === "filled") {
     btnStyleParts.push(`background-color:${bgColor ?? accent};`);
@@ -1946,4 +1962,3 @@ function escAttr(s: string): string {
 function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
-
