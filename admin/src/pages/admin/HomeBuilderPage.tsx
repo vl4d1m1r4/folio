@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import { canvasThemeVars } from "../../utils/theme";
 import type { HomeBlock, Language } from "../../api/types";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
 import { normalizeCustomCode } from "../../utils/customCode";
@@ -38,13 +39,7 @@ export default function HomeBuilderPage() {
   useEffect(() => {
     const theme = settings?.theme;
     if (!theme?.colors) return;
-    const vars: Record<string, string> = {};
-    for (const [k, v] of Object.entries(theme.colors)) {
-      vars[`--color-${k}`] = v;
-    }
-    if (theme.fonts?.body) vars["--font-body"] = theme.fonts.body;
-    if (theme.fonts?.fallback) vars["--font-fallback"] = theme.fonts.fallback;
-    setThemeVars(vars);
+    setThemeVars(canvasThemeVars(theme));
   }, [settings]);
 
   const saveMutation = useMutation({
