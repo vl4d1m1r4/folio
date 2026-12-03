@@ -13,19 +13,9 @@ import type {
 
 const BASE_URL = "/api/v1";
 
-// ── Token storage ─────────────────────────────────────────────────────────────
-
-const TOKEN_KEY = "blog_admin_token";
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
-}
-export function clearToken(): void {
-  localStorage.removeItem(TOKEN_KEY);
-}
+// ── Auth ──────────────────────────────────────────────────────────────────────
+// The session is an HttpOnly "folio_session" cookie set by /auth/login. JS never
+// sees the token; same-origin fetches send the cookie automatically.
 
 // ── Generic fetch wrapper ─────────────────────────────────────────────────────
 
@@ -38,14 +28,9 @@ async function request<T>(
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(options?.headers as Record<string, string>),
   };
-  if (options?.auth) {
-    const token = getToken();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-  }
   const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
   if (!res.ok) {
     if (res.status === 401 && options?.auth) {
-      clearToken();
       window.dispatchEvent(new CustomEvent("auth:unauthorized"));
       // Return a never-resolving promise so the caller never sees an error —
       // the redirect triggered above will unmount the component first.
@@ -68,12 +53,18 @@ export const api = {
 
 export const adminApi = {
   login: (username: string, password: string) =>
-    request<{ token: string }>("/auth/login", {
+    request<{ expires_at: string }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
   refresh: () =>
-    request<{ token: string }>("/auth/refresh", { method: "POST", auth: true }),
+    request<{ expires_at: string }>("/auth/refresh", {
+      method: "POST",
+      auth: true,
+    }),
+  /** Session check. Not `auth`: a 401 here means "logged out", not a redirect. */
+  me: () => request<{ username: string; expires_at: string }>("/auth/me"),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
 
   // Languages (served from config)
   getLanguages: () => request<Language[]>("/config/languages"),

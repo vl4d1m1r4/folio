@@ -107,7 +107,7 @@ function currentPageLabel(pathname: string): string {
 }
 
 export default function AdminLayout() {
-  const { isAuthenticated, logout } = useAuth();
+  const { status, logout } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useThemeSync();
@@ -132,7 +132,16 @@ export default function AdminLayout() {
     };
   }, [menuOpen]);
 
-  if (!isAuthenticated) {
+  // Waiting for GET /auth/me: the HttpOnly session cookie is invisible to JS.
+  if (status === "checking") {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-(--color-muted)">
+        Loading…
+      </div>
+    );
+  }
+
+  if (status === "out") {
     const redirect = location.pathname + location.search;
     return (
       <Navigate
