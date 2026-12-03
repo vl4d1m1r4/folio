@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import { canvasThemeVars } from "../../utils/theme";
 import type {
   HomeBlock,
   Language,
@@ -68,13 +69,7 @@ export default function ArticleBuilderPage() {
   useEffect(() => {
     const theme = settings?.theme;
     if (!theme?.colors) return;
-    const vars: Record<string, string> = {};
-    for (const [k, v] of Object.entries(theme.colors)) {
-      vars[`--color-${k}`] = v;
-    }
-    if (theme.fonts?.body) vars["--font-body"] = theme.fonts.body;
-    if (theme.fonts?.fallback) vars["--font-fallback"] = theme.fonts.fallback;
-    setThemeVars(vars);
+    setThemeVars(canvasThemeVars(theme));
   }, [settings]);
 
   // Build ArticleCtx from the selected article + activeLang

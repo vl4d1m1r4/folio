@@ -9,6 +9,7 @@ import {
   type ArticleCtx,
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
+import { canvasThemeCss } from "../../../utils/theme";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
@@ -278,20 +279,12 @@ export function Canvas({
     mode,
   ]);
 
-  // Build theme CSS string from themeVars
-  function buildThemeCss(vars: Record<string, string>): string {
-    const lines = Object.entries(vars)
-      .map(([k, v]) => `  ${k}: ${v};`)
-      .join("\n");
-    return `:root {\n${lines}\n}`;
-  }
-
   // Push updated theme vars into the iframe whenever they change
   useEffect(() => {
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage(
-      { type: "updateTheme", css: buildThemeCss(themeVars) },
+      { type: "updateTheme", css: canvasThemeCss(themeVars) },
       "*",
     );
   }, [themeVars]);
@@ -302,7 +295,7 @@ export function Canvas({
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage(
-      { type: "updateTheme", css: buildThemeCss(themeVars) },
+      { type: "updateTheme", css: canvasThemeCss(themeVars) },
       "*",
     );
     iframe.contentWindow.postMessage(

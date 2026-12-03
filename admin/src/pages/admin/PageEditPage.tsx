@@ -2,6 +2,7 @@ import { useState, useEffect, type ReactNode } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import { canvasThemeVars } from "../../utils/theme";
 import type {
   Page,
   PageTranslation,
@@ -116,13 +117,7 @@ function PageForm({
   useEffect(() => {
     const theme = settings?.theme;
     if (!theme?.colors) return;
-    const vars: Record<string, string> = {};
-    for (const [k, v] of Object.entries(theme.colors)) {
-      vars[`--color-${k}`] = v as string;
-    }
-    if (theme.fonts?.body) vars["--font-body"] = theme.fonts.body;
-    if (theme.fonts?.fallback) vars["--font-fallback"] = theme.fonts.fallback;
-    setThemeVars(vars);
+    setThemeVars(canvasThemeVars(theme));
   }, [settings]);
 
   const siteUrl = (settings?.site?.url ?? "").replace(/\/$/, "");

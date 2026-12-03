@@ -4,6 +4,7 @@
  */
 import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
+import { canvasThemeCss } from "../../../utils/theme";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -54,7 +55,7 @@ export function buildSrcdoc(
   articleCtx?: ArticleCtx,
   customCode?: CustomCode,
 ): string {
-  const themeStyle = buildThemeStyle(themeVars);
+  const themeStyle = canvasThemeCss(themeVars);
   const customCss = escapeStyleContent(customCode?.css ?? "");
   const customJs = (customCode?.js ?? "").trim()
     ? escapeScriptContent(customCode!.js)
@@ -77,7 +78,8 @@ export function buildSrcdoc(
   <script src="${location.origin}/site-assets/slideshow.js" defer></script>
   <style id="wysiwyg-site-mirror">
     ${themeStyle}
-    body { margin: 0; padding: 0; font-family: var(--font-body, system-ui, sans-serif); color: var(--color-text, #111); background-color: var(--color-bg, #fff); }
+    body { margin: 0; padding: 0; font-family: var(--font-body, var(--font-fallback, system-ui)); color: var(--color-text, #111); background-color: var(--color-bg, #fff); }
+    h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading, var(--font-body, var(--font-fallback, system-ui))); }
     .contact-form-preview-grid { display:grid; grid-template-columns:repeat(var(--contact-columns,1),minmax(0,1fr)); gap:1rem; }
     @media (max-width:639px) { .contact-form-preview-grid { grid-template-columns:1fr; } }
     .prose p { margin-bottom: .875em; line-height: 1.75; }
@@ -1885,9 +1887,3 @@ function escHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function buildThemeStyle(vars: Record<string, string>): string {
-  const lines = Object.entries(vars)
-    .map(([k, v]) => `  ${k}: ${v};`)
-    .join("\n");
-  return `:root {\n${lines}\n}`;
-}
