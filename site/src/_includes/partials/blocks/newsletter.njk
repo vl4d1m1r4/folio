@@ -24,6 +24,7 @@
         {{ b.config.button_label | default("Subscribe") }}
       </button>
     </form>
+    {% include "partials/turnstile.njk" %}
 
     <p class="newsletter-subscribe-success hidden mt-4 text-sm" style="color: var(--color-success);">
       {{ b.config.success_message | default("You're subscribed — thank you!") }}

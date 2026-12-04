@@ -54,6 +54,7 @@ permalink: "/{{ lang.code }}/contact/index.html"
       <label class="block text-sm font-medium mb-1" style="color: var(--color-text);">{{ i18n[lang].contact_message }} <span style="color: var(--color-accent);">*</span></label>
       <textarea name="message" required rows="5" class="rounded px-3 py-2 w-full focus:outline-none text-sm resize-y" style="border: 1px solid var(--color-border); background: var(--color-bg-surface); color: var(--color-text);"></textarea>
     </div>
+    {% include "partials/turnstile.njk" %}
     <div id="contact-error" data-contact-error class="hidden text-sm" style="color: var(--color-destructive, #e02424);"></div>
     <button type="submit" class="w-full py-3 font-semibold transition-colors text-sm text-white" style="background: var(--color-accent); border-radius: var(--radius-button);">
       {{ i18n[lang].contact_submit }}
