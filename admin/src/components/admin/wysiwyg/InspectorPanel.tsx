@@ -6,6 +6,7 @@ import type {
   BlockType,
 } from "../../../api/types";
 import { ContainerInspector } from "./ContainerInspector";
+import { translatedField, usesTranslations } from "./blockText";
 import { SlideshowInspector } from "./SlideshowInspector";
 import { TextInspector } from "./TextInspector";
 import { ImageInspector } from "./ImageInspector";
@@ -79,20 +80,16 @@ export function InspectorPanel({
   const transChange = (key: string, value: string) =>
     onTransChange(block.id, key, value);
 
-  // Derive text content for TextInspector based on mode
+  // Text content lives in translations (home/article) or config (page)
   const textContent =
     block.type === "text"
-      ? mode === "home"
-        ? ((
-            (block as HomeBlock).translations?.[activeLang] as
-              | Record<string, string>
-              | undefined
-          )?.content ?? "")
-        : ((block.config.content as string) ?? "")
+      ? ((translatedField(block as HomeBlock, mode, activeLang, "content") as
+          | string
+          | undefined) ?? "")
       : "";
 
   const handleTextContentChange = (html: string) => {
-    if (mode === "home") {
+    if (usesTranslations(mode)) {
       onTransChange(block.id, "content", html);
     } else {
       onConfigChange(block.id, "content", html);

@@ -4,6 +4,7 @@
  */
 import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
+import { translatedField } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
@@ -400,10 +401,10 @@ function videoToHtml(
   mode: "home" | "page" | "article",
 ): string {
   const c = block.config;
-  const translated =
-    mode === "home" ? (block.translations?.[activeLang] ?? {}) : c;
-  const title = (translated.title as string) || "";
-  const caption = (translated.caption as string) || "";
+  const title =
+    (translatedField(block, mode, activeLang, "title") as string) || "";
+  const caption =
+    (translatedField(block, mode, activeLang, "caption") as string) || "";
   const url = (c.url as string) || "";
   const embedUrl = videoEmbedUrl(
     url,
@@ -975,7 +976,7 @@ function articleTagHtml(block: RenderBlock, ctx?: MockArticle): string {
 
   const anim = animAttrs(c);
   const allWrapCls = [wrapCls, anim.cls].filter(Boolean).join(" ");
-  const tagWrapStyle = `position:relative;display:inline-block;${anim.style}${customStyle}`;
+  const tagWrapStyle = `position:relative;display:inline-block;${anim.style}`;
   const animDataAttr = anim.data ? ` ${anim.data}` : "";
 
   const fs = fontSize ? `${fontSize}px` : "11px";
@@ -998,12 +999,21 @@ function articleTagHtml(block: RenderBlock, ctx?: MockArticle): string {
       textDecoration !== "none" ? `text-decoration:${textDecoration}` : "",
     ]
       .filter(Boolean)
-      .join(";") + ";";
+      .join(";") +
+    ";" +
+    customStyle;
+  // elementId, customClass and customStyle go on the badge itself, as in
+  // article-tag.njk (the wrapper div is canvas-only chrome).
+  const elementId =
+    typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const badgeIdAttr = elementId ? ` id="${escAttr(elementId)}"` : "";
+  const badgeCls = customClassOf(c);
+  const badgeClsAttr = badgeCls ? ` class="${escAttr(badgeCls)}"` : "";
 
   const tag = ctx?.tag ?? "Tag";
   return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-tag" class="${escAttr(allWrapCls)}" style="${escAttr(tagWrapStyle)}"${animDataAttr}>
     <span class="wysiwyg-label">↗ Article Tag</span>
-    <span style="${escAttr(badgeStyle)}">${escHtml(tag)}</span>
+    <span${badgeIdAttr}${badgeClsAttr} style="${escAttr(badgeStyle)}">${escHtml(tag)}</span>
   </div>`;
 }
 
@@ -1164,14 +1174,8 @@ function textToHtml(
 ): string {
   const c = block.config;
 
-  let content: string;
-  if (mode === "home" && block.translations) {
-    content =
-      (block.translations[activeLang] as Record<string, string> | undefined)
-        ?.content ?? "";
-  } else {
-    content = (c.content as string) ?? "";
-  }
+  const content =
+    (translatedField(block, mode, activeLang, "content") as string) ?? "";
 
   const tag = (c.tag as string) || "p";
   const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "code"].includes(tag)
@@ -1429,9 +1433,7 @@ function richTextToHtml(
 ): string {
   const c = block.config;
   const content =
-    mode === "home"
-      ? ((block.translations?.[activeLang]?.content as string) ?? "")
-      : ((c.content as string) ?? "");
+    (translatedField(block, mode, activeLang, "content") as string) ?? "";
   const id = escAttr(block.id);
   const label = `<span class="wysiwyg-label">¶ Rich Text</span>`;
   const displayContent = content.trim()
@@ -1479,10 +1481,7 @@ function contactFormToHtml(
 ): string {
   const c = block.config;
   const text = (key: string, fallback: string): string => {
-    const raw =
-      mode === "home" || mode === "article"
-        ? block.translations?.[activeLang]?.[key]
-        : c[key];
+    const raw = translatedField(block, mode, activeLang, key);
     return escHtml(String(raw || fallback));
   };
   const columns = Number(c.columns) === 2 ? 2 : 1;
