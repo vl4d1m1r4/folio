@@ -1,0 +1,4 @@
+{#- Cloudflare Turnstile widget for a public form; rendered by forms.js. -#}
+{%- if turnstile.siteKey -%}
+<div data-turnstile data-sitekey="{{ turnstile.siteKey | escape }}" data-verify-error="{{ i18n[lang].form_verification_failed | escape }}"></div>
+{%- endif -%}

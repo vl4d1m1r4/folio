@@ -1697,6 +1697,10 @@ const UI_STRING_GROUPS: {
       { key: "contact_submit", label: "Submit button" },
       { key: "contact_success", label: "Success message" },
       { key: "contact_error", label: "Error message" },
+      {
+        key: "form_verification_failed",
+        label: "Spam check failed (contact & newsletter forms)",
+      },
     ],
   },
   {

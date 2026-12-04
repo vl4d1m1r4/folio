@@ -1,6 +1,78 @@
 // Contact form submission
 
+// ── Cloudflare Turnstile (optional) ─────────────────────────────────────────
+// Forms carry a [data-turnstile] placeholder when the backend has Turnstile
+// keys. Cloudflare's script is loaded only on pages that have one. The token
+// goes in the X-Turnstile-Token header, and as tokens are single-use, each
+// widget is reset after every submission attempt.
+const turnstileWidgets = new Map(); // placeholder element → widget id
+
+function loadTurnstile() {
+  const placeholders = document.querySelectorAll("[data-turnstile]");
+  if (!placeholders.length) return;
+  window.folioTurnstileReady = () => {
+    placeholders.forEach((el) => {
+      const id = window.turnstile.render(el, {
+        sitekey: el.dataset.sitekey,
+        appearance: "interaction-only",
+        size: "flexible",
+        "response-field": false,
+      });
+      turnstileWidgets.set(el, id);
+    });
+  };
+  const script = document.createElement("script");
+  script.src =
+    "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=folioTurnstileReady";
+  script.async = true;
+  document.head.appendChild(script);
+}
+
+// The Turnstile widget inside wrapper, or null when Turnstile is off.
+function turnstileFor(wrapper) {
+  const el = wrapper?.querySelector("[data-turnstile]");
+  if (!el) return null;
+  const widgetId = () => turnstileWidgets.get(el);
+  return {
+    errorText:
+      el.dataset.verifyError ||
+      "Please complete the verification and try again.",
+    token() {
+      const id = widgetId();
+      if (id === undefined || !window.turnstile) return "";
+      return window.turnstile.getResponse(id) || "";
+    },
+    // The invisible check takes a moment after page load and after each
+    // reset, so a quick submit waits for it instead of failing.
+    async waitToken(timeoutMs = 5000) {
+      const end = Date.now() + timeoutMs;
+      for (;;) {
+        const t = this.token();
+        if (t || Date.now() >= end) return t;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    },
+    reset() {
+      const id = widgetId();
+      if (id !== undefined) window.turnstile?.reset(id);
+    },
+  };
+}
+
+// Request headers for a form post, or null when no Turnstile token arrived
+// in time (the visitor must solve a challenge, or the script is blocked).
+async function formHeaders(ts) {
+  const headers = { "Content-Type": "application/json" };
+  if (!ts) return headers;
+  const token = await ts.waitToken();
+  if (!token) return null;
+  headers["X-Turnstile-Token"] = token;
+  return headers;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+  loadTurnstile();
+
   // ── Contact form ──────────────────────────────────────────────────────────
   document.querySelectorAll("[data-contact-form]").forEach((form) => {
     const wrapper = form.closest("[data-contact-block]") ?? form.parentElement;
@@ -9,6 +81,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const submit = form.querySelector('button[type="submit"]');
     const errorText =
       form.dataset.error || "Something went wrong. Please try again.";
+    const ts = turnstileFor(wrapper);
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -17,6 +90,15 @@ document.addEventListener("DOMContentLoaded", () => {
         errorMsg.classList.add("hidden");
       }
       if (submit) submit.disabled = true;
+      const headers = await formHeaders(ts);
+      if (!headers) {
+        if (errorMsg) {
+          errorMsg.textContent = ts.errorText;
+          errorMsg.classList.remove("hidden");
+        }
+        if (submit) submit.disabled = false;
+        return;
+      }
       form.setAttribute("aria-busy", "true");
 
       const data = Object.fromEntries(new FormData(form).entries());
@@ -24,10 +106,11 @@ document.addEventListener("DOMContentLoaded", () => {
       try {
         const res = await fetch("/api/v1/contact", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(data),
         });
         if (!res.ok) {
+          if (res.status === 403 && ts) throw new Error(ts.errorText);
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || "Submission failed");
         }
@@ -40,6 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
           errorMsg.classList.remove("hidden");
         }
       } finally {
+        ts?.reset();
         form.removeAttribute("aria-busy");
         if (submit) submit.disabled = false;
       }
@@ -52,6 +136,7 @@ document.addEventListener("DOMContentLoaded", () => {
       form.closest("[data-newsletter-block]") ?? form.parentElement;
     const successEl = wrapper.querySelector(".newsletter-subscribe-success");
     const errorEl = wrapper.querySelector(".newsletter-subscribe-error");
+    const ts = turnstileFor(wrapper);
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -63,13 +148,26 @@ document.addEventListener("DOMContentLoaded", () => {
       const email = form.querySelector('input[name="email"]')?.value?.trim();
       if (!email) return;
 
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = true;
+      const headers = await formHeaders(ts);
+      if (submit) submit.disabled = false;
+      if (!headers) {
+        if (errorEl) {
+          errorEl.textContent = ts.errorText;
+          errorEl.classList.remove("hidden");
+        }
+        return;
+      }
+
       try {
         const res = await fetch("/api/v1/newsletter/subscribe", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify({ email }),
         });
         if (!res.ok) {
+          if (res.status === 403 && ts) throw new Error(ts.errorText);
           const err = await res.json().catch(() => ({}));
           throw new Error(err.error || "Subscription failed");
         }
@@ -81,6 +179,8 @@ document.addEventListener("DOMContentLoaded", () => {
             err.message || "Something went wrong. Please try again.";
           errorEl.classList.remove("hidden");
         }
+      } finally {
+        ts?.reset();
       }
     });
   });

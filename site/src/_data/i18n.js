@@ -32,6 +32,7 @@ const EN_DEFAULTS = {
   article_read_more: "Read more",
   article_back: "Back to Articles",
   article_updated: "Updated",
+  form_verification_failed: "Please complete the verification and try again.",
   reading_time_suffix: "min read",
 };
 
