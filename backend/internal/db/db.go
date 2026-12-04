@@ -18,19 +18,23 @@ var migrationsFS embed.FS
 // Open opens (or creates) the SQLite database at path, enables WAL mode and
 // foreign-key enforcement, applies any pending migrations, and returns the handle.
 func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+	// foreign_keys is a per-connection setting, so it goes in the DSN: the
+	// driver then applies it to every connection the pool opens. A plain
+	// PRAGMA here would only reach one pooled connection, and ON DELETE
+	// CASCADE would silently not run on the others.
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	db, err := sql.Open("sqlite", path+sep+"_pragma=foreign_keys(1)")
 	if err != nil {
 		return nil, fmt.Errorf("db: open %q: %w", path, err)
 	}
 
+	// journal_mode=WAL is persisted in the database file, so once is enough.
 	if _, err = db.Exec(`PRAGMA journal_mode=WAL`); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("db: set WAL mode: %w", err)
-	}
-
-	if _, err = db.Exec(`PRAGMA foreign_keys=ON`); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("db: enable foreign keys: %w", err)
 	}
 
 	if err = runMigrations(db); err != nil {
