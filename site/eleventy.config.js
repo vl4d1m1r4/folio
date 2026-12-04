@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { videoAspectRatio, videoEmbedUrl } from "./lib/video.js";
 import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
 import { showUpdatedDate } from "./lib/articleDates.js";
+import { assetUrl } from "./lib/assetUrl.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -121,6 +122,11 @@ export default function (eleventyConfig) {
     const target = home + url.slice(prefix.length);
     return index.urls.has(target) ? target : home;
   });
+
+  // ── Asset URL filter ────────────────────────────────────────────────────────
+  // Usage: {{ "/site-assets/tailwind.css" | assetUrl }} → …?v=<content hash>
+  const assetsDir = path.join(import.meta.dirname, "src/site-assets");
+  eleventyConfig.addFilter("assetUrl", (url) => assetUrl(url, assetsDir));
 
   // ── Updated-date filter ─────────────────────────────────────────────────────
   // Usage: {% if article | showUpdated %}…{% endif %}

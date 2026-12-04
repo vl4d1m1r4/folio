@@ -222,8 +222,9 @@ func main() {
 	e.HideBanner = true
 	// Read the visitor's IP from X-Forwarded-For, but only when the request
 	// comes from a private/loopback address (Caddy, ONCE's proxy). Direct
-	// clients can't spoof it. Used by the rate limiter.
-	e.IPExtractor = echo.ExtractIPFromXFFHeader()
+	// clients can't spoof it. When that address is a Cloudflare edge, use
+	// CF-Connecting-IP instead. Used by the rate limiter.
+	e.IPExtractor = jwtMiddleware.CloudflareIPExtractor(echo.ExtractIPFromXFFHeader())
 	e.Use(middleware.Logger())
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
