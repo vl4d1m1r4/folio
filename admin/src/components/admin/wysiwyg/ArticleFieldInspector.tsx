@@ -63,6 +63,9 @@ export function ArticleFieldInspector({
       {type === "article-excerpt" && (
         <ExcerptExtras config={c} onConfigChange={onConfigChange} />
       )}
+      {type === "article-date" && (
+        <DateExtras config={c} onConfigChange={onConfigChange} />
+      )}
     </>
   );
 }
@@ -179,6 +182,34 @@ function ExcerptExtras({
           <option value="0">No limit</option>
         </select>
       </div>
+    </div>
+  );
+}
+
+// ── Date extras: updated date toggle ──────────────────────────────────────────
+
+function DateExtras({
+  config: c,
+  onConfigChange,
+}: {
+  config: Record<string, unknown>;
+  onConfigChange: (key: string, value: unknown) => void;
+}) {
+  return (
+    <div className="border-t border-(--color-border) p-3">
+      <label className="flex items-center gap-2 text-sm cursor-pointer">
+        <input
+          type="checkbox"
+          checked={c.showUpdated !== false}
+          onChange={(e) => onConfigChange("showUpdated", e.target.checked)}
+          className="h-4 w-4 accent-(--color-accent)"
+        />
+        Show updated date
+      </label>
+      <p className="text-xs text-(--color-muted) mt-1">
+        Adds "Updated &lt;date&gt;" when the content changed after publishing.
+        Never shown inside article cards.
+      </p>
     </div>
   );
 }

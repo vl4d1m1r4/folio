@@ -1725,6 +1725,7 @@ const UI_STRING_GROUPS: {
       { key: "article_home", label: "Breadcrumb: Home" },
       { key: "article_read_more", label: "Read more (card link)" },
       { key: "article_back", label: "Back to Articles (link)" },
+      { key: "article_updated", label: "Updated date label" },
       { key: "reading_time_suffix", label: "Reading time suffix" },
     ],
   },

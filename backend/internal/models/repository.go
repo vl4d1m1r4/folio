@@ -130,21 +130,22 @@ func scanArticleRow(row interface {
 }) (*Article, error) {
 	var a Article
 	var isFeatured int
-	var publishedAt sql.NullString
+	var publishedAt, contentUpdatedAt sql.NullString
 	var createdAt, updatedAt string
 	if err := row.Scan(
-		&a.ID, &isFeatured, &a.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
+		&a.ID, &isFeatured, &a.CoverImagePath, &publishedAt, &createdAt, &updatedAt, &contentUpdatedAt,
 	); err != nil {
 		return nil, err
 	}
 	a.IsFeatured = isFeatured == 1
 	a.PublishedAt = parseDateTimePtr(publishedAt)
+	a.ContentUpdatedAt = parseDateTimePtr(contentUpdatedAt)
 	a.CreatedAt = parseDateTime(createdAt)
 	a.UpdatedAt = parseDateTime(updatedAt)
 	return &a, nil
 }
 
-const articleCols = `id, is_featured, cover_image_path, published_at, created_at, updated_at`
+const articleCols = `id, is_featured, cover_image_path, published_at, created_at, updated_at, content_updated_at`
 
 // ListAllArticles returns all articles (including drafts) with all translations.
 func (r *Repository) ListAllArticles(ctx context.Context, limit, offset int) ([]Article, int, error) {
@@ -213,7 +214,7 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 
 	queryArgs := append(args, limit, offset)
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
+		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at, a.content_updated_at,
 		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
 		       `+coverImageCols+`
 		FROM articles a
@@ -232,10 +233,10 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	for rows.Next() {
 		var p PublicArticle
 		var isFeatured int
-		var publishedAt sql.NullString
+		var publishedAt, contentUpdatedAt sql.NullString
 		var createdAt, updatedAt string
 		if err := rows.Scan(
-			&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
+			&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt, &contentUpdatedAt,
 			&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
 			&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 		); err != nil {
@@ -244,6 +245,7 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 		p.CoverImage.Src = p.CoverImagePath
 		p.IsFeatured = isFeatured == 1
 		p.PublishedAt = parseDateTimePtr(publishedAt)
+		p.ContentUpdatedAt = parseDateTimePtr(contentUpdatedAt)
 		p.CreatedAt = parseDateTime(createdAt)
 		p.UpdatedAt = parseDateTime(updatedAt)
 		result = append(result, p)
@@ -265,11 +267,11 @@ const coverImageCols = `COALESCE(m.thumb_filename, ''), COALESCE(m.og_filename, 
 func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCode string) (*PublicArticle, error) {
 	var p PublicArticle
 	var isFeatured int
-	var publishedAt sql.NullString
+	var publishedAt, contentUpdatedAt sql.NullString
 	var createdAt, updatedAt string
 
 	err := r.db.QueryRowContext(ctx, `
-		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at,
+		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at, a.content_updated_at,
 		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
 		       `+coverImageCols+`
 		FROM articles a
@@ -279,7 +281,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 		  AND a.published_at IS NOT NULL AND a.published_at <= datetime('now')`,
 		slug, langCode,
 	).Scan(
-		&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt,
+		&p.ID, &isFeatured, &p.CoverImagePath, &publishedAt, &createdAt, &updatedAt, &contentUpdatedAt,
 		&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Body, &p.Tag, &p.MetaTitle, &p.MetaDescription,
 		&p.CoverImage.Thumb, &p.CoverImage.OG, &p.CoverImage.Width, &p.CoverImage.Height,
 	)
@@ -292,6 +294,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 	p.CoverImage.Src = p.CoverImagePath
 	p.IsFeatured = isFeatured == 1
 	p.PublishedAt = parseDateTimePtr(publishedAt)
+	p.ContentUpdatedAt = parseDateTimePtr(contentUpdatedAt)
 	p.CreatedAt = parseDateTime(createdAt)
 	p.UpdatedAt = parseDateTime(updatedAt)
 	return &p, nil
@@ -348,11 +351,63 @@ func (r *Repository) CreateArticle(ctx context.Context, a Article) (int64, error
 	return id, nil
 }
 
+// isLive reports whether an article with this publish date is visible on the site at now.
+func isLive(publishedAt *time.Time, now time.Time) bool {
+	return publishedAt != nil && !publishedAt.After(now)
+}
+
+// contentChanged reports whether next changes reader-visible content compared
+// with old: the cover image, or any incoming translation's title, excerpt or
+// body. A translation in a language old doesn't have counts as a change.
+func contentChanged(old *Article, next Article) bool {
+	if old.CoverImagePath != next.CoverImagePath {
+		return true
+	}
+	stored := make(map[string]ArticleTranslation, len(old.Translations))
+	for _, t := range old.Translations {
+		stored[t.LangCode] = t
+	}
+	for _, t := range next.Translations {
+		o, ok := stored[t.LangCode]
+		if !ok || o.Title != t.Title || o.Excerpt != t.Excerpt || o.Body != t.Body {
+			return true
+		}
+	}
+	return false
+}
+
+// contentUpdatedExpr returns the SQL expression for the new content_updated_at
+// value. A live article whose content changes gets the current time; an article
+// going live (publish, republish, or a scheduled date moved into the past)
+// starts fresh with NULL; anything else keeps the stored value.
+func contentUpdatedExpr(wasLive, willBeLive, changed bool) string {
+	switch {
+	case wasLive && willBeLive && changed:
+		return "CURRENT_TIMESTAMP"
+	case !wasLive && willBeLive:
+		return "NULL"
+	default:
+		return "content_updated_at"
+	}
+}
+
 // UpdateArticle updates the shared fields and upserts all provided translations.
+// It also maintains content_updated_at (see contentUpdatedExpr).
 func (r *Repository) UpdateArticle(ctx context.Context, a Article, knownUpdatedAt string) error {
+	old, err := r.GetArticleByID(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	if old == nil {
+		return ErrStaleWrite
+	}
+	now := time.Now()
+	expr := contentUpdatedExpr(isLive(old.PublishedAt, now), isLive(a.PublishedAt, now), contentChanged(old, a))
+
 	res, err := r.db.ExecContext(ctx, `
 		UPDATE articles
-		SET is_featured=?, cover_image_path=?, published_at=?, updated_at=CURRENT_TIMESTAMP
+		SET is_featured=?, cover_image_path=?, published_at=?, updated_at=CURRENT_TIMESTAMP,
+		    content_updated_at=`+expr+`
 		WHERE id=? AND updated_at=?`,
 		boolToInt(a.IsFeatured), a.CoverImagePath, timePtrToStr(a.PublishedAt), a.ID, knownUpdatedAt,
 	)
@@ -382,6 +437,70 @@ func (r *Repository) UpdateArticle(ctx context.Context, a Article, knownUpdatedA
 		}
 	}
 	return nil
+}
+
+// SetArticlePublishedAt changes only an article's publish date (nil = draft),
+// guarded by the optimistic-concurrency stamp. Content is untouched, so
+// content_updated_at only resets when the article goes live again.
+func (r *Repository) SetArticlePublishedAt(ctx context.Context, id int64, publishedAt *time.Time, knownUpdatedAt string) error {
+	old, err := r.GetArticleByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if old == nil {
+		return ErrStaleWrite
+	}
+	now := time.Now()
+	expr := contentUpdatedExpr(isLive(old.PublishedAt, now), isLive(publishedAt, now), false)
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE articles
+		SET published_at=?, updated_at=CURRENT_TIMESTAMP, content_updated_at=`+expr+`
+		WHERE id=? AND updated_at=?`,
+		timePtrToStr(publishedAt), id, knownUpdatedAt,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrStaleWrite
+	}
+	return nil
+}
+
+// CountArticlesPublishedBetween counts articles with after < published_at <= upTo.
+// Both bounds use the SQLite datetime layout (UTC).
+func (r *Repository) CountArticlesPublishedBetween(ctx context.Context, after, upTo string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM articles WHERE published_at > ? AND published_at <= ?`,
+		after, upTo,
+	).Scan(&n)
+	return n, err
+}
+
+// GetSchedulerState reads a background-job value; ok is false when unset.
+func (r *Repository) GetSchedulerState(ctx context.Context, key string) (value string, ok bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT value FROM scheduler_state WHERE key = ?`, key).Scan(&value)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
+// SetSchedulerState upserts a background-job value.
+func (r *Repository) SetSchedulerState(ctx context.Context, key, value string) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO scheduler_state (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value)
+	return err
 }
 
 // SlugConflictExists returns true if any translation (excluding the given articleID) uses the slug.

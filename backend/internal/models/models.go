@@ -35,25 +35,29 @@ type ArticleTranslation struct {
 // In admin API responses all translations are included.
 // In public API responses the matching translation's fields are merged flat (see PublicArticle).
 type Article struct {
-	ID             int64                `json:"id"`
-	IsFeatured     bool                 `json:"is_featured"`
-	CoverImagePath string               `json:"cover_image_path"`
-	PublishedAt    *time.Time           `json:"published_at"`
-	CreatedAt      time.Time            `json:"created_at"`
-	UpdatedAt      time.Time            `json:"updated_at"`
-	Translations   []ArticleTranslation `json:"translations"`
-}
-
-// PublicArticle is the flattened, single-language representation returned by
-// public (unauthenticated) article endpoints. It merges the shared article
-// fields with one translation's fields.
-type PublicArticle struct {
 	ID             int64      `json:"id"`
 	IsFeatured     bool       `json:"is_featured"`
 	CoverImagePath string     `json:"cover_image_path"`
 	PublishedAt    *time.Time `json:"published_at"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	// ContentUpdatedAt is set when reader-visible content changes while the
+	// article is live; nil when it never has (or since it last went live).
+	ContentUpdatedAt *time.Time           `json:"content_updated_at"`
+	Translations     []ArticleTranslation `json:"translations"`
+}
+
+// PublicArticle is the flattened, single-language representation returned by
+// public (unauthenticated) article endpoints. It merges the shared article
+// fields with one translation's fields.
+type PublicArticle struct {
+	ID               int64      `json:"id"`
+	IsFeatured       bool       `json:"is_featured"`
+	CoverImagePath   string     `json:"cover_image_path"`
+	PublishedAt      *time.Time `json:"published_at"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	ContentUpdatedAt *time.Time `json:"content_updated_at"`
 	// Translation fields
 	LangCode        string `json:"lang_code"`
 	Slug            string `json:"slug"`

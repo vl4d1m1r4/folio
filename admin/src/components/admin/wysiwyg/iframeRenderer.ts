@@ -189,6 +189,8 @@ export interface ArticleCtx {
   date: string;
   cover: string;
   body?: string;
+  /** Formatted content-updated date, only when it should show (later day than published). */
+  updated?: string;
 }
 
 // ── Article grid mock data ────────────────────────────────────────────────────
@@ -656,7 +658,13 @@ function articleCardToHtml(
 
   const inner = children.length
     ? children
-        .map((ch) => blockToHtml(ch, activeLang, mode, navSnapshot, ctx))
+        .map((ch) =>
+          // Cards never show the updated date, so drop it from their context.
+          blockToHtml(ch, activeLang, mode, navSnapshot, {
+            ...ctx,
+            updated: undefined,
+          } as ArticleCtx),
+        )
         .join("\n")
     : `<div style="min-height:60px;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px;">Select this card in the inspector to add article fields</div>`;
 
@@ -911,7 +919,10 @@ function articleExcerptHtml(block: RenderBlock, ctx?: MockArticle): string {
   </div>`;
 }
 
-function articleDateHtml(block: RenderBlock, ctx?: MockArticle): string {
+function articleDateHtml(
+  block: RenderBlock,
+  ctx?: MockArticle | ArticleCtx,
+): string {
   const c = block.config;
   const id = escAttr(block.id);
   const { classAttr, styleAttr } = buildArticleTextCls(c, {
@@ -919,7 +930,10 @@ function articleDateHtml(block: RenderBlock, ctx?: MockArticle): string {
     fontWeight: "normal",
     color: "var(--color-muted,#6b7280)",
   });
-  const date = ctx?.date ?? "Jan 1, 2025";
+  const updated = (ctx as ArticleCtx | undefined)?.updated;
+  const date =
+    (ctx?.date ?? "Jan 1, 2025") +
+    (updated && c.showUpdated !== false ? ` · Updated ${updated}` : "");
   const anim = animAttrs(c);
   const wrapClass = anim.cls ? ` class="${escAttr(anim.cls)}"` : "";
   const animDataAttr = anim.data ? ` ${anim.data}` : "";

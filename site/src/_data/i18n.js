@@ -31,6 +31,7 @@ const EN_DEFAULTS = {
   article_home: "Home",
   article_read_more: "Read more",
   article_back: "Back to Articles",
+  article_updated: "Updated",
   reading_time_suffix: "min read",
 };
 

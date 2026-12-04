@@ -76,7 +76,12 @@ export const adminApi = {
     }),
   getArticle: (id: number) =>
     request<Article>(`/admin/articles/${id}`, { auth: true }),
-  createArticle: (data: Omit<Article, "id" | "created_at" | "updated_at">) =>
+  createArticle: (
+    data: Omit<
+      Article,
+      "id" | "created_at" | "updated_at" | "content_updated_at"
+    >,
+  ) =>
     request<Article>("/admin/articles", {
       method: "POST",
       body: JSON.stringify(data),
@@ -86,6 +91,17 @@ export const adminApi = {
     request<Article>(`/admin/articles/${id}`, {
       method: "PUT",
       body: JSON.stringify(data),
+      auth: true,
+    }),
+  /** Changes only the publish date (null = draft); `updated_at` is the concurrency stamp. */
+  setArticlePublished: (
+    id: number,
+    published_at: string | null,
+    updated_at: string,
+  ) =>
+    request<Article>(`/admin/articles/${id}/publish`, {
+      method: "PUT",
+      body: JSON.stringify({ published_at, updated_at }),
       auth: true,
     }),
   deleteArticle: (id: number) =>
