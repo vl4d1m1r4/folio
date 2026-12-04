@@ -307,6 +307,7 @@ func main() {
 	admin.POST("/articles", adminH.CreateArticle)
 	admin.GET("/articles/:id", adminH.GetArticleByID)
 	admin.PUT("/articles/:id", adminH.UpdateArticle)
+	admin.PUT("/articles/:id/publish", adminH.SetArticlePublished)
 	admin.DELETE("/articles/:id", adminH.DeleteArticle)
 	admin.GET("/tags", adminH.GetTags)
 	admin.POST("/rebuild", adminH.TriggerRebuild)

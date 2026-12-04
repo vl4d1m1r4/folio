@@ -439,6 +439,38 @@ func (r *Repository) UpdateArticle(ctx context.Context, a Article, knownUpdatedA
 	return nil
 }
 
+// SetArticlePublishedAt changes only an article's publish date (nil = draft),
+// guarded by the optimistic-concurrency stamp. Content is untouched, so
+// content_updated_at only resets when the article goes live again.
+func (r *Repository) SetArticlePublishedAt(ctx context.Context, id int64, publishedAt *time.Time, knownUpdatedAt string) error {
+	old, err := r.GetArticleByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if old == nil {
+		return ErrStaleWrite
+	}
+	now := time.Now()
+	expr := contentUpdatedExpr(isLive(old.PublishedAt, now), isLive(publishedAt, now), false)
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE articles
+		SET published_at=?, updated_at=CURRENT_TIMESTAMP, content_updated_at=`+expr+`
+		WHERE id=? AND updated_at=?`,
+		timePtrToStr(publishedAt), id, knownUpdatedAt,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrStaleWrite
+	}
+	return nil
+}
+
 // SlugConflictExists returns true if any translation (excluding the given articleID) uses the slug.
 func (r *Repository) SlugConflictExists(ctx context.Context, slug, langCode string, excludeArticleID int64) (bool, error) {
 	var count int

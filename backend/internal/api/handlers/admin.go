@@ -261,6 +261,57 @@ func (h *AdminHandler) GetTags(c echo.Context) error {
 	return c.JSON(http.StatusOK, h.cfg.Tags)
 }
 
+// SetArticlePublished — PUT /admin/articles/:id/publish
+// Changes only the publish date (null = draft). Used by the articles list
+// toggle, which doesn't hold the full article.
+func (h *AdminHandler) SetArticlePublished(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return respondError(c, http.StatusBadRequest, "invalid article id")
+	}
+	var req struct {
+		PublishedAt *time.Time `json:"published_at"`
+		UpdatedAt   time.Time  `json:"updated_at"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid JSON")
+	}
+
+	existing, err := h.repo.GetArticleByID(c.Request().Context(), id)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to load article")
+	}
+	if existing == nil {
+		return respondError(c, http.StatusNotFound, "article not found")
+	}
+
+	err = h.repo.SetArticlePublishedAt(c.Request().Context(), id, req.PublishedAt,
+		req.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
+	if errors.Is(err, models.ErrStaleWrite) {
+		return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
+	}
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to update article")
+	}
+
+	updated, _ := h.repo.GetArticleByID(c.Request().Context(), id)
+
+	var rebuildWarning string
+	select {
+	case rebuildErr := <-triggerSiteRebuild():
+		if rebuildErr != nil {
+			rebuildWarning = "Site regeneration failed — check server logs."
+		}
+	case <-time.After(30 * time.Second):
+	}
+
+	type resp struct {
+		*models.Article
+		RebuildWarning string `json:"rebuild_warning,omitempty"`
+	}
+	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: rebuildWarning})
+}
+
 // TriggerRebuild manually triggers a site rebuild.
 // POST /admin/rebuild
 func (h *AdminHandler) TriggerRebuild(c echo.Context) error {
