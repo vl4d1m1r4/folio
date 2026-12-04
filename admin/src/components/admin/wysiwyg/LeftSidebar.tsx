@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type {
   BlockType,
   HomeBlock,
@@ -282,27 +282,116 @@ function AddTab({
           </p>
           <div className="grid grid-cols-2 gap-2">
             {group.types.map((type) => (
-              <div
+              <PaletteItem
                 key={type}
-                draggable
-                onDragStart={() => onStartDrag(type)}
-                onDragEnd={onEndDrag}
-                onClick={() => onAddBlock(type)}
-                className="flex flex-col items-center gap-1.5 p-2.5 border border-(--color-border) rounded cursor-grab hover:border-(--color-accent) hover:bg-(--color-bg-surface) transition-colors select-none"
-                title={`Drag or click to add ${BLOCK_LABELS[type]}`}
-              >
-                <span className="text-(--color-muted)">
-                  {group.icons[type]}
-                </span>
-                <span className="text-[11px] text-(--color-text) font-medium text-center leading-tight">
-                  {BLOCK_LABELS[type]}
-                </span>
-              </div>
+                type={type}
+                icon={group.icons[type]}
+                onStartDrag={onStartDrag}
+                onEndDrag={onEndDrag}
+                onAddBlock={onAddBlock}
+              />
             ))}
           </div>
         </div>
       ))}
     </div>
+  );
+}
+
+// ── Palette item ──────────────────────────────────────────────────────────────
+
+/** Event the canvas listens for: a palette block released at a viewport point. */
+export const PALETTE_DROP_EVENT = "folio:palette-drop";
+/** Event the canvas listens for while a palette block moves (drop highlight). */
+export const PALETTE_MOVE_EVENT = "folio:palette-move";
+export type PalettePointDetail = { type: BlockType; x: number; y: number };
+
+// Palette drags use pointer events with pointer capture, not native
+// drag-and-drop: Chromium routes native drags unreliably between the page and
+// the sandboxed (out-of-process) canvas iframe. Captured pointer events always
+// come back to this element, wherever the cursor is.
+function PaletteItem({
+  type,
+  icon,
+  onStartDrag,
+  onEndDrag,
+  onAddBlock,
+}: {
+  type: BlockType;
+  icon: ReactNode;
+  onStartDrag: (type: BlockType) => void;
+  onEndDrag: () => void;
+  onAddBlock: (type: BlockType) => void;
+}) {
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const dragging = useRef(false);
+  const suppressClick = useRef(false);
+  const [ghost, setGhost] = useState<{ x: number; y: number } | null>(null);
+
+  function emit(name: string, x: number, y: number) {
+    window.dispatchEvent(
+      new CustomEvent<PalettePointDetail>(name, { detail: { type, x, y } }),
+    );
+  }
+
+  function finish(e: React.PointerEvent<HTMLDivElement>, drop: boolean) {
+    start.current = null;
+    if (!dragging.current) return;
+    dragging.current = false;
+    suppressClick.current = true;
+    setGhost(null);
+    if (drop) emit(PALETTE_DROP_EVENT, e.clientX, e.clientY);
+    onEndDrag();
+  }
+
+  return (
+    <>
+      <div
+        onPointerDown={(e) => {
+          // Mouse and pen only: touch keeps scrolling the palette (tap adds).
+          if (e.pointerType === "touch" || e.button !== 0) return;
+          start.current = { x: e.clientX, y: e.clientY };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!start.current) return;
+          if (!dragging.current) {
+            const dx = e.clientX - start.current.x;
+            const dy = e.clientY - start.current.y;
+            if (dx * dx + dy * dy < 25) return; // under 5px: still a click
+            dragging.current = true;
+            onStartDrag(type);
+          }
+          setGhost({ x: e.clientX, y: e.clientY });
+          emit(PALETTE_MOVE_EVENT, e.clientX, e.clientY);
+        }}
+        onPointerUp={(e) => finish(e, true)}
+        onPointerCancel={(e) => finish(e, false)}
+        onClick={() => {
+          if (suppressClick.current) {
+            suppressClick.current = false;
+            return;
+          }
+          onAddBlock(type);
+        }}
+        className="flex flex-col items-center gap-1.5 p-2.5 border border-(--color-border) rounded cursor-grab hover:border-(--color-accent) hover:bg-(--color-bg-surface) transition-colors select-none"
+        title={`Drag or click to add ${BLOCK_LABELS[type]}`}
+      >
+        <span className="text-(--color-muted)">{icon}</span>
+        <span className="text-[11px] text-(--color-text) font-medium text-center leading-tight">
+          {BLOCK_LABELS[type]}
+        </span>
+      </div>
+      {ghost && (
+        <div
+          className="fixed z-50 pointer-events-none flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-(--color-accent) bg-(--color-bg) shadow-lg text-[11px] font-medium"
+          style={{ left: ghost.x + 12, top: ghost.y + 12 }}
+        >
+          <span className="text-(--color-muted)">{icon}</span>
+          {BLOCK_LABELS[type]}
+        </div>
+      )}
+    </>
   );
 }
 

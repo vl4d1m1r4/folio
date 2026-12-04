@@ -41,9 +41,39 @@ type loginRequest struct {
 	Password string `json:"password"`
 }
 
+// loginResponse deliberately omits the token: it travels only in the
+// HttpOnly session cookie.
 type loginResponse struct {
-	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type meResponse struct {
+	Username  string    `json:"username"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// sessionCookie builds the folio_session cookie. Secure follows the request
+// scheme (Echo honours X-Forwarded-Proto from Caddy / Kamal Proxy), so plain
+// HTTP dev and proxy-less deploys keep working.
+func sessionCookie(c echo.Context, value string, maxAge int) *http.Cookie {
+	return &http.Cookie{
+		Name:     middleware.SessionCookie,
+		Value:    value,
+		Path:     "/api",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   c.Scheme() == "https",
+		SameSite: http.SameSiteStrictMode,
+	}
+}
+
+func (h *AuthHandler) issueSession(c echo.Context, username string) error {
+	signed, expiresAt, err := h.generateToken(username)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "could not generate token")
+	}
+	c.SetCookie(sessionCookie(c, signed, int(h.tokenTTL.Seconds())))
+	return c.JSON(http.StatusOK, loginResponse{ExpiresAt: expiresAt})
 }
 
 // Login — POST /api/v1/auth/login
@@ -68,11 +98,7 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		return respondError(c, http.StatusUnauthorized, "invalid credentials")
 	}
 
-	signed, expiresAt, err := h.generateToken(user.Username)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "could not generate token")
-	}
-	return c.JSON(http.StatusOK, loginResponse{Token: signed, ExpiresAt: expiresAt})
+	return h.issueSession(c, user.Username)
 }
 
 // Refresh — POST /api/v1/auth/refresh
@@ -81,9 +107,27 @@ func (h *AuthHandler) Refresh(c echo.Context) error {
 	if !ok || claims == nil {
 		return respondError(c, http.StatusUnauthorized, "unauthorized")
 	}
-	signed, expiresAt, err := h.generateToken(claims.Username)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "could not generate token")
+	return h.issueSession(c, claims.Username)
+}
+
+// Me — GET /api/v1/auth/me
+// Lets the admin learn whether its session cookie is valid (JS can't read it).
+func (h *AuthHandler) Me(c echo.Context) error {
+	claims, ok := c.Get("user").(*middleware.JWTClaims)
+	if !ok || claims == nil {
+		return respondError(c, http.StatusUnauthorized, "unauthorized")
 	}
-	return c.JSON(http.StatusOK, loginResponse{Token: signed, ExpiresAt: expiresAt})
+	var exp time.Time
+	if claims.ExpiresAt != nil {
+		exp = claims.ExpiresAt.Time
+	}
+	return c.JSON(http.StatusOK, meResponse{Username: claims.Username, ExpiresAt: exp})
+}
+
+// Logout — POST /api/v1/auth/logout
+// Clears the session cookie. Needs no valid session, so a stale cookie can
+// always be removed.
+func (h *AuthHandler) Logout(c echo.Context) error {
+	c.SetCookie(sessionCookie(c, "", -1))
+	return c.NoContent(http.StatusNoContent)
 }

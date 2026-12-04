@@ -266,8 +266,12 @@ func main() {
 	loginLimit := jwtMiddleware.RateLimit(5)
 	formLimit := jwtMiddleware.RateLimit(10)
 
-	api.POST("/auth/login", authH.Login, loginLimit)
-	api.POST("/auth/refresh", authH.Refresh, jwtMiddleware.JWTMiddleware(jwtSecret))
+	// SameOrigin: reject cross-site writes (backs up the SameSite=Strict cookie).
+	sameOrigin := jwtMiddleware.SameOrigin()
+	api.POST("/auth/login", authH.Login, loginLimit, sameOrigin)
+	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.POST("/auth/logout", authH.Logout, sameOrigin)
 
 	// Public config
 	api.GET("/config/languages", publicH.GetLanguages)
@@ -297,7 +301,7 @@ func main() {
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
-	admin := api.Group("/admin", jwtMiddleware.JWTMiddleware(jwtSecret))
+	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
 
 	admin.GET("/articles", adminH.ListArticles)
 	admin.POST("/articles", adminH.CreateArticle)

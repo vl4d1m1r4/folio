@@ -56,8 +56,10 @@ done
 curl -sf "$BASE/up" >/dev/null || { cat "$TMP/server.log"; fail "backend did not start"; }
 
 "$TMP/create-admin" -db "$TMP/blog.db" -user admin -pass test1234 >/dev/null
-TOKEN="$(curl -sf -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"test1234"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+# The session is an HttpOnly cookie; keep it in a curl cookie jar.
+JAR="$TMP/cookies.txt"
+curl -sf -c "$JAR" -X POST "$BASE/api/v1/auth/login" -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"test1234"}' >/dev/null || fail "login failed"
 
 echo "→ uploading a 2400x1200 PNG"
 python3 - "$TMP/cover.png" <<'PY'
@@ -70,7 +72,7 @@ png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 
     + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 open(sys.argv[1], "wb").write(png)
 PY
-MEDIA="$(curl -sf -X POST "$BASE/api/v1/admin/media" -H "Authorization: Bearer $TOKEN" -F "file=@$TMP/cover.png")"
+MEDIA="$(curl -sf -X POST "$BASE/api/v1/admin/media" -b "$JAR" -F "file=@$TMP/cover.png")"
 FILENAME="$(echo "$MEDIA" | python3 -c 'import json,sys; print(json.load(sys.stdin)["filename"])')"
 OG="$(echo "$MEDIA" | python3 -c 'import json,sys; print(json.load(sys.stdin)["og_filename"])')"
 [ -n "$OG" ] || fail "upload produced no og_filename: $MEDIA"
@@ -78,7 +80,7 @@ pass "upload produced variants ($MEDIA)"
 
 echo "→ publishing article"
 PUBLISHED="$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)"
-curl -sf -X POST "$BASE/api/v1/admin/articles" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sf -X POST "$BASE/api/v1/admin/articles" -b "$JAR" -H 'Content-Type: application/json' \
   -d "{\"cover_image_path\":\"$FILENAME\",\"published_at\":\"$PUBLISHED\",\"translations\":[{\"lang_code\":\"en\",\"slug\":\"media-check\",\"title\":\"Media Check\",\"excerpt\":\"Checking previews\",\"body\":\"<p>Body</p>\"}]}" >/dev/null
 
 echo "→ building site"
@@ -116,7 +118,7 @@ grep -q 'property="og:site_name" content="Check Blog"' "$TMP/dist/en/articles/in
 pass "og:site_name on non-article pages"
 
 echo "→ switching to a block-built article layout and rebuilding"
-curl -sf -X PUT "$BASE/api/v1/admin/settings" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+curl -sf -X PUT "$BASE/api/v1/admin/settings" -b "$JAR" -H 'Content-Type: application/json' \
   -d '{"article_sections":[{"id":"cover","type":"article-image","visible":true,"order":0,"config":{}}]}' >/dev/null
 (cd "$ROOT/site" && BACKEND_URL="$BASE" SITE_DIST="$TMP/dist" bash build.sh) >"$BUILD_LOG" 2>&1 \
   || { tail -30 "$BUILD_LOG"; fail "site rebuild failed"; }
