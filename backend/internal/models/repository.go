@@ -220,7 +220,7 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 		JOIN article_translations t ON t.article_id = a.id
 		`+coverImageJoin+`
 		`+where+`
-		ORDER BY a.created_at DESC LIMIT ? OFFSET ?`,
+		ORDER BY a.published_at DESC, a.id DESC LIMIT ? OFFSET ?`,
 		queryArgs...,
 	)
 	if err != nil {
