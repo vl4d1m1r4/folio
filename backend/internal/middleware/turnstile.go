@@ -66,3 +66,13 @@ func verificationUnavailable(c echo.Context) error {
 		"error": "verification unavailable, please try again",
 	})
 }
+
+// TurnstileKeys returns the keys to use: both, or neither. A secret without
+// a site key would reject every form post, as the site renders no widget.
+func TurnstileKeys(siteKey, secret string) (string, string) {
+	siteKey, secret = strings.TrimSpace(siteKey), strings.TrimSpace(secret)
+	if siteKey == "" || secret == "" {
+		return "", ""
+	}
+	return siteKey, secret
+}

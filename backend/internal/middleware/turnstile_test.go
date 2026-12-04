@@ -93,3 +93,20 @@ func TestTurnstileFailsClosedWhenCloudflareErrors(t *testing.T) {
 		t.Fatalf("unreachable: got %d, want 503", code)
 	}
 }
+
+func TestTurnstileKeysNeedsBoth(t *testing.T) {
+	cases := []struct{ site, secret, wantSite, wantSecret string }{
+		{"s", "x", "s", "x"},
+		{"s", "", "", ""},
+		{"", "x", "", ""}, // secret alone would reject every post: the site has no widget
+		{" ", "x", "", ""},
+		{"", "", "", ""},
+	}
+	for _, tc := range cases {
+		site, secret := TurnstileKeys(tc.site, tc.secret)
+		if site != tc.wantSite || secret != tc.wantSecret {
+			t.Errorf("TurnstileKeys(%q, %q) = (%q, %q), want (%q, %q)",
+				tc.site, tc.secret, site, secret, tc.wantSite, tc.wantSecret)
+		}
+	}
+}

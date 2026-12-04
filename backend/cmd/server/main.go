@@ -299,10 +299,14 @@ func main() {
 	// Public forms. Turnstile is optional: it only checks tokens when
 	// TURNSTILE_SECRET_KEY is set. It runs after the rate limit, so rejected
 	// attempts still count and don't each cost a call to Cloudflare.
-	turnstileSecret := os.Getenv("TURNSTILE_SECRET_KEY")
+	// Both keys or neither: a secret alone would reject every post.
+	turnstileSiteKey, turnstileSecret := jwtMiddleware.TurnstileKeys(
+		os.Getenv("TURNSTILE_SITE_KEY"), os.Getenv("TURNSTILE_SECRET_KEY"))
 	turnstile := jwtMiddleware.Turnstile(turnstileSecret, jwtMiddleware.TurnstileVerifyURL,
 		&http.Client{Timeout: 5 * time.Second})
-	api.GET("/config/turnstile", handlers.TurnstileConfig(os.Getenv("TURNSTILE_SITE_KEY"), turnstileSecret))
+	api.GET("/config/turnstile", handlers.TurnstileConfig(turnstileSiteKey, turnstileSecret))
+	// The site key is baked into the static pages: rebuild when it changed.
+	go handlers.StartTurnstileRebuildCheck(repo, turnstileSiteKey)
 	api.POST("/contact", contactH.SubmitContact, formLimit, turnstile)
 	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, turnstile)
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
