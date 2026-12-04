@@ -12,6 +12,14 @@ import type { ArticleCtx } from "../../components/admin/wysiwyg/iframeRenderer";
 import { WysiwygShell } from "../../components/admin/wysiwyg/WysiwygShell";
 import { normalizeCustomCode } from "../../utils/customCode";
 
+
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+
 export default function ArticleBuilderPage() {
   const [blocks, setBlocks] = useState<HomeBlock[]>([]);
   const [saved, setSaved] = useState(false);
@@ -85,12 +93,16 @@ export default function ArticleBuilderPage() {
       excerpt: t.excerpt,
       tag: t.tag,
       date: selectedArticle.published_at
-        ? new Date(selectedArticle.published_at).toLocaleDateString("en-US", {
-            month: "short",
-            day: "numeric",
-            year: "numeric",
-          })
+        ? fmtDate(selectedArticle.published_at)
         : "Unpublished",
+      // Same rule as the site's showUpdated filter: a later (UTC) day than published.
+      updated:
+        selectedArticle.published_at &&
+        selectedArticle.content_updated_at &&
+        selectedArticle.content_updated_at.slice(0, 10) >
+          selectedArticle.published_at.slice(0, 10)
+          ? fmtDate(selectedArticle.content_updated_at)
+          : undefined,
       cover: selectedArticle.cover_image_path
         ? `${window.location.origin}/uploads/${selectedArticle.cover_image_path}`
         : "",

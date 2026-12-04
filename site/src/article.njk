@@ -29,6 +29,9 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
     {%- if article.published_at %}
     <meta property="article:published_time" content="{{ article.published_at }}" />
     {%- endif %}
+    {%- if article | showUpdated %}
+    <meta property="article:modified_time" content="{{ article.content_updated_at }}" />
+    {%- endif %}
     {%- if article.tag %}
     <meta property="article:tag" content="{{ article.tag }}" />
     {%- endif %}
@@ -165,6 +168,10 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
   <!-- Meta row -->
   <div class="flex items-center gap-4 text-sm mb-10 pb-6" style="color: var(--color-muted); border-bottom: 1px solid var(--color-border);">
     <time datetime="{{ article.published_at }}">{{ article.published_at | localizedDate(lang) }}</time>
+    {%- if article | showUpdated %}
+    <span>·</span>
+    <span>{{ i18n[lang].article_updated }} <time datetime="{{ article.content_updated_at }}">{{ article.content_updated_at | localizedDate(lang) }}</time></span>
+    {%- endif %}
     <span>·</span>
     <span>{{ article.body | readingTime(lang, i18n[lang].reading_time_suffix) }}</span>
   </div>

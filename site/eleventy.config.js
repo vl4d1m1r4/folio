@@ -2,6 +2,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { videoAspectRatio, videoEmbedUrl } from "./lib/video.js";
 import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
+import { showUpdatedDate } from "./lib/articleDates.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -120,6 +121,12 @@ export default function (eleventyConfig) {
     const target = home + url.slice(prefix.length);
     return index.urls.has(target) ? target : home;
   });
+
+  // ── Updated-date filter ─────────────────────────────────────────────────────
+  // Usage: {% if article | showUpdated %}…{% endif %}
+  eleventyConfig.addFilter("showUpdated", (article) =>
+    showUpdatedDate(article?.published_at, article?.content_updated_at),
+  );
 
   // ── Date filter ─────────────────────────────────────────────────────────────
   // Usage: {{ article.published_at | localizedDate(lang.code) }}
