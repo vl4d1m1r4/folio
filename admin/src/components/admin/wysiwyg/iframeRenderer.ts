@@ -129,6 +129,9 @@ export function buildSrcdoc(
   <style id="folio-custom-css">${customCss}</style>
   <style id="wysiwyg-chrome">
     /* Editor chrome: after client CSS so it cannot be hidden by it */
+    /* The iframe is sized to its content and the editor scrolls it, so the
+       page must never become a (nearly empty) scroller that catches the wheel. */
+    html { overflow: hidden !important; }
     [data-wysiwyg-id] { position: relative; cursor: pointer; transition: outline 80ms; }
     [data-wysiwyg-id]:hover:not(.wysiwyg-selected) { outline: 1px dashed rgba(59,130,246,0.45); outline-offset: 1px; }
     .wysiwyg-selected { outline: 2px solid #3b82f6 !important; outline-offset: 1px; }
@@ -1708,7 +1711,11 @@ function buildInteractionScript(): string {
   var lastHeight=0,resizeBudget=5;
   function reportHeightFresh(){resizeBudget=5;reportHeight();}
   function reportHeight(){
-    var h=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,400);
+    // Measure where the blocks end, not the document: its scrollHeight never
+    // drops below the iframe's own height, so the canvas could not shrink
+    // after a delete. Round up: fractional heights would clip a pixel.
+    var root=document.getElementById('wysiwyg-root');
+    var h=Math.max(Math.ceil(root.getBoundingClientRect().bottom+window.scrollY),400);
     if(h===lastHeight) return;
     lastHeight=h;
     window.parent.postMessage({type:'height',value:h},'*');
