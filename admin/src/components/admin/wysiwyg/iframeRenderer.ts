@@ -976,7 +976,7 @@ function articleTagHtml(block: RenderBlock, ctx?: MockArticle): string {
 
   const anim = animAttrs(c);
   const allWrapCls = [wrapCls, anim.cls].filter(Boolean).join(" ");
-  const tagWrapStyle = `position:relative;display:inline-block;${anim.style}${customStyle}`;
+  const tagWrapStyle = `position:relative;display:inline-block;${anim.style}`;
   const animDataAttr = anim.data ? ` ${anim.data}` : "";
 
   const fs = fontSize ? `${fontSize}px` : "11px";
@@ -999,12 +999,21 @@ function articleTagHtml(block: RenderBlock, ctx?: MockArticle): string {
       textDecoration !== "none" ? `text-decoration:${textDecoration}` : "",
     ]
       .filter(Boolean)
-      .join(";") + ";";
+      .join(";") +
+    ";" +
+    customStyle;
+  // elementId, customClass and customStyle go on the badge itself, as in
+  // article-tag.njk (the wrapper div is canvas-only chrome).
+  const elementId =
+    typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const badgeIdAttr = elementId ? ` id="${escAttr(elementId)}"` : "";
+  const badgeCls = customClassOf(c);
+  const badgeClsAttr = badgeCls ? ` class="${escAttr(badgeCls)}"` : "";
 
   const tag = ctx?.tag ?? "Tag";
   return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-tag" class="${escAttr(allWrapCls)}" style="${escAttr(tagWrapStyle)}"${animDataAttr}>
     <span class="wysiwyg-label">↗ Article Tag</span>
-    <span style="${escAttr(badgeStyle)}">${escHtml(tag)}</span>
+    <span${badgeIdAttr}${badgeClsAttr} style="${escAttr(badgeStyle)}">${escHtml(tag)}</span>
   </div>`;
 }
 
