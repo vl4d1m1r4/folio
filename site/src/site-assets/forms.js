@@ -42,6 +42,16 @@ function turnstileFor(wrapper) {
       if (id === undefined || !window.turnstile) return "";
       return window.turnstile.getResponse(id) || "";
     },
+    // The invisible check takes a moment after page load and after each
+    // reset, so a quick submit waits for it instead of failing.
+    async waitToken(timeoutMs = 5000) {
+      const end = Date.now() + timeoutMs;
+      for (;;) {
+        const t = this.token();
+        if (t || Date.now() >= end) return t;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    },
     reset() {
       const id = widgetId();
       if (id !== undefined) window.turnstile?.reset(id);
@@ -49,12 +59,12 @@ function turnstileFor(wrapper) {
   };
 }
 
-// Request headers for a form post, or null when the Turnstile token is
-// missing (the check hasn't finished, or the visitor must solve it).
-function formHeaders(ts) {
+// Request headers for a form post, or null when no Turnstile token arrived
+// in time (the visitor must solve a challenge, or the script is blocked).
+async function formHeaders(ts) {
   const headers = { "Content-Type": "application/json" };
   if (!ts) return headers;
-  const token = ts.token();
+  const token = await ts.waitToken();
   if (!token) return null;
   headers["X-Turnstile-Token"] = token;
   return headers;
@@ -79,15 +89,16 @@ document.addEventListener("DOMContentLoaded", () => {
         errorMsg.textContent = "";
         errorMsg.classList.add("hidden");
       }
-      const headers = formHeaders(ts);
+      if (submit) submit.disabled = true;
+      const headers = await formHeaders(ts);
       if (!headers) {
         if (errorMsg) {
           errorMsg.textContent = ts.errorText;
           errorMsg.classList.remove("hidden");
         }
+        if (submit) submit.disabled = false;
         return;
       }
-      if (submit) submit.disabled = true;
       form.setAttribute("aria-busy", "true");
 
       const data = Object.fromEntries(new FormData(form).entries());
@@ -137,7 +148,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const email = form.querySelector('input[name="email"]')?.value?.trim();
       if (!email) return;
 
-      const headers = formHeaders(ts);
+      const submit = form.querySelector('button[type="submit"]');
+      if (submit) submit.disabled = true;
+      const headers = await formHeaders(ts);
+      if (submit) submit.disabled = false;
       if (!headers) {
         if (errorEl) {
           errorEl.textContent = ts.errorText;

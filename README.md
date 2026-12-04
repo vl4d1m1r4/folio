@@ -337,7 +337,7 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `MS_GRAPH_SENDER` | — | Sender mailbox UPN (MS Graph provider) |
 | `GOATCOUNTER_URL` | — | GoatCounter analytics endpoint injected into pages |
 | `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile site key; with `TURNSTILE_SECRET_KEY`, protects the contact and newsletter forms |
-| `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set |
+| `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set. The site rebuilds on the next start after the keys change |
 
 ---
 
