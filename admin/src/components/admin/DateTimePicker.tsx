@@ -122,6 +122,22 @@ export function DateTimePicker({ value, onChange }: Props) {
     }
   };
 
+  /**
+   * Keeps the typed digits on screen and emits the (clamped) time right away,
+   * so closing the popover by outside click, Escape or Save never drops it.
+   * Blur and Enter then only re-pad the display.
+   */
+  const typeTime = (part: "h" | "m", raw: string) => {
+    const digits = raw.replace(/\D/g, "");
+    if (part === "h") setHour(digits);
+    else setMinute(digits);
+    const n = parseInt(digits, 10);
+    if (isNaN(n)) return;
+    const [h, m] = currentTime();
+    if (part === "h") emit(selected ?? focused, clamp(n, 0, 23), m);
+    else emit(selected ?? focused, h, clamp(n, 0, 59));
+  };
+
   const timeKeys =
     (part: "h" | "m", raw: string) => (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -316,7 +332,7 @@ export function DateTimePicker({ value, onChange }: Props) {
               maxLength={2}
               aria-label="Hour"
               value={hour}
-              onChange={(e) => setHour(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => typeTime("h", e.target.value)}
               onBlur={() => commitTime("h", hour)}
               onKeyDown={timeKeys("h", hour)}
               className="w-10 px-1 py-1 text-center text-sm border border-(--color-border) rounded bg-(--color-bg) text-(--color-text)"
@@ -328,7 +344,7 @@ export function DateTimePicker({ value, onChange }: Props) {
               maxLength={2}
               aria-label="Minute"
               value={minute}
-              onChange={(e) => setMinute(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => typeTime("m", e.target.value)}
               onBlur={() => commitTime("m", minute)}
               onKeyDown={timeKeys("m", minute)}
               className="w-10 px-1 py-1 text-center text-sm border border-(--color-border) rounded bg-(--color-bg) text-(--color-text)"
