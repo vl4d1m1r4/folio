@@ -10,6 +10,11 @@ import {
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
 import { canvasThemeCss } from "../../../utils/theme";
+import {
+  PALETTE_DROP_EVENT,
+  PALETTE_MOVE_EVENT,
+  type PalettePointDetail,
+} from "./LeftSidebar";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
@@ -56,6 +61,7 @@ export function Canvas({
   customCode,
 }: CanvasProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const areaRef = useRef<HTMLDivElement>(null);
   const initialSrcdocRef = useRef<string | null>(null);
   const skipUpdateRef = useRef(false);
   const latestHtmlRef = useRef<string>("");
@@ -314,46 +320,42 @@ export function Canvas({
     );
   }, [selectedBlockId, themeVars, customCss]);
 
-  // Handle drop from the element palette (via transparent overlay)
-  const handlePaletteDragOver = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      setIsDragOver(true);
-    },
-    [],
-  );
-
-  const handlePaletteDragLeave = useCallback(() => {
-    setIsDragOver(false);
-  }, []);
-
-  const handlePaletteDrop = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
+  // Palette drags (pointer-driven, see LeftSidebar's PaletteItem): highlight
+  // the canvas while the pointer is over it, and on release ask the sandboxed
+  // iframe which block is under the point. It answers with "hitTestResult".
+  useEffect(() => {
+    function inside(el: Element | null, x: number, y: number) {
+      const r = el?.getBoundingClientRect();
+      return !!r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
+    // The whole canvas area takes drops: below or beside the page appends
+    // to the end, so a short page still has room to drop onto.
+    function onMove(e: Event) {
+      const { x, y } = (e as CustomEvent<PalettePointDetail>).detail;
+      setIsDragOver(inside(areaRef.current, x, y));
+    }
+    function onDrop(e: Event) {
+      const { type, x, y } = (e as CustomEvent<PalettePointDetail>).detail;
       setIsDragOver(false);
-      if (!paletteDragType) return;
-
-      // The canvas iframe is sandboxed (opaque origin), so the parent cannot
-      // read its DOM: ask the iframe which block is under the drop point.
-      // It answers with a "hitTestResult" message handled in onMessage.
       const iframe = iframeRef.current;
-      if (!iframe?.contentWindow) {
-        onPaletteDrop(paletteDragType, null);
+      if (!inside(areaRef.current, x, y)) return;
+      if (!iframe?.contentWindow || !inside(iframe, x, y)) {
+        onPaletteDrop(type, null);
         return;
       }
       const rect = iframe.getBoundingClientRect();
       iframe.contentWindow.postMessage(
-        {
-          type: "hitTest",
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-          dropType: paletteDragType,
-        },
+        { type: "hitTest", x: x - rect.left, y: y - rect.top, dropType: type },
         "*",
       );
-    },
-    [paletteDragType, onPaletteDrop],
-  );
+    }
+    window.addEventListener(PALETTE_MOVE_EVENT, onMove);
+    window.addEventListener(PALETTE_DROP_EVENT, onDrop);
+    return () => {
+      window.removeEventListener(PALETTE_MOVE_EVENT, onMove);
+      window.removeEventListener(PALETTE_DROP_EVENT, onDrop);
+    };
+  }, [onPaletteDrop]);
 
   const viewportWidth =
     viewportMode === "tablet"
@@ -376,7 +378,9 @@ export function Canvas({
   }
 
   return (
-    <div className="flex-1 overflow-auto relative bg-(--color-bg-surface) bg-[radial-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[20px_20px]">
+    <div
+      ref={areaRef}
+      className="flex-1 overflow-auto relative bg-(--color-bg-surface) bg-[radial-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[20px_20px]">
       <div className="flex justify-center p-8 min-h-full">
         <div
           className="shadow-xl min-h-full relative transition-all duration-200"
@@ -393,14 +397,19 @@ export function Canvas({
             // must not reach the admin's token or API.
             sandbox="allow-scripts"
             className="w-full border-none block"
-            style={{ height: `${iframeHeight}px`, minHeight: "400px" }}
+            style={{
+              height: `${iframeHeight}px`,
+              minHeight: "400px",
+              // No hover effects inside the canvas during a palette drag.
+              pointerEvents: paletteDragType ? "none" : undefined,
+            }}
             title="WYSIWYG Canvas"
             onLoad={handleLoad}
           />
-          {/* Transparent overlay captures palette drops across iframe boundary */}
+          {/* Drop highlight while a palette block is dragged over the canvas */}
           {paletteDragType && (
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 pointer-events-none"
               style={{
                 zIndex: 10,
                 background: isDragOver
@@ -411,9 +420,6 @@ export function Canvas({
                   : "2px dashed transparent",
                 transition: "all 0.1s",
               }}
-              onDragOver={handlePaletteDragOver}
-              onDragLeave={handlePaletteDragLeave}
-              onDrop={handlePaletteDrop}
             />
           )}
         </div>
