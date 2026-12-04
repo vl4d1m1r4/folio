@@ -8,6 +8,7 @@ import {
   useReactTable,
 } from "@tanstack/react-table";
 import { adminApi } from "../../api/client";
+import { formatDateTime } from "../../components/admin/DateTimePicker";
 import type { Article } from "../../api/types";
 
 const ch = createColumnHelper<Article>();
@@ -49,11 +50,14 @@ export default function ArticlesPage() {
     mutationFn: ({
       id,
       published_at,
+      updated_at,
     }: {
       id: number;
       published_at: string | null;
-    }) => adminApi.updateArticle(id, { published_at } as Partial<Article>),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "articles"] }),
+      updated_at: string;
+    }) => adminApi.setArticlePublished(id, published_at, updated_at),
+    onError: (err: Error) => alert(err.message),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "articles"] }),
   });
 
   function getDefaultTranslation(a: Article) {
@@ -94,8 +98,9 @@ export default function ArticlesPage() {
     ch.accessor("published_at", {
       header: "Status",
       cell: (info) => {
-        const id = info.row.original.id;
+        const { id, updated_at } = info.row.original;
         const val = info.getValue();
+        const scheduled = !!val && new Date(val) > new Date();
         return (
           <button
             onClick={(e) => {
@@ -103,16 +108,19 @@ export default function ArticlesPage() {
               toggleMutation.mutate({
                 id,
                 published_at: val ? null : new Date().toISOString(),
+                updated_at,
               });
             }}
             title={val ? "Click to unpublish" : "Click to publish"}
             className={`text-xs px-2 py-1 rounded cursor-pointer select-none transition-colors ${
-              val
-                ? "bg-green-100 text-green-700 hover:bg-green-200"
-                : "bg-(--color-bg) text-(--color-muted) hover:bg-(--color-border)"
+              scheduled
+                ? "bg-amber-100 text-amber-700 hover:bg-amber-200"
+                : val
+                  ? "bg-green-100 text-green-700 hover:bg-green-200"
+                  : "bg-(--color-bg) text-(--color-muted) hover:bg-(--color-border)"
             }`}
           >
-            {val ? "● Live" : "○ Draft"}
+            {scheduled ? "◷ Scheduled" : val ? "● Live" : "○ Draft"}
           </button>
         );
       },
@@ -120,8 +128,12 @@ export default function ArticlesPage() {
     ch.accessor("published_at", {
       id: "published_date",
       header: "Published At",
-      cell: (info) =>
-        info.getValue() ? new Date(info.getValue()!).toLocaleDateString() : "—",
+      cell: (info) => {
+        const v = info.getValue();
+        if (!v) return "—";
+        const d = new Date(v);
+        return d > new Date() ? formatDateTime(d) : d.toLocaleDateString();
+      },
     }),
     ch.display({
       id: "actions",

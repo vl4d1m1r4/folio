@@ -5,6 +5,10 @@ import { adminApi } from "../../api/client";
 import type { Article, ArticleTranslation, Language } from "../../api/types";
 import { RichTextEditor } from "../../components/admin/RichTextEditor";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
+import {
+  DateTimePicker,
+  formatDateTime,
+} from "../../components/admin/DateTimePicker";
 
 // ── Empty translation factory ─────────────────────────────────────────────────
 
@@ -513,11 +517,25 @@ function ArticleForm({
                 className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
               />
               <span className="text-sm">
-                {publishedAt
-                  ? `Live · ${new Date(publishedAt).toLocaleDateString()}`
-                  : "Draft"}
+                {publishedAt ? "Published" : "Draft"}
               </span>
             </label>
+            {publishedAt && (
+              <div className="mt-3 space-y-2">
+                <DateTimePicker value={publishedAt} onChange={setPublishedAt} />
+                <p className="text-xs text-(--color-muted)">
+                  {new Date(publishedAt) > new Date()
+                    ? `Scheduled for ${formatDateTime(new Date(publishedAt))}`
+                    : `Live since ${formatDateTime(new Date(publishedAt))}`}
+                </p>
+                {existing?.content_updated_at && (
+                  <p className="text-xs text-(--color-muted)">
+                    Content updated{" "}
+                    {formatDateTime(new Date(existing.content_updated_at))}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Featured */}

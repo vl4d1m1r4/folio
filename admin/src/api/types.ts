@@ -20,6 +20,8 @@ export interface Article {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Set when content changed while the article was live; null otherwise. */
+  content_updated_at: string | null;
   translations: ArticleTranslation[];
   rebuild_warning?: string;
 }
@@ -32,6 +34,8 @@ export interface PublicArticle {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Set when content changed while the article was live; null otherwise. */
+  content_updated_at: string | null;
   lang_code: string;
   slug: string;
   title: string;
