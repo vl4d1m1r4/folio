@@ -9,6 +9,7 @@ import {
   type ArticleCtx,
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
+import { translatedField } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import {
   PALETTE_DROP_EVENT,
@@ -128,10 +129,9 @@ export function Canvas({
 
   /** Extract text content from a block given the current mode/lang. */
   function getRichTextContent(block: RenderBlock): string {
-    if (mode === "home") {
-      return (block.translations?.[activeLang]?.content as string) ?? "";
-    }
-    return (block.config.content as string) ?? "";
+    return (
+      (translatedField(block, mode, activeLang, "content") as string) ?? ""
+    );
   }
 
   // Build srcdoc once on first render

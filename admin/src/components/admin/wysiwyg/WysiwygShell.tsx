@@ -31,6 +31,7 @@ import {
   type AnyBlock,
 } from "./blockUtils";
 import { buildNavPreset, buildFooterPreset } from "./presets";
+import { usesTranslations } from "./blockText";
 import type { NavSnapshot, ArticleCtx } from "./iframeRenderer";
 
 const EMPTY_NAV_SNAPSHOT: NavSnapshot = {};
@@ -172,7 +173,7 @@ export function WysiwygShell({
   }
 
   function updateBlockTranslation(blockId: string, key: string, value: string) {
-    if (mode !== "home" && mode !== "article") return;
+    if (!usesTranslations(mode)) return;
     const homeBlocks = blocks as HomeBlock[];
     const block = findBlock(homeBlocks, blockId);
     if (!block) return;
@@ -213,7 +214,7 @@ export function WysiwygShell({
     const parent = findBlock(anyBlocks(), parentId);
     if (!parent) return;
     const child =
-      mode === "home" || mode === "article"
+      usesTranslations(mode)
         ? makeHomeBlock(type, parent.children?.length ?? 0)
         : makePageBlock(type, parent.children?.length ?? 0);
     const existing = parent.children ?? [];
@@ -246,7 +247,7 @@ export function WysiwygShell({
     }
 
     const newBlock =
-      mode === "home" || mode === "article"
+      usesTranslations(mode)
         ? makeHomeBlock(type, blocks.length)
         : makePageBlock(type, blocks.length);
 
@@ -263,7 +264,7 @@ export function WysiwygShell({
       if (canReceive) {
         const childCount = target.children?.length ?? 0;
         const child =
-          mode === "home" || mode === "article"
+          usesTranslations(mode)
             ? makeHomeBlock(type, childCount)
             : makePageBlock(type, childCount);
         commit(
@@ -293,7 +294,7 @@ export function WysiwygShell({
 
   const handleContentChange = useCallback(
     (blockId: string, html: string) => {
-      if (mode === "home" || mode === "article") {
+      if (usesTranslations(mode)) {
         updateBlockTranslation(blockId, "content", html);
       } else {
         updateBlockConfig(blockId, "content", html);

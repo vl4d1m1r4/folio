@@ -17,6 +17,7 @@ import { Field } from "../blockShared";
 import { BLOCK_LABELS } from "../blockShared";
 import { NavBlockInspector } from "./NavBlockInspector";
 import { videoEmbedUrl } from "./videoEmbed";
+import { translatedField, usesTranslations } from "./blockText";
 import {
   SpacingSection,
   CustomClassSection,
@@ -49,16 +50,15 @@ export function TemplateInspector({
 }: TemplateInspectorProps) {
   const type = block.type as BlockType;
 
-  // Derive text field value depending on mode
-  const t = (key: string): string => {
-    if (mode === "home") {
-      const hb = block as HomeBlock;
-      return (hb.translations?.[activeLang]?.[key] as string) ?? "";
-    }
-    return (block.config[key] as string) ?? "";
-  };
+  // Text fields live in translations (home/article) or config (page)
+  const t = (key: string): string =>
+    (translatedField(block as HomeBlock, mode, activeLang, key) as string) ??
+    "";
 
-  const setT = (key: string, value: string) => onTransChange(key, value);
+  const setT = (key: string, value: string) =>
+    usesTranslations(mode)
+      ? onTransChange(key, value)
+      : onConfigChange(key, value);
 
   return (
     <div>

@@ -1,5 +1,6 @@
 import type { HomeBlock, PageBlock } from "../../../api/types";
 import { Field } from "../blockShared";
+import { translatedField, usesTranslations } from "./blockText";
 import {
   CustomClassSection,
   CustomStyleSection,
@@ -36,13 +37,11 @@ export function ContactFormInspector({
   onConfigChange,
   onTransChange,
 }: Props) {
-  const usesTranslations = mode === "home" || mode === "article";
   const value = (key: string): string =>
-    usesTranslations
-      ? ((block as HomeBlock).translations?.[activeLang]?.[key] ?? "")
-      : ((block.config[key] as string) ?? "");
+    (translatedField(block as HomeBlock, mode, activeLang, key) as string) ??
+    "";
   const setValue = (key: string, next: string) =>
-    usesTranslations
+    usesTranslations(mode)
       ? onTransChange(key, next)
       : onConfigChange(key, next);
 
