@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/labstack/echo/v4"
@@ -127,7 +128,7 @@ func seedSettings(repo *models.Repository, cfg *config.Config, themePath string)
 
 	// Seed default UI strings (English) if not yet stored.
 	if _, ok := all["ui_strings"]; !ok {
-		defaultUI := `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","reading_time_suffix":"min read"}}`
+		defaultUI := `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","form_verification_failed":"Please complete the verification and try again.","reading_time_suffix":"min read"}}`
 		_ = repo.SetSetting(ctx, "ui_strings", defaultUI)
 	}
 }
@@ -295,9 +296,15 @@ func main() {
 	api.GET("/pages", pagesH.ListPublicPages)
 	api.GET("/pages/:slug", pagesH.GetPublicPage)
 
-	// Public forms
-	api.POST("/contact", contactH.SubmitContact, formLimit)
-	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit)
+	// Public forms. Turnstile is optional: it only checks tokens when
+	// TURNSTILE_SECRET_KEY is set. It runs after the rate limit, so rejected
+	// attempts still count and don't each cost a call to Cloudflare.
+	turnstileSecret := os.Getenv("TURNSTILE_SECRET_KEY")
+	turnstile := jwtMiddleware.Turnstile(turnstileSecret, jwtMiddleware.TurnstileVerifyURL,
+		&http.Client{Timeout: 5 * time.Second})
+	api.GET("/config/turnstile", handlers.TurnstileConfig(os.Getenv("TURNSTILE_SITE_KEY"), turnstileSecret))
+	api.POST("/contact", contactH.SubmitContact, formLimit, turnstile)
+	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, turnstile)
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
