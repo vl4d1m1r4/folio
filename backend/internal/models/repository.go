@@ -471,6 +471,38 @@ func (r *Repository) SetArticlePublishedAt(ctx context.Context, id int64, publis
 	return nil
 }
 
+// CountArticlesPublishedBetween counts articles with after < published_at <= upTo.
+// Both bounds use the SQLite datetime layout (UTC).
+func (r *Repository) CountArticlesPublishedBetween(ctx context.Context, after, upTo string) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM articles WHERE published_at > ? AND published_at <= ?`,
+		after, upTo,
+	).Scan(&n)
+	return n, err
+}
+
+// GetSchedulerState reads a background-job value; ok is false when unset.
+func (r *Repository) GetSchedulerState(ctx context.Context, key string) (value string, ok bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT value FROM scheduler_state WHERE key = ?`, key).Scan(&value)
+	if err == sql.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
+// SetSchedulerState upserts a background-job value.
+func (r *Repository) SetSchedulerState(ctx context.Context, key, value string) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO scheduler_state (key, value) VALUES (?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value)
+	return err
+}
+
 // SlugConflictExists returns true if any translation (excluding the given articleID) uses the slug.
 func (r *Repository) SlugConflictExists(ctx context.Context, slug, langCode string, excludeArticleID int64) (bool, error) {
 	var count int

@@ -339,6 +339,9 @@ func main() {
 		go handlers.StartupMediaBackfill(repo, uploadDir)
 	}
 
+	// Rebuild the site when scheduled (future-dated) articles come due.
+	go handlers.StartPublishScheduler(repo)
+
 	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))
 }

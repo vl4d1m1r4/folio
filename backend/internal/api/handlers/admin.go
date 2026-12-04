@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"folio/internal/config"
@@ -43,6 +44,10 @@ func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir stri
 
 // triggerSiteRebuild runs site/build.sh asynchronously and returns a channel
 // that carries any error when the script finishes.
+// rebuildMu serializes site rebuilds: build.sh deletes any leftover
+// $SITE_DIST.tmp.* when it starts, so two concurrent runs break each other.
+var rebuildMu sync.Mutex
+
 func triggerSiteRebuild() <-chan error {
 	script := os.Getenv("SITE_BUILD_SCRIPT")
 	if script == "" {
@@ -50,6 +55,8 @@ func triggerSiteRebuild() <-chan error {
 	}
 	ch := make(chan error, 1)
 	go func() {
+		rebuildMu.Lock()
+		defer rebuildMu.Unlock()
 		cmd := exec.Command("bash", script)
 		cmd.Env = os.Environ()
 		out, err := cmd.CombinedOutput()
