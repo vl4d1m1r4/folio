@@ -3,7 +3,8 @@
   Renders an article-card block.
 
   When inside an article-grid loop, _articleCtx is already set by the grid.
-  When standalone, looks up the article by config.articleSlug from articles.byLang[lang].
+  When standalone, looks up the article by config.articleId (same in every language) from
+  articles.byLang[lang], falling back to config.articleSlug for older layouts.
 
   After resolving _articleCtx, the block renders exactly like a container —
   all layout config (direction, padding, gap, borderRadius, etc.) is applied the same way,
@@ -15,7 +16,9 @@
 {%- set _articleHero = false -%}
 
 {# Resolve article context for standalone use #}
-{%- if not _articleCtx and _acc.articleSlug -%}
+{%- if not _articleCtx and _acc.articleId -%}
+  {%- set _articleCtx = articles.byLang[lang] | selectattr("id", _acc.articleId) | first -%}
+{%- elif not _articleCtx and _acc.articleSlug -%}
   {%- set _articleCtx = articles.byLang[lang] | selectattr("slug", _acc.articleSlug) | first -%}
 {%- endif -%}
 

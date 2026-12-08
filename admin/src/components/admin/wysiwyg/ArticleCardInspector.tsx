@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { adminApi } from "../../../api/client";
-import type { BlockType, PaginatedArticles } from "../../../api/types";
+import type { BlockType, Language, PaginatedArticles } from "../../../api/types";
 import { ContainerBlockEditor } from "../blockShared";
 import { BLOCK_LABELS } from "../blockShared";
 
@@ -41,16 +41,13 @@ export function ArticleCardInspector({
 
   const articles = articlesData?.items ?? [];
 
-  // All slugs present across all translations
-  const articleOptions: { slug: string; title: string }[] = [];
-  for (const a of articles) {
-    for (const t of a.translations) {
-      articleOptions.push({
-        slug: t.slug,
-        title: `${t.title} (${t.lang_code})`,
-      });
-    }
-  }
+  // Default-language code, for labelling each article once
+  const { data: languages = [] } = useQuery<Language[]>({
+    queryKey: ["languages"],
+    queryFn: adminApi.getLanguages,
+  });
+  const defaultLang =
+    languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
 
   const existingFieldTypes = new Set((children ?? []).map((ch) => ch.type));
 
@@ -73,18 +70,32 @@ export function ArticleCardInspector({
           Standalone article
         </label>
         <select
-          value={(c.articleSlug as string) ?? ""}
-          onChange={(e) =>
-            onConfigChange("articleSlug", e.target.value || null)
-          }
+          value={c.articleId != null ? String(c.articleId) : ""}
+          onChange={(e) => {
+            onConfigChange(
+              "articleId",
+              e.target.value ? Number(e.target.value) : null,
+            );
+            // Drop the legacy slug binding once an id is chosen
+            if (c.articleSlug) onConfigChange("articleSlug", null);
+          }}
           className={sel}
         >
-          <option value="">— None (use grid data) —</option>
-          {articleOptions.map((opt) => (
-            <option key={opt.slug} value={opt.slug}>
-              {opt.title}
-            </option>
-          ))}
+          <option value="">
+            {!c.articleId && c.articleSlug
+              ? `Slug: ${c.articleSlug as string}`
+              : "— None (use grid data) —"}
+          </option>
+          {articles.map((a) => {
+            const t =
+              a.translations.find((x) => x.lang_code === defaultLang) ??
+              a.translations[0];
+            return (
+              <option key={a.id} value={a.id}>
+                {t?.title ?? `Article #${a.id}`}
+              </option>
+            );
+          })}
         </select>
       </div>
 

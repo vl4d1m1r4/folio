@@ -332,8 +332,9 @@ export function applyArticleCardDefaults(
   config.textColor = null;
   config.customStyle = null;
   config.elementId = null;
-  // Standalone article binding — slug of the article to show when not inside a grid
-  config.articleSlug = null;
+  // Standalone article binding — id of the article to show when not inside a
+  // grid (older layouts may carry articleSlug instead; the site falls back to it)
+  config.articleId = null;
 }
 
 export function applyArticleImageDefaults(
@@ -479,7 +480,7 @@ export function applyProductCardDefaults(
 ): void {
   // Same container layout as an article card
   applyArticleCardDefaults(config);
-  delete config.articleSlug;
+  delete config.articleId;
   // Standalone product binding — id of the product to show when not inside a
   // grid (older layouts may carry productSlug instead; the site falls back to it)
   config.productId = null;
