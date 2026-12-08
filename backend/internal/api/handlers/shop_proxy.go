@@ -26,19 +26,48 @@ const (
 	internalAdmin   = "/internal/admin/"
 )
 
-// ShopProxy forwards /shop/* to the commerce service. Paths are cleaned
-// first, and anything that would leave /shop/ (e.g. /shop/../internal/...)
-// is a 404 that never reaches commerce.
+// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (sameOrigin on
+// writes), POST /shop/api/checkout with checkoutGuards as well, and /shop/*
+// on the admin group, which must already apply sameOrigin and the JWT check.
+// A nil sameOrigin is skipped (tests).
+func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
+	sameOrigin echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
+	var base []echo.MiddlewareFunc
+	if sameOrigin != nil {
+		base = append(base, sameOrigin)
+	}
+	shop := ShopProxy(cfg)
+	e.POST("/shop/api/checkout", shop, append(append([]echo.MiddlewareFunc{}, base...), checkoutGuards...)...)
+	e.Any("/shop/*", shop, base...)
+	admin.Any("/shop/*", AdminShopProxy(cfg))
+}
+
+// canonicalPath returns the request path if it is already canonical (no
+// percent-encoding, "." / ".." segments, "//" or trailing slash) and starts
+// with prefix. Only canonical paths are proxied, so the path Echo routed on is
+// exactly the path commerce sees: a variant such as /shop/api/checkout/ can't
+// reach commerce's checkout while skipping the guards on Folio's route.
+func canonicalPath(r *http.Request, prefix string) (string, bool) {
+	p := r.URL.Path
+	if r.URL.RawPath != "" || path.Clean(p) != p || !strings.HasPrefix(p, prefix) {
+		return "", false
+	}
+	return p, true
+}
+
+// ShopProxy forwards /shop/* to the commerce service. Non-canonical paths
+// (see canonicalPath), including any that would leave /shop/, are a 404 that
+// never reaches commerce.
 func ShopProxy(cfg CommerceConfig) echo.HandlerFunc {
 	proxy := newCommerceProxy(cfg, func(pr *httputil.ProxyRequest) {
 		pr.Out.Header.Del("Authorization")
 	})
 	return func(c echo.Context) error {
-		clean := path.Clean(c.Request().URL.Path)
-		if !strings.HasPrefix(clean, shopPrefix) {
+		p, ok := canonicalPath(c.Request(), shopPrefix)
+		if !ok {
 			return echo.ErrNotFound
 		}
-		return serveProxy(c, proxy, clean)
+		return serveProxy(c, proxy, p)
 	}
 }
 
@@ -52,11 +81,11 @@ func AdminShopProxy(cfg CommerceConfig) echo.HandlerFunc {
 		pr.Out.Header.Set("Authorization", "Bearer "+cfg.Secret)
 	})
 	return func(c echo.Context) error {
-		clean := path.Clean(c.Request().URL.Path)
-		if !strings.HasPrefix(clean, adminShopPrefix) {
+		p, ok := canonicalPath(c.Request(), adminShopPrefix)
+		if !ok {
 			return echo.ErrNotFound
 		}
-		return serveProxy(c, proxy, internalAdmin+strings.TrimPrefix(clean, adminShopPrefix))
+		return serveProxy(c, proxy, internalAdmin+strings.TrimPrefix(p, adminShopPrefix))
 	}
 }
 

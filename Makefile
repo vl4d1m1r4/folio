@@ -22,7 +22,7 @@ dev:
 	(cd backend && go run ./cmd/server/main.go) & \
 	if [ "$${COMMERCE_ENABLED:-}" = "true" ]; then \
 		echo "→ Starting commerce on :$${COMMERCE_PORT:-8090}…"; \
-		(cd commerce && go run ./cmd/commerce) & \
+		(cd commerce && COMMERCE_SECURE_COOKIES=false go run ./cmd/commerce) & \
 	fi; \
 	cd site && BACKEND_URL="http://localhost:$$port" npm run dev
 

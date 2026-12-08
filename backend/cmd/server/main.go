@@ -388,10 +388,7 @@ func main() {
 	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
-		shopProxy := handlers.ShopProxy(commerceCfg)
-		e.POST("/shop/api/checkout", shopProxy, sameOrigin, formLimit, turnstile)
-		e.Any("/shop/*", shopProxy, sameOrigin)
-		admin.Any("/shop/*", handlers.AdminShopProxy(commerceCfg))
+		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, formLimit, turnstile)
 	}
 
 	// Public site — Eleventy static output, catch-all (must be registered last)

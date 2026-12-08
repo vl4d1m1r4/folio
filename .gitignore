@@ -10,6 +10,9 @@ backend/blog.db
 backend/blog.db-shm
 backend/blog.db-wal
 backend/uploads/
+commerce/commerce.db
+commerce/commerce.db-shm
+commerce/commerce.db-wal
 
 # ── Secrets ────────────────────────────────────────
 .env

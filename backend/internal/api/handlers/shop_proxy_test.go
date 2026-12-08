@@ -195,3 +195,97 @@ func TestGetShopConfig_CommerceFlag(t *testing.T) {
 		t.Errorf("default body = %s", rec.Body.String())
 	}
 }
+
+// guardedShopEcho registers the shop routes as main.go does, with a guard on
+// checkout that rejects every request (standing in for formLimit/turnstile).
+func guardedShopEcho(cfg CommerceConfig) *echo.Echo {
+	e := echo.New()
+	admin := e.Group("/api/v1/admin")
+	guard := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "guarded"})
+		}
+	}
+	RegisterShopRoutes(e, admin, cfg, nil, guard)
+	return e
+}
+
+func TestShopProxy_CheckoutGuardCannotBeBypassed(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := guardedShopEcho(f.config(t))
+
+	rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/api/checkout", strings.NewReader("{}")))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("canonical checkout: status = %d, want 403 from the guard", rec.Code)
+	}
+	for _, target := range []string{
+		"/shop/api/checkout/",
+		"/shop/api/x/../checkout",
+		"/shop//api/checkout",
+		"/shop/api/%63heckout",
+	} {
+		rec := serve(e, httptest.NewRequest(http.MethodPost, target, strings.NewReader("{}")))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Errorf("upstream saw %d requests, want 0", n)
+	}
+	// Other shop paths still go through.
+	rec = serve(e, httptest.NewRequest(http.MethodGet, "/shop/api/cart", nil))
+	if rec.Code != http.StatusOK || len(f.requests()) != 1 {
+		t.Errorf("cart: status = %d, upstream requests = %d", rec.Code, len(f.requests()))
+	}
+}
+
+func TestAdminShopProxy_RejectsNonCanonicalPaths(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := guardedShopEcho(f.config(t))
+	for _, target := range []string{
+		"/api/v1/admin/shop/orders/",
+		"/api/v1/admin/shop//orders",
+		"/api/v1/admin/shop/x/../orders",
+		"/api/v1/admin/shop/%6frders",
+	} {
+		rec := serve(e, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Errorf("upstream saw %d requests, want 0", n)
+	}
+}
+
+func TestShopProxy_StripsAuthorization(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+	req := httptest.NewRequest(http.MethodGet, "/shop/api/cart", nil)
+	req.Header.Set("Authorization", "Bearer "+testCommerceSecret)
+	req.Header.Set("Cookie", "folio_cart=abc")
+	serve(e, req)
+	reqs := f.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("upstream saw %d requests, want 1", len(reqs))
+	}
+	if a := reqs[0].Header.Get("Authorization"); a != "" {
+		t.Errorf("Authorization forwarded: %q", a)
+	}
+	if c := reqs[0].Header.Get("Cookie"); c != "folio_cart=abc" {
+		t.Errorf("Cookie = %q, want the cart cookie", c)
+	}
+}
+
+func TestAdminShopProxy_PassesQuery(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+	serve(e, httptest.NewRequest(http.MethodGet, "/api/v1/admin/shop/orders?status=shipped&page=2", nil))
+	reqs := f.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("upstream saw %d requests, want 1", len(reqs))
+	}
+	if reqs[0].Path != "/internal/admin/orders" || reqs[0].RawQuery != "status=shipped&page=2" {
+		t.Errorf("upstream got %s?%s", reqs[0].Path, reqs[0].RawQuery)
+	}
+}
