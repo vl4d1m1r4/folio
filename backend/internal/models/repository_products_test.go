@@ -137,6 +137,99 @@ func TestUpdateProduct_StaleWrite(t *testing.T) {
 	}
 }
 
+func TestUpdateProduct_StaleWriteLeavesDataUnchanged(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	id, err := repo.CreateProduct(ctx, sampleProduct("tee", "maica", "TS-S", "TS-M"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	orig, _ := repo.GetProductByID(ctx, id)
+
+	next := *orig
+	next.IsFeatured = true
+	next.Translations = []models.ProductTranslation{{LangCode: "en", Slug: "tee2", Title: "Changed"}}
+	next.Images = []string{"z.webp"}
+	next.Variants = []models.ProductVariant{
+		{ID: orig.Variants[0].ID, SKU: "NEW-S", PriceMinor: 1, VATRateBP: 0, Enabled: false, ValueKeys: []string{"s"}},
+	}
+	if err := repo.UpdateProduct(ctx, next, "2000-01-01 00:00:00"); !errors.Is(err, models.ErrStaleWrite) {
+		t.Fatalf("want ErrStaleWrite, got %v", err)
+	}
+	got, err := repo.GetProductByID(ctx, id)
+	if err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	}
+	if !reflect.DeepEqual(got, orig) {
+		t.Errorf("product changed by a rejected update:\n got  %+v\n want %+v", got, orig)
+	}
+}
+
+func TestUpdateProduct_ForeignVariantIDNotHijacked(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	aID, err := repo.CreateProduct(ctx, sampleProduct("tee", "maica", "TS-S", "TS-M"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bID, err := repo.CreateProduct(ctx, sampleProduct("hat", "kapa", "H-S", "H-M"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := repo.GetProductByID(ctx, aID)
+	bBefore, _ := repo.GetProductByID(ctx, bID)
+	foreign := bBefore.Variants[0].ID
+
+	next := *a
+	next.Variants = []models.ProductVariant{
+		{ID: a.Variants[0].ID, SKU: "TS-S", PriceMinor: 120000, VATRateBP: 1800, Enabled: true, ValueKeys: []string{"s"}},
+		{ID: foreign, SKU: "TS-X", PriceMinor: 1, VATRateBP: 0, Enabled: true, Sort: 1, ValueKeys: []string{"m"}},
+	}
+	if err := repo.UpdateProduct(ctx, next, a.UpdatedAt.Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+
+	gotA, _ := repo.GetProductByID(ctx, aID)
+	var x *models.ProductVariant
+	for i := range gotA.Variants {
+		if gotA.Variants[i].SKU == "TS-X" {
+			x = &gotA.Variants[i]
+		}
+	}
+	if x == nil {
+		t.Fatalf("TS-X not inserted on A: %+v", gotA.Variants)
+	}
+	if x.ID == 0 || x.ID == foreign {
+		t.Errorf("TS-X id = %d, want a new id (foreign %d)", x.ID, foreign)
+	}
+	bAfter, _ := repo.GetProductByID(ctx, bID)
+	if !reflect.DeepEqual(bAfter.Variants, bBefore.Variants) {
+		t.Errorf("B's variants changed:\n got  %+v\n want %+v", bAfter.Variants, bBefore.Variants)
+	}
+}
+
+func TestUpdateProduct_RemovesDroppedTranslation(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	id, err := repo.CreateProduct(ctx, sampleProduct("tee", "maica", "TS-S", "TS-M"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := repo.GetProductByID(ctx, id)
+	next := *cur
+	next.Translations = []models.ProductTranslation{cur.Translations[0]} // drop "mk"
+	if err := repo.UpdateProduct(ctx, next, cur.UpdatedAt.Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	got, _ := repo.GetProductByID(ctx, id)
+	if len(got.Translations) != 1 || got.Translations[0].LangCode != "en" {
+		t.Errorf("translations = %+v, want only en", got.Translations)
+	}
+	if conflict, _ := repo.ProductSlugConflictExists(ctx, "maica", "mk", 0); conflict {
+		t.Error("dropped mk slug still in use")
+	}
+}
+
 func TestProduct_DuplicateSKU(t *testing.T) {
 	repo := models.NewRepository(openTestDB(t))
 	ctx := context.Background()

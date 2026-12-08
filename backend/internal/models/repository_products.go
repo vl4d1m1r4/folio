@@ -450,6 +450,11 @@ func (r *Repository) UpdateProduct(ctx context.Context, p Product, knownUpdatedA
 	if n == 0 {
 		return ErrStaleWrite
 	}
+	// writeProductChildren only upserts translations, so drop the languages
+	// the editor no longer submits (validation guarantees at least one).
+	if err := deleteDroppedTranslations(ctx, tx, p.ID, p.Translations); err != nil {
+		return err
+	}
 	if err := writeProductChildren(ctx, tx, p.ID, p); err != nil {
 		return err
 	}
@@ -457,6 +462,23 @@ func (r *Repository) UpdateProduct(ctx context.Context, p Product, knownUpdatedA
 		return err
 	}
 	return tx.Commit()
+}
+
+// deleteDroppedTranslations removes the product's translations whose
+// language is not in keep.
+func deleteDroppedTranslations(ctx context.Context, tx *sql.Tx, id int64, keep []ProductTranslation) error {
+	args := []any{id}
+	marks := make([]string, 0, len(keep))
+	for _, t := range keep {
+		args = append(args, t.LangCode)
+		marks = append(marks, "?")
+	}
+	q := `DELETE FROM product_translations WHERE product_id = ?`
+	if len(marks) > 0 {
+		q += ` AND lang_code NOT IN (` + strings.Join(marks, ",") + `)`
+	}
+	_, err := tx.ExecContext(ctx, q, args...)
+	return err
 }
 
 // DeleteProduct deletes a product; CASCADE removes its children.
