@@ -128,7 +128,7 @@ func seedSettings(repo *models.Repository, cfg *config.Config, themePath string)
 
 	// Seed default UI strings (English) if not yet stored.
 	if _, ok := all["ui_strings"]; !ok {
-		defaultUI := `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","form_verification_failed":"Please complete the verification and try again.","reading_time_suffix":"min read"}}`
+		defaultUI := `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","form_verification_failed":"Please complete the verification and try again.","reading_time_suffix":"min read","products_title":"Products","products_intro":"Browse our products.","products_all_filter":"All","products_no_products":"No products yet. Check back soon.","product_price_from":"From","product_back":"Back to Products"}}`
 		_ = repo.SetSetting(ctx, "ui_strings", defaultUI)
 	}
 }
@@ -217,6 +217,7 @@ func main() {
 	newsletterH := handlers.NewNewsletterHandler(repo)
 	settingsH := handlers.NewSettingsHandler(repo, emailProvider, emailConfigured, emailSvc)
 	pagesH := handlers.NewPagesHandler(repo, cfg)
+	productsH := handlers.NewProductsHandler(repo, cfg)
 
 	// 7. Echo setup
 	e := echo.New()
@@ -293,6 +294,13 @@ func main() {
 	api.GET("/articles", publicH.ListArticles)
 	api.GET("/articles/:slug", publicH.GetArticle)
 
+	// Public products
+	api.GET("/config/shop", productsH.GetShopConfig)
+	api.GET("/config/product-layout", productsH.GetProductLayoutConfig)
+	api.GET("/products", productsH.PublicListProducts)
+	api.GET("/products/:slug", productsH.PublicGetProduct)
+	api.GET("/product-categories", productsH.PublicListCategories)
+
 	// Public pages
 	api.GET("/pages", pagesH.ListPublicPages)
 	api.GET("/pages/:slug", pagesH.GetPublicPage)
@@ -322,6 +330,16 @@ func main() {
 	admin.PUT("/articles/:id/publish", adminH.SetArticlePublished)
 	admin.DELETE("/articles/:id", adminH.DeleteArticle)
 	admin.GET("/tags", adminH.GetTags)
+
+	admin.GET("/products", productsH.ListProducts)
+	admin.POST("/products", productsH.CreateProduct)
+	admin.GET("/products/:id", productsH.GetProductByID)
+	admin.PUT("/products/:id", productsH.UpdateProduct)
+	admin.DELETE("/products/:id", productsH.DeleteProduct)
+	admin.GET("/product-categories", productsH.ListCategories)
+	admin.POST("/product-categories", productsH.CreateCategory)
+	admin.PUT("/product-categories/:id", productsH.UpdateCategory)
+	admin.DELETE("/product-categories/:id", productsH.DeleteCategory)
 	admin.POST("/rebuild", adminH.TriggerRebuild)
 
 	admin.GET("/media", adminH.ListMedia)
