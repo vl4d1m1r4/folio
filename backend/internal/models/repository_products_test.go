@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"folio/internal/models"
 )
@@ -180,5 +181,197 @@ func TestProductSlugConflictExists(t *testing.T) {
 	}
 	if ok, _ := repo.ProductSlugConflictExists(ctx, "tee", "mk", id+1); ok {
 		t.Error("want no conflict in other lang")
+	}
+}
+
+func publishedSample(t *testing.T, repo *models.Repository, slugEN, slugMK, skuA, skuB string) int64 {
+	t.Helper()
+	p := sampleProduct(slugEN, slugMK, skuA, skuB)
+	past := time.Now().Add(-time.Hour)
+	p.PublishedAt = &past
+	id, err := repo.CreateProduct(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestListPublishedProducts_FiltersAndPrices(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	p1 := publishedSample(t, repo, "tee", "maica", "TS-S", "TS-M")
+	if _, err := repo.CreateProduct(ctx, sampleProduct("draft", "nacrt", "D-S", "D-M")); err != nil {
+		t.Fatal(err)
+	}
+	p3 := sampleProduct("hoodie", "duks", "H-S", "H-M")
+	past := time.Now().Add(-time.Hour)
+	p3.PublishedAt = &past
+	p3.Options = nil
+	p3.Variants = []models.ProductVariant{
+		{SKU: "H-OFF", PriceMinor: 10000, Enabled: false, Sort: 0},
+		{SKU: "H-ON", PriceMinor: 50000, Enabled: true, Sort: 1},
+	}
+	p3id, err := repo.CreateProduct(ctx, p3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	catID, err := repo.CreateProductCategory(ctx, models.ProductCategory{
+		Translations: []models.ProductCategoryTranslation{{LangCode: "en", Slug: "shirts", Name: "Shirts"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := repo.GetProductByID(ctx, p1)
+	cur.CategoryIDs = []int64{catID}
+	if err := repo.UpdateProduct(ctx, *cur, cur.UpdatedAt.Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatal(err)
+	}
+
+	items, total, err := repo.ListPublishedProducts(ctx, "en", "en", "", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(items) != 2 {
+		t.Fatalf("total=%d items=%d", total, len(items))
+	}
+	var one, three *models.PublicProduct
+	for i := range items {
+		switch items[i].ID {
+		case p1:
+			one = &items[i]
+		case p3id:
+			three = &items[i]
+		}
+	}
+	if one == nil || three == nil {
+		t.Fatalf("items = %+v", items)
+	}
+	if one.PriceMinMinor != 110000 || one.PriceMaxMinor != 120000 || one.RegularMinMinor != 120000 || !one.OnSale {
+		t.Errorf("prices = %d %d %d %v", one.PriceMinMinor, one.PriceMaxMinor, one.RegularMinMinor, one.OnSale)
+	}
+	if len(three.Variants) != 1 || three.Variants[0].SKU != "H-ON" || three.PriceMinMinor != 50000 || three.OnSale {
+		t.Errorf("three = %+v", three)
+	}
+
+	filtered, ftotal, err := repo.ListPublishedProducts(ctx, "en", "en", "shirts", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ftotal != 1 || len(filtered) != 1 || filtered[0].ID != p1 {
+		t.Errorf("filtered = %+v total=%d", filtered, ftotal)
+	}
+	if len(filtered[0].Categories) != 1 || filtered[0].Categories[0].Slug != "shirts" {
+		t.Errorf("categories = %+v", filtered[0].Categories)
+	}
+}
+
+func TestPublicProduct_OptionLabelFallback(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	publishedSample(t, repo, "tee", "maica", "TS-S", "TS-M")
+	got, err := repo.GetPublishedProductBySlug(ctx, "maica", "mk", "en")
+	if err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	}
+	if got.LangCode != "mk" || got.Title != "Маица" {
+		t.Errorf("product = %+v", got)
+	}
+	if len(got.Options) != 1 || got.Options[0].Name != "Size" || got.Options[0].Values[0].Label != "S" {
+		t.Errorf("options = %+v", got.Options)
+	}
+	if none, err := repo.GetPublishedProductBySlug(ctx, "maica", "en", "en"); none != nil || err != nil {
+		t.Errorf("wrong-lang slug = %v %v", none, err)
+	}
+}
+
+func TestPublicProduct_ImagesResolveVariants(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	if _, err := repo.CreateMediaFile(ctx, models.MediaFile{
+		Filename: "a.webp", OriginalName: "a.webp", MimeType: "image/webp", SizeBytes: 1,
+		Width: 1200, Height: 800, ThumbFilename: "a-thumb.webp", OGFilename: "a-og.jpg",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	publishedSample(t, repo, "tee", "maica", "TS-S", "TS-M")
+	got, err := repo.GetPublishedProductBySlug(ctx, "tee", "en", "en")
+	if err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	}
+	want := models.CoverImage{Src: "a.webp", Thumb: "a-thumb.webp", OG: "a-og.jpg", Width: 1200, Height: 800}
+	if len(got.Images) != 2 || got.Images[0] != want {
+		t.Errorf("images = %+v", got.Images)
+	}
+	if got.Images[1] != (models.CoverImage{Src: "b.webp"}) {
+		t.Errorf("unresolved image = %+v", got.Images[1])
+	}
+}
+
+func TestDeleteProductCategory_KeepsProducts(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	catID, err := repo.CreateProductCategory(ctx, models.ProductCategory{
+		Translations: []models.ProductCategoryTranslation{{LangCode: "en", Slug: "shirts", Name: "Shirts"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := sampleProduct("tee", "maica", "TS-S", "TS-M")
+	past := time.Now().Add(-time.Hour)
+	p.PublishedAt = &past
+	p.CategoryIDs = []int64{catID}
+	id, err := repo.CreateProduct(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteProductCategory(ctx, catID); err != nil {
+		t.Fatal(err)
+	}
+	items, total, err := repo.ListPublishedProducts(ctx, "en", "en", "", 10, 0)
+	if err != nil || total != 1 || len(items) != 1 || len(items[0].Categories) != 0 {
+		t.Fatalf("items=%+v total=%d err=%v", items, total, err)
+	}
+	got, _ := repo.GetProductByID(ctx, id)
+	if len(got.CategoryIDs) != 0 {
+		t.Errorf("category ids = %v", got.CategoryIDs)
+	}
+}
+
+func TestProductCategories_CRUDAndSlugs(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	id, err := repo.CreateProductCategory(ctx, models.ProductCategory{Sort: 2, Translations: []models.ProductCategoryTranslation{
+		{LangCode: "en", Slug: "shirts", Name: "Shirts"}, {LangCode: "mk", Slug: "maici", Name: "Маици"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, _ := repo.CreateProductCategory(ctx, models.ProductCategory{Sort: 1, Translations: []models.ProductCategoryTranslation{
+		{LangCode: "en", Slug: "hats", Name: "Hats"}}})
+	list, err := repo.ListProductCategories(ctx)
+	if err != nil || len(list) != 2 || list[0].ID != id2 || len(list[1].Translations) != 2 {
+		t.Fatalf("list = %+v %v", list, err)
+	}
+	if ok, _ := repo.ProductCategorySlugConflictExists(ctx, "shirts", "en", id2); !ok {
+		t.Error("want conflict")
+	}
+	if ok, _ := repo.ProductCategorySlugConflictExists(ctx, "shirts", "en", id); ok {
+		t.Error("want no conflict for self")
+	}
+	if err := repo.UpdateProductCategory(ctx, models.ProductCategory{ID: id, Sort: 5, Translations: []models.ProductCategoryTranslation{
+		{LangCode: "en", Slug: "tees", Name: "Tees"}}}); err != nil {
+		t.Fatal(err)
+	}
+	list, _ = repo.ListProductCategories(ctx)
+	if list[1].ID != id || list[1].Sort != 5 || len(list[1].Translations) != 1 || list[1].Translations[0].Slug != "tees" {
+		t.Errorf("after update = %+v", list)
+	}
+	pub, err := repo.ListPublicProductCategories(ctx, "mk")
+	if err != nil || len(pub) != 0 {
+		t.Errorf("mk public = %+v %v", pub, err)
+	}
+	pub, _ = repo.ListPublicProductCategories(ctx, "en")
+	if len(pub) != 2 || pub[0].Slug != "hats" {
+		t.Errorf("en public = %+v", pub)
 	}
 }

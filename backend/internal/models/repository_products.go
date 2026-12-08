@@ -474,3 +474,415 @@ func (r *Repository) ProductSlugConflictExists(ctx context.Context, slug, langCo
 	).Scan(&count)
 	return count > 0, err
 }
+
+// ---- Categories ----
+
+func (r *Repository) ListProductCategories(ctx context.Context) ([]ProductCategory, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id, sort FROM product_categories ORDER BY sort, id`)
+	if err != nil {
+		return nil, err
+	}
+	out := []ProductCategory{}
+	idx := map[int64]int{}
+	for rows.Next() {
+		c := ProductCategory{Translations: []ProductCategoryTranslation{}}
+		if err := rows.Scan(&c.ID, &c.Sort); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		idx[c.ID] = len(out)
+		out = append(out, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = r.db.QueryContext(ctx, `SELECT category_id, lang_code, slug, name FROM product_category_translations ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int64
+		var t ProductCategoryTranslation
+		if err := rows.Scan(&cid, &t.LangCode, &t.Slug, &t.Name); err != nil {
+			return nil, err
+		}
+		if i, ok := idx[cid]; ok {
+			out[i].Translations = append(out[i].Translations, t)
+		}
+	}
+	return out, rows.Err()
+}
+
+func writeCategoryTranslations(ctx context.Context, tx *sql.Tx, id int64, ts []ProductCategoryTranslation) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM product_category_translations WHERE category_id = ?`, id); err != nil {
+		return err
+	}
+	for _, t := range ts {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO product_category_translations (category_id, lang_code, slug, name) VALUES (?, ?, ?, ?)`,
+			id, t.LangCode, t.Slug, t.Name); err != nil {
+			return fmt.Errorf("insert category translation %s: %w", t.LangCode, err)
+		}
+	}
+	return nil
+}
+
+func (r *Repository) CreateProductCategory(ctx context.Context, c ProductCategory) (int64, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `INSERT INTO product_categories (sort) VALUES (?)`, c.Sort)
+	if err != nil {
+		return 0, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
+	}
+	if err := writeCategoryTranslations(ctx, tx, id, c.Translations); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func (r *Repository) UpdateProductCategory(ctx context.Context, c ProductCategory) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE product_categories SET sort = ? WHERE id = ?`, c.Sort, c.ID); err != nil {
+		return err
+	}
+	if err := writeCategoryTranslations(ctx, tx, c.ID, c.Translations); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteProductCategory removes the category; links cascade, products stay.
+func (r *Repository) DeleteProductCategory(ctx context.Context, id int64) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM product_categories WHERE id = ?`, id)
+	return err
+}
+
+func (r *Repository) ProductCategorySlugConflictExists(ctx context.Context, slug, langCode string, excludeID int64) (bool, error) {
+	var count int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM product_category_translations WHERE slug = ? AND lang_code = ? AND category_id != ?`,
+		slug, langCode, excludeID,
+	).Scan(&count)
+	return count > 0, err
+}
+
+func (r *Repository) ListPublicProductCategories(ctx context.Context, langCode string) ([]PublicProductCategory, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT c.id, t.slug, t.name
+		FROM product_categories c
+		JOIN product_category_translations t ON t.category_id = c.id AND t.lang_code = ?
+		ORDER BY c.sort, c.id`, langCode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PublicProductCategory{}
+	for rows.Next() {
+		var c PublicProductCategory
+		if err := rows.Scan(&c.ID, &c.Slug, &c.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ---- Public product queries ----
+
+const publicProductCols = `p.id, p.is_featured, p.published_at, p.updated_at,
+	t.lang_code, t.slug, t.title, t.excerpt, t.description, t.meta_title, t.meta_description`
+
+const productPublishedWhere = `p.published_at IS NOT NULL AND p.published_at <= datetime('now')`
+
+func scanPublicProduct(sc interface{ Scan(...any) error }) (PublicProduct, error) {
+	var p PublicProduct
+	var featured int
+	var pub sql.NullString
+	var updated string
+	if err := sc.Scan(&p.ID, &featured, &pub, &updated,
+		&p.LangCode, &p.Slug, &p.Title, &p.Excerpt, &p.Description, &p.MetaTitle, &p.MetaDescription); err != nil {
+		return p, err
+	}
+	p.IsFeatured = featured != 0
+	p.PublishedAt = parseDateTimePtr(pub)
+	p.UpdatedAt = parseDateTime(updated)
+	return p, nil
+}
+
+// ListPublishedProducts lists published products that have a translation in
+// langCode, optionally filtered by the category slug in langCode.
+func (r *Repository) ListPublishedProducts(ctx context.Context, langCode, fallbackLang, categorySlug string, limit, offset int) ([]PublicProduct, int, error) {
+	from := `FROM products p JOIN product_translations t ON t.product_id = p.id AND t.lang_code = ?
+		WHERE ` + productPublishedWhere
+	args := []any{langCode}
+	if categorySlug != "" {
+		from += ` AND EXISTS (
+			SELECT 1 FROM product_category_links l
+			JOIN product_category_translations ct ON ct.category_id = l.category_id
+			WHERE l.product_id = p.id AND ct.lang_code = ? AND ct.slug = ?)`
+		args = append(args, langCode, categorySlug)
+	}
+
+	var total int
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) `+from, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT `+publicProductCols+` `+from+` ORDER BY p.published_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+		append(args, limit, offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := []PublicProduct{}
+	for rows.Next() {
+		p, err := scanPublicProduct(rows)
+		if err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		items = append(items, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if err := r.hydratePublicProducts(ctx, items, langCode, fallbackLang); err != nil {
+		return nil, 0, err
+	}
+	return items, total, nil
+}
+
+// GetPublishedProductBySlug returns nil,nil when absent or unpublished.
+func (r *Repository) GetPublishedProductBySlug(ctx context.Context, slug, langCode, fallbackLang string) (*PublicProduct, error) {
+	p, err := scanPublicProduct(r.db.QueryRowContext(ctx,
+		`SELECT `+publicProductCols+`
+		 FROM products p JOIN product_translations t ON t.product_id = p.id
+		 WHERE t.slug = ? AND t.lang_code = ? AND `+productPublishedWhere,
+		slug, langCode))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	items := []PublicProduct{p}
+	if err := r.hydratePublicProducts(ctx, items, langCode, fallbackLang); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
+}
+
+func pickLang(m map[string]string, lang, fallback string) string {
+	if v := m[lang]; v != "" {
+		return v
+	}
+	return m[fallback]
+}
+
+// hydratePublicProducts batch-loads images, categories, options and enabled
+// variants for items and computes the price summary.
+func (r *Repository) hydratePublicProducts(ctx context.Context, items []PublicProduct, lang, fallback string) error {
+	if len(items) == 0 {
+		return nil
+	}
+	idx := make(map[int64]int, len(items))
+	ph := make([]string, len(items))
+	args := make([]any, len(items))
+	for i := range items {
+		idx[items[i].ID] = i
+		ph[i] = "?"
+		args[i] = items[i].ID
+		items[i].Images = []CoverImage{}
+		items[i].Categories = []PublicProductCategory{}
+		items[i].Options = []PublicOption{}
+		items[i].Variants = []PublicVariant{}
+	}
+	in := strings.Join(ph, ",")
+
+	// Images, resolved like coverImageJoin: newest media row per filename.
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT pi.product_id, pi.path,
+		       COALESCE(m.thumb_filename, ''), COALESCE(m.og_filename, ''), COALESCE(m.width, 0), COALESCE(m.height, 0)
+		FROM product_images pi
+		LEFT JOIN media_files m ON m.id = (
+			SELECT id FROM media_files WHERE filename = pi.path ORDER BY id DESC LIMIT 1)
+		WHERE pi.product_id IN (`+in+`) ORDER BY pi.sort, pi.id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid int64
+		var c CoverImage
+		if err := rows.Scan(&pid, &c.Src, &c.Thumb, &c.OG, &c.Width, &c.Height); err != nil {
+			rows.Close()
+			return err
+		}
+		items[idx[pid]].Images = append(items[idx[pid]].Images, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Categories: name (and slug) fall back to fallbackLang when missing in lang.
+	catArgs := append([]any{lang, fallback}, args...)
+	rows, err = r.db.QueryContext(ctx, `
+		SELECT l.product_id, c.id,
+		       COALESCE(t.slug, f.slug), COALESCE(t.name, f.name)
+		FROM product_category_links l
+		JOIN product_categories c ON c.id = l.category_id
+		LEFT JOIN product_category_translations t ON t.category_id = c.id AND t.lang_code = ?
+		LEFT JOIN product_category_translations f ON f.category_id = c.id AND f.lang_code = ?
+		WHERE l.product_id IN (`+in+`) AND COALESCE(t.slug, f.slug) IS NOT NULL
+		ORDER BY c.sort, c.id`, catArgs...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid int64
+		var c PublicProductCategory
+		if err := rows.Scan(&pid, &c.ID, &c.Slug, &c.Name); err != nil {
+			rows.Close()
+			return err
+		}
+		items[idx[pid]].Categories = append(items[idx[pid]].Categories, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Options and values.
+	type optRef struct{ item, opt int }
+	optByID := map[int64]optRef{}
+	rows, err = r.db.QueryContext(ctx,
+		`SELECT id, product_id, key, names FROM product_options WHERE product_id IN (`+in+`) ORDER BY sort, id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var oid, pid int64
+		var key, names string
+		if err := rows.Scan(&oid, &pid, &key, &names); err != nil {
+			rows.Close()
+			return err
+		}
+		it := &items[idx[pid]]
+		optByID[oid] = optRef{idx[pid], len(it.Options)}
+		it.Options = append(it.Options, PublicOption{Key: key, Name: pickLang(parseMapJSON(names), lang, fallback), Values: []PublicOptionValue{}})
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = r.db.QueryContext(ctx,
+		`SELECT option_id, key, labels FROM product_option_values WHERE product_id IN (`+in+`) ORDER BY sort, id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var oid int64
+		var key, labels string
+		if err := rows.Scan(&oid, &key, &labels); err != nil {
+			rows.Close()
+			return err
+		}
+		if ref, ok := optByID[oid]; ok {
+			o := &items[ref.item].Options[ref.opt]
+			o.Values = append(o.Values, PublicOptionValue{Key: key, Label: pickLang(parseMapJSON(labels), lang, fallback)})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	// Enabled variants.
+	type varRef struct{ item, v int }
+	varByID := map[int64]varRef{}
+	rows, err = r.db.QueryContext(ctx, `
+		SELECT id, product_id, sku, price_minor, sale_price_minor, vat_rate_bp
+		FROM product_variants WHERE enabled = 1 AND product_id IN (`+in+`) ORDER BY sort, id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid int64
+		var v PublicVariant
+		var sale sql.NullInt64
+		if err := rows.Scan(&v.ID, &pid, &v.SKU, &v.PriceMinor, &sale, &v.VATRateBP); err != nil {
+			rows.Close()
+			return err
+		}
+		if sale.Valid {
+			s := sale.Int64
+			v.SalePriceMinor = &s
+		}
+		v.ValueKeys = []string{}
+		it := &items[idx[pid]]
+		varByID[v.ID] = varRef{idx[pid], len(it.Variants)}
+		it.Variants = append(it.Variants, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = r.db.QueryContext(ctx, `
+		SELECT vv.variant_id, vv.value_key
+		FROM product_variant_values vv JOIN product_variants v ON v.id = vv.variant_id
+		WHERE v.enabled = 1 AND v.product_id IN (`+in+`) ORDER BY vv.variant_id, vv.rowid`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var vid int64
+		var k string
+		if err := rows.Scan(&vid, &k); err != nil {
+			rows.Close()
+			return err
+		}
+		if ref, ok := varByID[vid]; ok {
+			v := &items[ref.item].Variants[ref.v]
+			v.ValueKeys = append(v.ValueKeys, k)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for i := range items {
+		p := &items[i]
+		for j, v := range p.Variants {
+			eff := v.PriceMinor
+			if v.SalePriceMinor != nil {
+				eff = *v.SalePriceMinor
+				p.OnSale = true
+			}
+			if j == 0 || eff < p.PriceMinMinor {
+				p.PriceMinMinor = eff
+			}
+			if j == 0 || eff > p.PriceMaxMinor {
+				p.PriceMaxMinor = eff
+			}
+			if j == 0 || v.PriceMinor < p.RegularMinMinor {
+				p.RegularMinMinor = v.PriceMinor
+			}
+		}
+	}
+	return nil
+}
