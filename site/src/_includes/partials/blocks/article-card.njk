@@ -16,7 +16,7 @@
 
 {# Resolve article context for standalone use #}
 {%- if not _articleCtx and _acc.articleSlug -%}
-  {%- set _articleCtx = articles.byLang[lang] | selectattr("slug", "equalto", _acc.articleSlug) | first -%}
+  {%- set _articleCtx = articles.byLang[lang] | selectattr("slug", _acc.articleSlug) | first -%}
 {%- endif -%}
 
 {# Now render as a container so all layout config applies #}
