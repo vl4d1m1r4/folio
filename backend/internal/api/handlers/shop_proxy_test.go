@@ -206,7 +206,7 @@ func guardedShopEcho(cfg CommerceConfig) *echo.Echo {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "guarded"})
 		}
 	}
-	RegisterShopRoutes(e, admin, cfg, nil, guard)
+	RegisterShopRoutes(e, admin, cfg, nil, nil, guard)
 	return e
 }
 
@@ -315,5 +315,41 @@ func TestAdminShopProxy_Upstream401Becomes502(t *testing.T) {
 	rec = serve(e, httptest.NewRequest(http.MethodGet, "/shop/api/cart", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("public proxy status = %d, want 401 passed through", rec.Code)
+	}
+}
+
+// POST /shop/api/cart/items gets the cart limiter; other cart and checkout
+// routes don't.
+func TestShopProxy_AddToCartIsRateLimited(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := echo.New()
+	admin := e.Group("/api/v1/admin")
+	cartLimit := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "limited"})
+		}
+	}
+	RegisterShopRoutes(e, admin, f.config(t), nil, cartLimit)
+
+	rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/api/cart/items", strings.NewReader("{}")))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("add to cart: status = %d, want 429 from the limiter", rec.Code)
+	}
+	for _, target := range []string{"/shop/api/cart/items/", "/shop/api/cart/x/../items", "/shop//api/cart/items"} {
+		if rec := serve(e, httptest.NewRequest(http.MethodPost, target, strings.NewReader("{}"))); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Fatalf("upstream saw %d requests, want 0", n)
+	}
+	for _, r := range []struct{ method, target string }{
+		{http.MethodGet, "/shop/api/cart"},
+		{http.MethodPatch, "/shop/api/cart/items/1"},
+		{http.MethodPost, "/shop/api/checkout"},
+	} {
+		if rec := serve(e, httptest.NewRequest(r.method, r.target, strings.NewReader("{}"))); rec.Code != http.StatusOK {
+			t.Errorf("%s %s: status = %d, want 200", r.method, r.target, rec.Code)
+		}
 	}
 }

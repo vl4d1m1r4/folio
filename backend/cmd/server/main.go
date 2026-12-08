@@ -299,6 +299,9 @@ func main() {
 	// guessing on login, and spam on forms that send email / store data.
 	loginLimit := jwtMiddleware.RateLimit(5)
 	formLimit := jwtMiddleware.RateLimit(10)
+	// Adding to the cart is a normal browsing action, so it gets a looser
+	// limit than the forms; it still caps how fast one IP can create carts.
+	cartLimit := jwtMiddleware.RateLimit(60)
 
 	// SameOrigin: reject cross-site writes (backs up the SameSite=Strict cookie).
 	sameOrigin := jwtMiddleware.SameOrigin()
@@ -394,7 +397,7 @@ func main() {
 	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
-		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, formLimit, turnstile)
+		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, cartLimit, formLimit, turnstile)
 		// Signed order events from commerce: no JWT, no SameOrigin.
 		handlers.RegisterCommerceEventRoutes(api,
 			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail, cfg))

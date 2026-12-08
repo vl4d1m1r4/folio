@@ -30,17 +30,28 @@ const (
 )
 
 // RegisterShopRoutes mounts the commerce proxies: /shop/* on e (sameOrigin on
-// writes), POST /shop/api/checkout with checkoutGuards as well, and /shop/*
-// on the admin group, which must already apply sameOrigin and the JWT check.
-// A nil sameOrigin is skipped (tests).
+// writes), POST /shop/api/cart/items with cartLimit as well (each add can
+// create a cart row), POST /shop/api/checkout with checkoutGuards as well,
+// and /shop/* on the admin group, which must already apply sameOrigin and
+// the JWT check. A nil sameOrigin or cartLimit is skipped (tests).
 func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
-	sameOrigin echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
+	sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
 	var base []echo.MiddlewareFunc
 	if sameOrigin != nil {
 		base = append(base, sameOrigin)
 	}
+	with := func(extra ...echo.MiddlewareFunc) []echo.MiddlewareFunc {
+		out := append([]echo.MiddlewareFunc{}, base...)
+		for _, m := range extra {
+			if m != nil {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
 	shop := ShopProxy(cfg)
-	e.POST("/shop/api/checkout", shop, append(append([]echo.MiddlewareFunc{}, base...), checkoutGuards...)...)
+	e.POST("/shop/api/cart/items", shop, with(cartLimit)...)
+	e.POST("/shop/api/checkout", shop, with(checkoutGuards...)...)
 	e.Any("/shop/*", shop, base...)
 	admin.Any("/shop/*", AdminShopProxy(cfg))
 }
