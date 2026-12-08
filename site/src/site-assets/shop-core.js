@@ -108,13 +108,19 @@ export function createSequencer() {
       }
       return ticket;
     },
-    end(ticket, write = false) {
+    // failed: the write got no cart back (an error), so nothing is applied.
+    end(ticket, write = false, failed = false) {
       if (write) writesInFlight--;
       const ok = write
-        ? ticket === lastWrite
+        ? !failed && ticket === lastWrite
         : writesInFlight === 0 && ticket > lastWrite && ticket > applied;
       if (ok) applied = Math.max(applied, ticket);
       return ok;
+    },
+    // True once every write has ended but none of them left the cart state
+    // newer than the last write (each was dropped or failed): reload it.
+    stale() {
+      return writesInFlight === 0 && applied < lastWrite;
     },
   };
 }

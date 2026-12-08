@@ -99,7 +99,10 @@ async function cartRequest(method, path, body) {
     next = await api(method, path, body);
   } finally {
     // An error still ends the write; the caller reloads the cart.
-    if (cartSeq.end(ticket, true) && next) setCart(next);
+    if (cartSeq.end(ticket, true, !next)) setCart(next);
+    // Overlapping writes where the newest failed: no response was applied,
+    // so fetch the cart once they have all ended.
+    else if (cartSeq.stale()) loadCart();
   }
   return next;
 }

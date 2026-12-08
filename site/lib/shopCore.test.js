@@ -124,3 +124,23 @@ test("createSequencer: an older write loses to a later one; reads apply once", (
   assert.equal(seq.end(r2), true);
   assert.equal(seq.end(r1), false);
 });
+
+test("createSequencer: overlapping writes where the later one fails ask for a reload", () => {
+  const seq = createSequencer();
+  const w1 = seq.begin(true);
+  const w2 = seq.begin(true);
+  assert.equal(seq.end(w2, true, true), false); // later write fails
+  assert.equal(seq.stale(), false); // w1 still in flight
+  assert.equal(seq.end(w1, true), false); // older response is dropped
+  assert.equal(seq.stale(), true); // nothing newer applied: reload
+  const get = seq.begin();
+  assert.equal(seq.end(get), true);
+  assert.equal(seq.stale(), false);
+});
+
+test("createSequencer: an applied write leaves nothing stale", () => {
+  const seq = createSequencer();
+  const w = seq.begin(true);
+  assert.equal(seq.end(w, true), true);
+  assert.equal(seq.stale(), false);
+});
