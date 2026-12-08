@@ -73,7 +73,7 @@ cmd_start() {
     BACKEND_URL="$BASE" \
     JWT_SECRET="$(cat "$LOCAL/jwt_secret")" \
     EMAIL_PROVIDER="" MS_GRAPH_TENANT_ID="" MS_GRAPH_CLIENT_ID="" MS_GRAPH_CLIENT_SECRET="" \
-    MS_GRAPH_SENDER="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS="" SMTP_FROM="" \
+    MS_GRAPH_SENDER="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS="" SMTP_SENDER="" \
     TURNSTILE_SITE_KEY="" TURNSTILE_SECRET_KEY="" CONTACT_EMAIL="" \
     nohup "$LOCAL/folio-server" >"$LOCAL/server.log" 2>&1 &
     echo $! > "$PIDFILE"
@@ -123,9 +123,31 @@ cmd_reset() {
 }
 
 cmd_rebuild() {
-  local out
+  local log="$LOCAL/server.log" before out
+  before="$(grep -c '\[site rebuild\] \(OK\|ERROR\)' "$log" || true)"
   out="$(cmd_api POST /admin/rebuild)"
   printf '%s\n' "$out"
+  case "${out##*HTTP }" in
+    200) return 0 ;;
+    202) ;;
+    *) return 1 ;;
+  esac
+  # Server timed out waiting; poll the log until the build finishes (5 min max).
+  local i n
+  for i in $(seq 1 300); do
+    n="$(grep -c '\[site rebuild\] \(OK\|ERROR\)' "$log" || true)"
+    if [ "$n" -gt "$before" ]; then
+      if grep '\[site rebuild\] \(OK\|ERROR\)' "$log" | tail -1 | grep -q 'ERROR'; then
+        echo "Rebuild failed; see $log" >&2
+        return 1
+      fi
+      echo "Rebuild finished"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Timed out waiting for rebuild" >&2
+  return 1
 }
 
 cmd_sql() {
