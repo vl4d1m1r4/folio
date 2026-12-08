@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  createSequencer,
   findVariant,
   optionStates,
   formatMoney,
@@ -42,10 +43,14 @@ test("findVariant: a product without options returns its single variant", () => 
 test("findVariant: a complete selection matches its variant", () => {
   assert.equal(findVariant(VARIANTS, { size: "s", colour: "blue" }, OPTIONS), VARIANTS[1]);
   assert.equal(findVariant(VARIANTS, { size: "m", colour: "red" }, OPTIONS), VARIANTS[2]);
-  // Selection order does not matter when the options are given.
+  // Selection order does not matter: options give the order.
   assert.equal(findVariant(VARIANTS, { colour: "red", size: "s" }, OPTIONS), VARIANTS[0]);
-  // Without options the selection is read in its own order.
-  assert.equal(findVariant(VARIANTS, { size: "s", colour: "red" }), VARIANTS[0]);
+});
+
+test("findVariant: no fallback to the first variant for a product with options", () => {
+  assert.equal(findVariant(VARIANTS, {}, OPTIONS), null);
+  // Several option-less variants are ambiguous only with options missing.
+  assert.equal(findVariant(VARIANTS, { size: "s", colour: "red" }), null);
 });
 
 test("findVariant: a partial selection is null", () => {
@@ -90,4 +95,32 @@ test("formatMoney matches formatPrice", () => {
 test("replaceNumber fills {number}", () => {
   assert.equal(replaceNumber("Order #{number}", 1001), "Order #1001");
   assert.equal(replaceNumber("No placeholder", 5), "No placeholder");
+});
+
+test("createSequencer: a GET that started before an add is dropped", () => {
+  const seq = createSequencer();
+  const get = seq.begin(); // page-load GET
+  const add = seq.begin(true); // Add to cart, answered first
+  assert.equal(seq.end(add, true), true);
+  assert.equal(seq.end(get), false);
+});
+
+test("createSequencer: a GET answered while a write is in flight is dropped", () => {
+  const seq = createSequencer();
+  const patch = seq.begin(true);
+  const get = seq.begin(); // e.g. pageshow refresh, served before the PATCH
+  assert.equal(seq.end(get), false);
+  assert.equal(seq.end(patch, true), true); // the write still applies
+});
+
+test("createSequencer: an older write loses to a later one; reads apply once", () => {
+  const seq = createSequencer();
+  const w1 = seq.begin(true);
+  const w2 = seq.begin(true);
+  assert.equal(seq.end(w2, true), true);
+  assert.equal(seq.end(w1, true), false);
+  const r1 = seq.begin();
+  const r2 = seq.begin();
+  assert.equal(seq.end(r2), true);
+  assert.equal(seq.end(r1), false);
 });

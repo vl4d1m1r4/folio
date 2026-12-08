@@ -17,7 +17,7 @@
     <legend>{{ opt.name | escape }}</legend>
     <div class="folio-buy-values">
       {%- for v in opt.values %}
-      <label class="folio-buy-value"><input type="radio" name="opt-{{ opt.key | escape }}" value="{{ v.key | escape }}"{% if opt.values.length == 1 %} checked{% endif %} /><span>{{ v.label | escape }}</span></label>
+      <label class="folio-buy-value"><input type="radio" name="opt-{{ opt.key | escape }}-{{ b.id | escape }}" data-option="{{ opt.key | escape }}" value="{{ v.key | escape }}"{% if opt.values.length == 1 %} checked{% endif %} /><span>{{ v.label | escape }}</span></label>
       {%- endfor %}
     </div>
   </fieldset>

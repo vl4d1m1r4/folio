@@ -5,20 +5,18 @@
 
 /**
  * The variant for a selection, or null when an option is unselected or the
- * combination has no enabled variant. `selected` is {optionKey: valueKey}.
- * With `options` the selection is read in option order (value_keys order);
- * without them, in the selection's own key order. A product without options
- * returns its single variant.
+ * combination has no enabled variant. `selected` is {optionKey: valueKey};
+ * `options` (required for a product with options) gives the order of
+ * value_keys. A product without options returns its single variant.
  */
 export function findVariant(variants, selected, options) {
   if (!Array.isArray(variants) || variants.length === 0) return null;
-  const sel = selected || {};
-  const keys = Array.isArray(options)
-    ? options.map((o) => o.key)
-    : Object.keys(sel);
+  const keys = Array.isArray(options) ? options.map((o) => o.key) : [];
   if (keys.length === 0) {
-    return variants.find((v) => !v.value_keys || v.value_keys.length === 0) ?? variants[0];
+    const plain = variants.filter((v) => !v.value_keys || v.value_keys.length === 0);
+    return plain.length === 1 ? plain[0] : null;
   }
+  const sel = selected || {};
   const wanted = keys.map((k) => sel[k]);
   if (wanted.some((v) => v == null || v === "")) return null;
   return (
@@ -86,4 +84,37 @@ export function replaceNumber(text, number) {
 /** Unit price of a variant: sale price if set, else the regular price. */
 export function unitPrice(variant) {
   return variant.sale_price_minor ?? variant.price_minor;
+}
+
+/**
+ * Orders cart responses so a stale one never overwrites a newer state.
+ * begin(write) when a request starts, end(ticket, write) once it settles
+ * (success or error); apply the response only when end() returns true.
+ * - A write (add, change, remove) is applied unless a later write started.
+ * - A read (GET) is applied only if no write started after it, none is still
+ *   in flight, and no later response was applied.
+ */
+export function createSequencer() {
+  let issued = 0;
+  let applied = 0;
+  let lastWrite = 0;
+  let writesInFlight = 0;
+  return {
+    begin(write = false) {
+      const ticket = ++issued;
+      if (write) {
+        lastWrite = ticket;
+        writesInFlight++;
+      }
+      return ticket;
+    },
+    end(ticket, write = false) {
+      if (write) writesInFlight--;
+      const ok = write
+        ? ticket === lastWrite
+        : writesInFlight === 0 && ticket > lastWrite && ticket > applied;
+      if (ok) applied = Math.max(applied, ticket);
+      return ok;
+    },
+  };
 }

@@ -5,6 +5,7 @@
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  createSequencer,
   findVariant,
   formatMoney,
   optionStates,
@@ -20,6 +21,10 @@ let stockPromise = null;
 let drawer = null;
 let lastFocus = null;
 let cartMsg = "";
+/** Orders cart responses: a slow older one never overwrites a newer one. */
+const cartSeq = createSequencer();
+/** Cart mutations in flight; the drawer's line buttons stay locked meanwhile. */
+let pending = 0;
 
 function readConfig() {
   const el = document.getElementById("folio-shop");
@@ -83,11 +88,34 @@ function setCart(next) {
   if (drawer && !drawer.hidden) renderDrawer();
 }
 
-async function loadCart() {
+/**
+ * Runs one cart change (POST/PATCH/DELETE) and applies its response unless a
+ * later change has started. Errors are rethrown to the caller.
+ */
+async function cartRequest(method, path, body) {
+  const ticket = cartSeq.begin(true);
+  let next;
   try {
-    setCart(await api("GET", "/cart"));
-  } catch {
-    // Leave the count as it is; the drawer shows the error when opened.
+    next = await api(method, path, body);
+  } finally {
+    // An error still ends the write; the caller reloads the cart.
+    if (cartSeq.end(ticket, true) && next) setCart(next);
+  }
+  return next;
+}
+
+async function loadCart() {
+  const ticket = cartSeq.begin();
+  try {
+    const next = await api("GET", "/cart");
+    if (!cartSeq.end(ticket)) return;
+    cartMsg = "";
+    setCart(next);
+  } catch (err) {
+    if (!cartSeq.end(ticket)) return;
+    // Keep the count as it is; an open drawer shows the error.
+    cartMsg = errorText(err.code);
+    renderDrawer();
   }
 }
 
@@ -177,21 +205,21 @@ export function renderLines(list, c) {
 async function lineAction(action, variantId) {
   const line = cart && cart.items.find((l) => String(l.variant_id) === String(variantId));
   if (!line) return;
-  drawer.setAttribute("aria-busy", "true");
-  drawer.querySelectorAll("[data-cart-action]").forEach((b) => (b.disabled = true));
+  pending++;
   cartMsg = "";
+  renderDrawer();
   try {
     if (action === "remove") {
-      setCart(await api("DELETE", `/cart/items/${line.variant_id}`));
+      await cartRequest("DELETE", `/cart/items/${line.variant_id}`);
     } else {
       const qty = line.qty + (action === "inc" ? 1 : -1);
-      setCart(await api("PATCH", `/cart/items/${line.variant_id}`, { qty }));
+      await cartRequest("PATCH", `/cart/items/${line.variant_id}`, { qty });
     }
   } catch (err) {
-    cartMsg = errorText(err.code);
     await loadCart();
+    cartMsg = errorText(err.code);
   } finally {
-    drawer.removeAttribute("aria-busy");
+    pending--;
     renderDrawer();
     // Re-rendering replaced the clicked button: keep focus in the drawer.
     const again = drawer.querySelector(
@@ -298,7 +326,21 @@ function trapFocus(e) {
 
 function renderDrawer() {
   if (!drawer) return;
-  renderLines(drawer.querySelector("[data-cart-lines]"), cart);
+  const list = drawer.querySelector("[data-cart-lines]");
+  if (cart) {
+    renderLines(list, cart);
+  } else {
+    // Not loaded yet (or the load failed): no "empty" claim, no footer.
+    list.replaceChildren(
+      cartMsg ? "" : el("div", { class: "folio-cart-loading", "aria-hidden": "true" }),
+    );
+  }
+  list.toggleAttribute("aria-busy", !cart && !cartMsg);
+  // A re-render must not re-enable +/− while a change is in flight.
+  drawer.toggleAttribute("aria-busy", pending > 0);
+  if (pending > 0) {
+    drawer.querySelectorAll("[data-cart-action]").forEach((b) => (b.disabled = true));
+  }
   const empty = !cart || cart.items.length === 0;
   drawer.querySelector("[data-cart-foot]").hidden = empty;
   drawer.querySelector("[data-cart-subtotal]").textContent = money(cart ? cart.subtotal_minor : 0);
@@ -330,8 +372,8 @@ function closeDrawer() {
   lastFocus = null;
 }
 
-async function onCartOpen() {
-  await openDrawer();
+async function onCartOpen(e) {
+  await openDrawer(e.currentTarget);
   await loadCart();
 }
 
@@ -379,7 +421,7 @@ function wireBuy(root, stock) {
   const selection = () => {
     const sel = {};
     for (const o of options) {
-      const checked = root.querySelector(`input[name="opt-${CSS.escape(o.key)}"]:checked`);
+      const checked = root.querySelector(`input[data-option="${CSS.escape(o.key)}"]:checked`);
       if (checked) sel[o.key] = checked.value;
     }
     return sel;
@@ -391,14 +433,24 @@ function wireBuy(root, stock) {
     const sel = selection();
     const states = optionStates(options, variants, sel, stock);
     for (const o of options) {
-      root.querySelectorAll(`input[name="opt-${CSS.escape(o.key)}"]`).forEach((input) => {
+      root.querySelectorAll(`input[data-option="${CSS.escape(o.key)}"]`).forEach((input) => {
         const state = (states[o.key] || {})[input.value] || "none";
         input.disabled = state !== "available";
         const label = input.closest("label");
         if (label) {
           label.dataset.state = state;
-          if (state === "soldout") label.title = t("product_sold_out");
-          else label.removeAttribute("title");
+          let sr = label.querySelector("[data-soldout-text]");
+          if (state === "soldout") {
+            label.title = t("product_sold_out");
+            if (!sr) {
+              sr = el("span", { class: "sr-only", "data-soldout-text": true });
+              label.append(sr);
+            }
+            sr.textContent = ` (${t("product_sold_out")})`;
+          } else {
+            label.removeAttribute("title");
+            if (sr) sr.remove();
+          }
         }
       });
     }
@@ -426,7 +478,9 @@ function wireBuy(root, stock) {
     }
     if (qtyEl && v) {
       const s = stock[String(v.id)];
-      qtyEl.max = String(Math.max(1, Math.min(MAX_QTY, s && s.qty != null ? s.qty : MAX_QTY)));
+      const max = Math.max(1, Math.min(MAX_QTY, s && s.qty != null ? s.qty : MAX_QTY));
+      qtyEl.max = String(max);
+      if (Number(qtyEl.value) > max) qtyEl.value = String(max);
     }
     return v;
   }
@@ -453,7 +507,7 @@ function wireBuy(root, stock) {
     addBtn.disabled = true;
     say("");
     try {
-      setCart(await api("POST", "/cart/items", { variant_id: v.id, qty }));
+      await cartRequest("POST", "/cart/items", { variant_id: v.id, qty });
       say(t("cart_added"));
       await openDrawer(addBtn);
     } catch (err) {

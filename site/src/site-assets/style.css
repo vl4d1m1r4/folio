@@ -678,7 +678,7 @@ img {
     margin: 0;
 }
 
-.folio-buy-value span {
+.folio-buy-value input + span {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -711,7 +711,7 @@ img {
     opacity: 0.6;
 }
 
-.folio-buy-value[data-state="soldout"] span {
+.folio-buy-value[data-state="soldout"] input + span {
     text-decoration: line-through;
 }
 
@@ -874,6 +874,22 @@ html.folio-drawer-open {
     border-radius: var(--radius-input, 6px);
     background: var(--color-bg-surface);
     font-size: 0.875rem;
+}
+
+.folio-cart-loading {
+    width: 1.5rem;
+    height: 1.5rem;
+    margin: 2rem auto;
+    border: 2px solid var(--color-border);
+    border-top-color: var(--color-accent);
+    border-radius: 9999px;
+    animation: folio-spin 0.8s linear infinite;
+}
+
+@keyframes folio-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 .folio-cart-empty {
