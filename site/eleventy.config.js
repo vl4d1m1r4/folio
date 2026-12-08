@@ -4,6 +4,8 @@ import { videoAspectRatio, videoEmbedUrl } from "./lib/video.js";
 import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
 import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
+import { mediaImage } from "./lib/mediaImage.js";
+import { formatPrice, productPrice } from "./lib/price.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -149,26 +151,18 @@ export default function (eleventyConfig) {
   // ── Cover image filter — resolves an article's cover and its variants ──────
   // Returns null when the article has no cover. Falls back to cover_image_path
   // when the backend sent no cover_image (older backend / no media row).
-  const THUMB_WIDTH = 600;
-  eleventyConfig.addFilter("coverImage", (article) => {
-    if (!article || !article.cover_image_path) return null;
-    const ci = article.cover_image || {};
-    const main = "/uploads/" + article.cover_image_path;
-    const width = Number(ci.width) || 0;
-    const height = Number(ci.height) || 0;
-    const thumbWidth = width ? Math.min(THUMB_WIDTH, width) : 0;
-    const thumbHeight = width ? Math.max(1, Math.round((height * thumbWidth) / width)) : 0;
-    return {
-      src: main,
-      width,
-      height,
-      thumb: ci.thumb ? "/uploads/" + ci.thumb : main,
-      thumbWidth: ci.thumb ? thumbWidth : width,
-      thumbHeight: ci.thumb ? thumbHeight : height,
-      srcset: ci.thumb && width ? `/uploads/${ci.thumb} ${thumbWidth}w, ${main} ${width}w` : "",
-      og: ci.og ? "/uploads/" + ci.og : "",
-    };
-  });
+  eleventyConfig.addFilter("coverImage", (article) =>
+    article
+      ? mediaImage({ src: article.cover_image_path, ...article.cover_image })
+      : null,
+  );
+
+  // Product/media image: {src, thumb, og, width, height} (src = filename).
+  eleventyConfig.addFilter("mediaImage", (img) => mediaImage(img));
+
+  // Prices: {{ 1999 | formatPrice("EUR", lang.code) }}, {{ p | productPrice("EUR", lang.code) }}
+  eleventyConfig.addFilter("formatPrice", formatPrice);
+  eleventyConfig.addFilter("productPrice", productPrice);
 
   // ── Absolute URL filter — "" when the site URL is not configured ────────────
   eleventyConfig.addFilter("absoluteUrl", (path, base) => {
