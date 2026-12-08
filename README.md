@@ -13,6 +13,15 @@ A self-hostable, multilingual blog platform you can deploy in minutes.
 - **Product catalog (optional)** — enable in Settings → General → Shop to manage products with variants and options, sale prices, VAT, image galleries and categories, with static product, listing and category pages and a visual Product Layout builder. Off by default; a blog-only site is unaffected
 - **Newsletter** — view and export the subscriber list; subscribers opt in via the public unsubscribe page
 
+### Shop (optional)
+- **Cart and checkout** — with the catalog on and the commerce service enabled (see [Enabling the shop](#enabling-the-shop)), product pages get an Add to cart block, the header a cart icon with a slide-out cart, and each language a cart, checkout and order page
+- **Cash on delivery** — buyers order without an account; each order gets a number and a private order page link
+- **Stock** — optional per-variant stock tracking: stock is reserved at checkout, taken off when the order ships and released when it is cancelled
+- **Shipping zones** — a flat shipping rate per zone with an optional free-shipping threshold; each country belongs to at most one zone
+- **Orders** — list, filter and open orders in the admin; mark them shipped, completed, cancelled or refunded, and keep internal notes
+- **Order emails** — the buyer gets a confirmation and a shipped or cancelled notice, and the shop owner a new-order notification, through the configured email provider
+- **Safe totals** — prices and totals are always recomputed on the server; the browser is never trusted
+
 ### Visual page builder
 - **WYSIWYG block editor** — drag-and-drop canvas with real-time theme preview; used for the Home page, Header, Footer, and all custom pages
 - **Block palette** — three categories of blocks:
@@ -111,6 +120,8 @@ Log in at `/admin`. The sidebar gives access to:
 | **Media** | Upload and browse images/files |
 | **Contacts** | View contact form submissions |
 | **Newsletter** | View and export subscriber list |
+| **Products / Product Layout** | Manage the catalog and design the product page (when the catalog is on) |
+| **Orders / Shop settings** | Process orders; set cash on delivery, shipping zones, the owner notification email and resync the catalog (when commerce is enabled) |
 | **Home Layout** | Design the home page with the visual block editor |
 | **Header Layout** | Build the site header with nav and branding blocks |
 | **Footer Layout** | Build the site footer with links and social blocks |
@@ -340,6 +351,30 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `GOATCOUNTER_URL` | — | GoatCounter analytics endpoint injected into pages |
 | `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile site key; with `TURNSTILE_SECRET_KEY`, protects the contact and newsletter forms |
 | `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set. The site rebuilds on the next start after the keys change |
+| `COMMERCE_ENABLED` | — | `true` runs the shop service (cart, checkout, orders); see below |
+| `COMMERCE_SECRET` | — | Shared secret between Folio and the shop service; required with `COMMERCE_ENABLED=true`, min 32 chars |
+| `COMMERCE_URL` | `http://127.0.0.1:8090` | Where Folio reaches the shop service |
+| `COMMERCE_PORT` | `8090` | Port the shop service listens on (always `127.0.0.1`) |
+| `COMMERCE_DB_PATH` | `./commerce.db` (Docker: `/storage/commerce.db`) | Shop service database |
+| `COMMERCE_SECURE_COOKIES` | `true` | Mark the cart cookie `Secure`; set `false` only for plain-http testing |
+| `FOLIO_URL` | `http://127.0.0.1:8080` | Where the shop service sends order events (Folio's own address) |
+
+### Enabling the shop
+
+The cart, checkout and orders run in a small companion service (`commerce`) that
+ships in the same Docker image. It starts only when enabled:
+
+```env
+COMMERCE_ENABLED=true
+COMMERCE_SECRET=<at-least-32-random-characters>   # openssl rand -hex 32
+```
+
+Then turn on the catalog in **Settings → General → Shop**, add the *Add to cart*
+block to the Product Layout and the *Cart icon* block to the header, and set up
+shipping zones in **Shop settings**. The shop service listens only on
+`127.0.0.1`; Folio proxies `/shop/*` to it, so nothing else needs exposing. Its
+database lives at `/storage/commerce.db`, next to `blog.db`, so ONCE backups
+cover it. Leave `COMMERCE_ENABLED` unset for a blog or catalog-only site.
 
 ---
 

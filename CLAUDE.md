@@ -4,20 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Folio is a self-hostable, multilingual blog platform made of three modules shipped as one Docker image:
+Folio is a self-hostable, multilingual blog platform made of four modules shipped as one Docker image:
 
 | Module    | Root       | Stack                                                   |
 | --------- | ---------- | ------------------------------------------------------- |
 | `backend` | `backend/` | Go 1.25, Echo v4, SQLite (`modernc.org/sqlite`, no CGO) |
 | `admin`   | `admin/`   | React 19, TypeScript, Vite, TanStack Query, Tailwind v4 |
 | `site`    | `site/`    | Eleventy 3, Nunjucks, **Tailwind v3** (`tailwind.config.js`) |
+| `commerce` | `commerce/` | Go 1.25 module `folio-commerce` (Echo v4, its own SQLite DB); opt-in shop service |
 
 ## Commands
 
 ```bash
 cp .env.example .env          # JWT_SECRET is required or the server exits
 make setup                    # npm install (admin, site), go mod tidy, create admin user
-make dev                      # backend (:$PORT, default 8080) + Eleventy dev server (:8081)
+make dev                      # backend (:$PORT, default 8080) + Eleventy dev server (:8081); + commerce (:8090) if .env has COMMERCE_ENABLED=true
 cd admin && npm run dev       # admin UI on :5173 (proxies /api and /uploads to :8080); not started by make dev
 make build                    # Go binary -> dist/, admin -> admin/dist, site -> site/dist
 make docker-up / docker-down
@@ -31,13 +32,15 @@ go test ./internal/models -run TestName      # single test
 go run ./cmd/create-admin/main.go            # create an admin user
 ```
 
-`scripts/local-instance.sh start|stop|reset|rebuild|api|sql` runs an isolated instance on :18080 under `.local/` (own DB, uploads and site build; login `admin` / `local-admin`; `api <METHOD> <path> [json]` makes authenticated calls). It never touches `backend/blog.db` or :8080. Build `admin` first so `/admin` works.
+Commerce: `cd commerce && go vet ./... && go test ./...` (a separate Go module; it must not import `folio/...`, and `backend/` must not import it).
+
+`scripts/local-instance.sh start|stop|reset|rebuild|api|sql` runs an isolated instance on :18080 under `.local/` (own DB, uploads and site build; login `admin` / `local-admin`; `api <METHOD> <path> [json]` makes authenticated calls). It also starts commerce on :18090 (secret in `.local/commerce_secret`, log in `.local/commerce.log`) unless `FOLIO_LOCAL_COMMERCE=0`. It never touches `backend/blog.db` or :8080. Build `admin` first so `/admin` works.
 
 Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no admin tests. Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
 
 Site: `npm run build` builds Tailwind CSS and then Eleventy. The build fetches all its data from a running backend (`BACKEND_URL`, default `http://localhost:8080`), so start the backend first.
 
-CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then the admin `npm run build`, then a site build against a backend it starts itself.
+CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test` for `backend` and for `commerce`, then the admin `npm run build`, then a site build against a backend it starts itself.
 
 ## Architecture
 
@@ -45,6 +48,7 @@ CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then th
 - `/api/v1/*`: public read endpoints (`/config/*`, `/articles`, `/pages`, forms) and JWT-protected `/api/v1/admin/*`
 - `/admin/*`: the built React SPA (`ADMIN_DIST`), with an `index.html` fallback
 - `/uploads`: the media files
+- `/shop/*` and `/api/v1/admin/shop/*`: proxied to the commerce service, only when commerce is enabled
 - `/`: the static Eleventy output (`SITE_DIST`), registered last as the catch-all
 
 **Content → static site.** The public site is fully static. Saving content in the admin calls `triggerSiteRebuild()` (`backend/internal/api/handlers/admin.go`), which runs `site/build.sh` in a goroutine. That script builds into a temp dir and swaps it atomically into `$SITE_DIST`; keep the swap logic intact if you change it. Never block the HTTP response on the rebuild. The Eleventy data files in `site/src/_data/*.js` each fetch one backend endpoint at build time. To expose new data to the site, add an API endpoint and a matching `_data` file. Two templates writing one output file fail the whole build, so custom pages may not use a built-in page's slug (`articles`, `contact`, `unsubscribe`, `products`) and articles and products may not use `index`. The backend rejects these slugs, and the `_data` files drop any that already exist. The list is kept in `backend/internal/api/handlers/reserved_slugs.go`, `site/lib/reservedSlugs.js` and `PageEditPage.tsx`; add a new built-in page to all three. Catalog data comes from `shop.js`, `products.js`, `product_categories.js` and `product_layout.js`; the product pages (`product.njk`, `products.njk`, `product-category.njk`) paginate over them and emit nothing while the catalog is off.
@@ -52,6 +56,8 @@ CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then th
 **Config seeding.** `config.yaml` and `theme.json` (repo root) are read **only on first boot**. `seedSettings()` in `main.go` copies them, along with the default `nav_links`, `header_sections`, `home_sections`, `ui_strings` and so on, into the `site_settings` key-value table. After that the DB is the source of truth. `themes/*.json` holds the four bundled presets.
 
 **Product catalog (opt-in).** The `shop` setting (`{catalog_enabled, currency, default_vat_rate_bp}`, served by `/config/shop`) is a catalog switch that defaults to off. An absent `shop` setting means `{catalog_enabled: false, currency: "MKD", default_vat_rate_bp: 1800}`. While the catalog is off, the public product endpoints stay registered but return empty results (product by slug: 404), the site emits no `/products` pages, and the admin hides the Shop nav (Products, Product Layout), so a blog-only install is unchanged. Products, variants and categories live in their own tables (migration `006_products.sql`). Prices are integer minor units, VAT is in basis points, and the product page layout is the `product_sections` setting (`/config/product-layout`).
+
+**Commerce (opt-in).** Cart, checkout and cash-on-delivery orders run in the separate `commerce` service, which listens on `127.0.0.1` only (`COMMERCE_PORT`, default 8090) and keeps its own DB (`COMMERCE_DB_PATH`). Two switches must both be on: the `shop.catalog_enabled` setting and the `COMMERCE_ENABLED=true` env var (with `COMMERCE_SECRET`, at least 32 characters, shared by both processes, and `COMMERCE_URL`; see `loadCommerceConfig()` in `main.go`). In Docker, `entrypoint.sh` runs commerce in a restart loop next to the server. Folio proxies `/shop/*` (canonical paths only; the checkout POST also gets `formLimit` and Turnstile) and `/api/v1/admin/shop/*` → commerce `/internal/admin/*` with `Authorization: Bearer <secret>` (`shop_proxy.go`); commerce accepts `/internal/*` only from loopback with that token. Folio pushes its catalog to commerce on product save/delete, on a change of the shop currency or the languages, at startup and on "Resync catalog" (`POST /admin/shop-resync`, `commerce_sync.go`); sellability is decided by `published_at` at read time. Commerce owns carts (cookie `folio_cart`, `Path=/shop`; `COMMERCE_SECURE_COOKIES=false` for plain http), stock (`track_stock`, `on_hand`, `reserved`: reserved at checkout, committed on ship, released on cancel), orders (numbers from 1001, public URLs by token), shipping zones (one zone per country) and the COD toggle. It never trusts a price from the browser: it recomputes every total from the synced catalog, and a checkout whose `expected_total_minor` differs gets 409 `cart_changed`. Order events go through a signed outbox to `POST /api/v1/internal/commerce/events` (`X-Folio-Signature` = hex HMAC-SHA256(secret, timestamp + "." + body), ±300 s); Folio dedupes them by event id and sends the buyer and owner emails (`commerce_events.go`, `internal/shopmail`). The catalog payload and the signature are duplicated in both modules and pinned by the same test vectors. With email unconfigured, sends are logged as `[email skipped] to=… subject=…`. The site emits the `product-buy` and `cart-icon` blocks' output, `shop.js` and the `/{lang}/cart.html`, `checkout.html` and `order.html?t=` pages only when catalog and commerce are both on (`/config/shop` reports `commerce`); the admin shows Orders and Shop settings whenever commerce runs. With `COMMERCE_ENABLED` unset there is no commerce process, `/shop/*` falls through to the static site, and product saves make no network call.
 
 **Block system (the cross-module part).** The home page, header, footer and custom pages are trees of blocks (`{id, type, visible, order, config, translations, children}`) stored as JSON in settings or the pages table. One block type is implemented in three places, and all three must stay in sync:
 1. Admin definitions and defaults: `admin/src/components/admin/blockShared.tsx`, with an inspector in `admin/src/components/admin/wysiwyg/*Inspector.tsx`
@@ -85,6 +91,6 @@ The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-script
 
 ## Commits
 
-Use Conventional Commits: `<type>(<scope>): <description>` with a lowercase type. Scopes are `backend`, `admin` and `site`; omit the scope for cross-cutting changes. Types are `feat`, `fix`, `perf`, `refactor`, `docs`, `chore`, `ci`, `test`, `style` and `build`. Only `feat`, `fix` and `perf` reach the changelog, which git-cliff generates (`cliff.toml`). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Releases are cut by pushing a `vX.Y.Z[-beta.N]` tag, which builds and publishes the image to ghcr.io.
+Use Conventional Commits: `<type>(<scope>): <description>` with a lowercase type. Scopes are `backend`, `admin`, `site` and `commerce`; omit the scope for cross-cutting changes. Types are `feat`, `fix`, `perf`, `refactor`, `docs`, `chore`, `ci`, `test`, `style` and `build`. Only `feat`, `fix` and `perf` reach the changelog, which git-cliff generates (`cliff.toml`). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Releases are cut by pushing a `vX.Y.Z[-beta.N]` tag, which builds and publishes the image to ghcr.io.
 
 Design specs and implementation plans for past features are in `docs/superpowers/`.
