@@ -103,6 +103,14 @@ func TestCreateProduct_Validation(t *testing.T) {
 		{"missing value key", func(p *models.Product) { p.Variants[0].ValueKeys = nil }, "each variant must pick one value of every option"},
 		{"unknown value key", func(p *models.Product) { p.Variants[0].ValueKeys = []string{"xl"} }, "each variant must pick one value of every option"},
 		{"two keys one option", func(p *models.Product) { p.Variants[0].ValueKeys = []string{"s", "m"} }, "each variant must pick one value of every option"},
+		{"duplicate value key", func(p *models.Product) { p.Options[0].Values[1].Key = "s" }, "option values must be unique"},
+		{"value key reused across options", func(p *models.Product) {
+			p.Options = append(p.Options, models.ProductOption{Key: "colour",
+				Values: []models.ProductOptionValue{{Key: "s"}}})
+		}, "option values must be unique"},
+		{"option without values", func(p *models.Product) {
+			p.Options = append(p.Options, models.ProductOption{Key: "colour"})
+		}, "every option needs at least one value"},
 		{"same combination", func(p *models.Product) { p.Variants[1].ValueKeys = []string{"s"} }, "two variants have the same options"},
 		{"published, none enabled", func(p *models.Product) {
 			p.PublishedAt = &now
@@ -271,5 +279,23 @@ func TestPublicProducts_CatalogOff(t *testing.T) {
 	}
 	if s := shop(); s["catalog"] != true || s["currency"] != "MKD" || s["default_vat_rate_bp"] != float64(1800) {
 		t.Errorf("catalog on: shop = %v", s)
+	}
+}
+
+func TestGetShopConfig_InvalidStoredCurrencyFallsBack(t *testing.T) {
+	h, repo := newProductsTestHandler(t)
+	for stored, want := range map[string]string{"MK": "MKD", "eur": "MKD", "": "MKD", "EUR": "EUR"} {
+		if err := repo.SetSetting(context.Background(), "shop",
+			`{"catalog_enabled":true,"currency":"`+stored+`","default_vat_rate_bp":1800}`); err != nil {
+			t.Fatal(err)
+		}
+		rec := call(t, h.GetShopConfig, http.MethodGet, "/config/shop", nil, nil)
+		var out struct {
+			Currency string `json:"currency"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		if out.Currency != want {
+			t.Errorf("stored %q: currency = %q, want %q", stored, out.Currency, want)
+		}
 	}
 }

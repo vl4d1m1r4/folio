@@ -101,6 +101,19 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 		allowed[k] = struct{}{}
 	}
 
+	// Validate before writing anything so a rejected request stores nothing.
+	if v, ok := raw["shop"]; ok && string(v) != "null" {
+		var shop struct {
+			Currency string `json:"currency"`
+		}
+		if err := json.Unmarshal(v, &shop); err != nil {
+			return respondError(c, http.StatusUnprocessableEntity, "invalid shop settings")
+		}
+		if !validCurrency(shop.Currency) {
+			return respondError(c, http.StatusUnprocessableEntity, "currency must be a 3-letter ISO code")
+		}
+	}
+
 	ctx := c.Request().Context()
 	for k, v := range raw {
 		if _, ok := allowed[k]; !ok {

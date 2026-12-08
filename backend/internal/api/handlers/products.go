@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,11 +51,17 @@ func (h *ProductsHandler) loadShop(ctx context.Context) shopSettings {
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return s
 	}
-	if parsed.Currency == "" {
+	// An invalid code would make every Intl price format throw on the site.
+	if !validCurrency(parsed.Currency) {
 		parsed.Currency = s.Currency
 	}
 	return parsed
 }
+
+// currencyRe matches an ISO 4217 code as stored (uppercase).
+var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func validCurrency(code string) bool { return currencyRe.MatchString(code) }
 
 // rebuildAndWait runs a rebuild and returns a warning message if it failed.
 func (h *ProductsHandler) rebuildAndWait() string {
@@ -85,6 +92,21 @@ func validateProduct(p models.Product) error {
 	}
 	if len(p.Variants) == 0 {
 		return validationError("at least one variant is required")
+	}
+
+	// Value keys are unique across the whole product (variants reference
+	// them without the option), and an option without values can't be picked.
+	valueKeys := map[string]bool{}
+	for _, o := range p.Options {
+		if len(o.Values) == 0 {
+			return validationError("every option needs at least one value")
+		}
+		for _, val := range o.Values {
+			if valueKeys[val.Key] {
+				return validationError("option values must be unique")
+			}
+			valueKeys[val.Key] = true
+		}
 	}
 
 	skus := map[string]bool{}
