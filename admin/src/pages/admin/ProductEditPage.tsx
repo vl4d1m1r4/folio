@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
@@ -63,6 +63,9 @@ export default function ProductEditPage() {
     // always refetch so the concurrency stamp is current
     staleTime: 0,
     gcTime: 0,
+    // a background refetch must never refresh the concurrency stamp
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   if (langsLoading || settingsLoading || (!isNew && productLoading)) {
@@ -138,6 +141,9 @@ function ProductForm({
       ? existing.variants
       : syncVariants([], [], defaultVatBp),
   );
+  // Stamp captured together with the form state it belongs to.
+  const [knownUpdatedAt] = useState(existing?.updated_at);
+  const invalidPrices = useRef(new Map<string, string>());
   const [error, setError] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
 
@@ -191,6 +197,8 @@ function ProductForm({
       if (t.title.trim() && !t.slug.trim())
         return `Slug is required (${l.code.toUpperCase()})`;
     }
+    const badPrice = invalidPrices.current.values().next().value;
+    if (badPrice) return badPrice;
     const skus = new Set<string>();
     for (const v of variants) {
       const sku = v.sku.trim();
@@ -211,7 +219,7 @@ function ProductForm({
     const payload: Partial<Product> = {
       is_featured: isFeatured,
       published_at: publishedAt,
-      ...(existing ? { updated_at: existing.updated_at } : {}),
+      ...(knownUpdatedAt ? { updated_at: knownUpdatedAt } : {}),
       // languages the editor left empty are omitted
       translations: Object.values(translations).filter((t) => t.title.trim()),
       images,
@@ -339,6 +347,7 @@ function ProductForm({
               defaultVatBp={defaultVatBp}
               options={options}
               variants={variants}
+              invalidRef={invalidPrices}
               onChange={(o, v) => {
                 setOptions(o);
                 setVariants(v);

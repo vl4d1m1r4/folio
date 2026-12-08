@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type MutableRefObject } from "react";
 import type { Language, ProductOption, ProductVariant } from "../../api/types";
 import { parsePriceInput, priceToInput, VAT_OPTIONS } from "../../utils/price";
 
@@ -9,6 +9,8 @@ interface Props {
   options: ProductOption[];
   variants: ProductVariant[];
   onChange: (options: ProductOption[], variants: ProductVariant[]) => void;
+  /** Filled with a message per price input whose text cannot be parsed. */
+  invalidRef: MutableRefObject<Map<string, string>>;
 }
 
 const inputCls =
@@ -65,15 +67,22 @@ function PriceInput({
   optional,
   onChange,
   label,
+  onValidity,
 }: {
   value: number | null;
   optional?: boolean;
   onChange: (minor: number | null) => void;
   label: string;
+  onValidity: (invalid: boolean) => void;
 }) {
   const [text, setText] = useState(value === null ? "" : priceToInput(value));
   const parsed = parsePriceInput(text);
   const invalid = text.trim() !== "" && parsed === null;
+  useEffect(() => {
+    onValidity(invalid);
+    return () => onValidity(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invalid]);
   return (
     <input
       type="text"
@@ -104,6 +113,7 @@ export function ProductVariantsEditor({
   options,
   variants,
   onChange,
+  invalidRef,
 }: Props) {
   const defaultLang =
     languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
@@ -151,6 +161,11 @@ export function ProductVariantsEditor({
     const o = options[i];
     updateOption(i, { values: o.values.filter((_, k) => k !== j) });
   }
+
+  const setInvalid = (id: string, msg: string) => (invalid: boolean) => {
+    if (invalid) invalidRef.current.set(id, msg);
+    else invalidRef.current.delete(id);
+  };
 
   function updateVariant(index: number, patch: Partial<ProductVariant>) {
     onChange(
@@ -286,6 +301,10 @@ export function ProductVariantsEditor({
                   <td className="px-3 py-2">
                     <PriceInput
                       label="Price"
+                      onValidity={setInvalid(
+                        `${v.value_keys.join("|")}|price`,
+                        `Invalid price for variant "${v.sku || (v.value_keys.length ? v.value_keys.map(valueLabel).join(" / ") : "Default")}"`,
+                      )}
                       value={v.price_minor}
                       onChange={(m) =>
                         updateVariant(i, { price_minor: m ?? 0 })
@@ -295,6 +314,10 @@ export function ProductVariantsEditor({
                   <td className="px-3 py-2">
                     <PriceInput
                       label="Sale price"
+                      onValidity={setInvalid(
+                        `${v.value_keys.join("|")}|sale`,
+                        `Invalid sale price for variant "${v.sku || (v.value_keys.length ? v.value_keys.map(valueLabel).join(" / ") : "Default")}"`,
+                      )}
                       optional
                       value={v.sale_price_minor}
                       onChange={(m) =>
