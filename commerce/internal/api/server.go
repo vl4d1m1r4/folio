@@ -1,0 +1,31 @@
+// Package api registers every commerce route.
+package api
+
+import (
+	"net/http"
+
+	"folio-commerce/internal/store"
+
+	"github.com/labstack/echo/v4"
+)
+
+type Config struct {
+	Secret        string
+	SecureCookies bool
+}
+
+// New builds the Echo app. All routes are registered here.
+func New(st *store.Store, cfg Config) *echo.Echo {
+	e := echo.New()
+	e.HideBanner = true
+	e.HidePort = true
+
+	shop := e.Group("/shop/api")
+	shop.GET("/health", func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	_ = e.Group("/internal", RequireInternal(cfg.Secret))
+	_ = st
+	return e
+}
