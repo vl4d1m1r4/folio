@@ -763,6 +763,9 @@ const BUILTIN_OPTIONS = [
   { label: "Unsubscribe", url: "/unsubscribe/" },
 ];
 
+/** The shop's product listing; offered while the catalog is on. */
+const PRODUCTS_OPTION = { label: "Products", url: "/products/" };
+
 function LinkTargetFields({
   link,
   onUpdate,
@@ -776,6 +779,15 @@ function LinkTargetFields({
   defaultLang: string;
   sizeClass: string;
 }) {
+  const { data: settings } = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminApi.getSettings,
+  });
+  // Keep Products listed for a link that already points at it.
+  const builtinOptions =
+    settings?.shop?.catalog_enabled || link.url === PRODUCTS_OPTION.url
+      ? [...BUILTIN_OPTIONS, PRODUCTS_OPTION]
+      : BUILTIN_OPTIONS;
   return (
     <>
       <select
@@ -800,12 +812,12 @@ function LinkTargetFields({
         <select
           value={link.url}
           onChange={(e) => {
-            const opt = BUILTIN_OPTIONS.find((o) => o.url === e.target.value);
+            const opt = builtinOptions.find((o) => o.url === e.target.value);
             onUpdate({ url: e.target.value, label: opt?.label ?? link.label });
           }}
           className={`${sizeClass} px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)`}
         >
-          {BUILTIN_OPTIONS.map((o) => (
+          {builtinOptions.map((o) => (
             <option key={o.url} value={o.url}>
               {o.label}
             </option>
