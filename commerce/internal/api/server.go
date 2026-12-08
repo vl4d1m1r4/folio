@@ -25,7 +25,8 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
 	})
 
-	_ = e.Group("/internal", RequireInternal(cfg.Secret))
-	_ = st
+	internal := e.Group("/internal", RequireInternal(cfg.Secret))
+	registerCatalog(internal, st)
+	registerAdmin(internal, st)
 	return e
 }

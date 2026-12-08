@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -18,7 +19,13 @@ type SettingsHandler struct {
 	emailProvider   string
 	emailConfigured bool
 	emailSvc        services.EmailSender
+	// afterShopSave runs after the "shop" key is saved (commerce resync);
+	// nil when commerce is off.
+	afterShopSave func(ctx context.Context) error
 }
+
+// SetAfterShopSave sets the hook run after a successful save of "shop".
+func (h *SettingsHandler) SetAfterShopSave(fn func(ctx context.Context) error) { h.afterShopSave = fn }
 
 // NewSettingsHandler creates a new SettingsHandler.
 func NewSettingsHandler(repo *models.Repository, emailProvider string, emailConfigured bool, emailSvc services.EmailSender) *SettingsHandler {
@@ -128,6 +135,12 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 		// After first successful write the stamp is consumed — remaining keys in
 		// this same request are written unconditionally (same save operation).
 		knownUpdatedAt = ""
+	}
+
+	if _, ok := raw["shop"]; ok && h.afterShopSave != nil {
+		if err := h.afterShopSave(ctx); err != nil {
+			return respondError(c, http.StatusBadGateway, syncFailedMessage(err))
+		}
 	}
 
 	return msgResponse(c, http.StatusOK, "settings saved")

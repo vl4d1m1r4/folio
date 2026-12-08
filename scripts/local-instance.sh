@@ -52,6 +52,12 @@ cmd_api() {
 cmd_start() {
   if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
     echo "Already running (pid $(cat "$PIDFILE")) at $BASE"
+    # Folio runs with commerce but commerce was stopped: bring it back.
+    if curl -sf "$BASE/api/v1/config/shop" | grep -q '"commerce":true' \
+       && ! { [ -f "$COMMERCE_PIDFILE" ] && kill -0 "$(cat "$COMMERCE_PIDFILE")" 2>/dev/null; }; then
+      start_commerce
+      echo "  Commerce restarted: 127.0.0.1:$COMMERCE_PORT (pid $(cat "$COMMERCE_PIDFILE"))"
+    fi
     return 0
   fi
   mkdir -p "$LOCAL/uploads" "$LOCAL/site-dist"

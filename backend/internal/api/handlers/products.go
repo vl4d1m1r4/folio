@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"folio/internal/config"
@@ -28,6 +29,10 @@ type ProductsHandler struct {
 	rebuild func() <-chan error
 	// commerceEnabled is reported by GET /config/shop; set by main.go.
 	commerceEnabled bool
+	// syncer pushes catalog changes to commerce; nil when commerce is off.
+	syncer catalogSyncer
+	// syncMu serializes pushes so an older product state is never pushed last.
+	syncMu sync.Mutex
 }
 
 // SetCommerceEnabled records whether the commerce service runs behind Folio.
@@ -271,9 +276,13 @@ func (h *ProductsHandler) CreateProduct(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to load product")
 	}
 
+	syncErr := h.syncProduct(ctx, id)
 	var warning string
 	if created.PublishedAt != nil {
 		warning = h.rebuildAndWait()
+	}
+	if syncErr != nil {
+		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
 	}
 	type resp struct {
 		*models.Product
@@ -327,9 +336,13 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to load product")
 	}
 
+	syncErr := h.syncProduct(ctx, id)
 	var warning string
 	if existing.PublishedAt != nil || updated.PublishedAt != nil {
 		warning = h.rebuildAndWait()
+	}
+	if syncErr != nil {
+		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
 	}
 	type resp struct {
 		*models.Product
@@ -355,10 +368,16 @@ func (h *ProductsHandler) DeleteProduct(c echo.Context) error {
 	if err := h.repo.DeleteProduct(ctx, id); err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to delete product")
 	}
+	syncErr := h.syncProduct(ctx, id)
+	var warning string
 	if existing.PublishedAt != nil {
-		if warning := h.rebuildAndWait(); warning != "" {
-			return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})
-		}
+		warning = h.rebuildAndWait()
+	}
+	if syncErr != nil {
+		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
+	}
+	if warning != "" {
+		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})
 	}
 	return c.NoContent(http.StatusNoContent)
 }

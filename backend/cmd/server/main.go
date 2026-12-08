@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"folio/internal/api/handlers"
+	"folio/internal/commerce"
 	"folio/internal/config"
 	"folio/internal/db"
 	jwtMiddleware "folio/internal/middleware"
@@ -243,6 +244,11 @@ func main() {
 	pagesH := handlers.NewPagesHandler(repo, cfg)
 	productsH := handlers.NewProductsHandler(repo, cfg)
 	productsH.SetCommerceEnabled(commerceCfg.Enabled)
+	if commerceCfg.Enabled {
+		// Only set when enabled: a typed nil client would count as a syncer.
+		productsH.SetCatalogSyncer(commerce.NewClient(commerceCfg.URL, commerceCfg.Secret))
+		settingsH.SetAfterShopSave(productsH.ResyncShopSettings)
+	}
 
 	// 7. Echo setup
 	e := echo.New()
@@ -389,6 +395,7 @@ func main() {
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
 		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, formLimit, turnstile)
+		admin.POST("/shop-resync", productsH.ResyncCatalog)
 	}
 
 	// Public site — Eleventy static output, catch-all (must be registered last)
@@ -399,6 +406,11 @@ func main() {
 	// Runs in the background so the site serves immediately.
 	if os.Getenv("FOLIO_SKIP_STARTUP_BACKFILL") == "" {
 		go handlers.StartupMediaBackfill(repo, uploadDir)
+		// Push the catalog to commerce, which may still be starting. Skipped
+		// by the entrypoint's temporary first-run server.
+		if commerceCfg.Enabled {
+			productsH.StartupCatalogResync()
+		}
 	}
 
 	// Rebuild the site when scheduled (future-dated) articles come due.
