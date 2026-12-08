@@ -1,0 +1,189 @@
+---
+pagination:
+  data: products.pages
+  size: 1
+  alias: item
+  addAllPagesToCollections: true
+permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
+---
+{% extends "layouts/base.njk" %}
+
+{% set lang = item.lang.code %}
+{% set dir = item.lang.dir %}
+{% set product = item.product %}
+
+{% block title %}{{ product.meta_title or product.title }} · {{ site.name }}{% endblock %}
+{% block description %}{{ product.meta_description or product.excerpt }}{% endblock %}
+
+{% block social %}
+{%- set _pi = product.images[0] | mediaImage if product.images and product.images.length else null -%}
+{%- set _pageUrl = ("/" + lang + "/products/" + product.slug + ".html") | absoluteUrl(site.url) -%}
+{%- set _ogImage = (_pi.og or _pi.src if _pi else "") | absoluteUrl(site.url) -%}
+    <meta property="og:site_name" content="{{ site.name }}" />
+    <meta property="og:type" content="product" />
+    <meta property="og:title" content="{{ product.meta_title or product.title }}" />
+    <meta property="og:description" content="{{ product.meta_description or product.excerpt }}" />
+    {%- if _pageUrl %}
+    <meta property="og:url" content="{{ _pageUrl }}" />
+    {%- endif %}
+    {%- if product.price_min_minor != null %}
+    <meta property="product:price:amount" content="{{ product.price_min_minor / 100 }}" />
+    <meta property="product:price:currency" content="{{ shop.currency }}" />
+    {%- endif %}
+    {%- if _ogImage %}
+    <meta property="og:image" content="{{ _ogImage }}" />
+    <meta property="og:image:alt" content="{{ product.title }}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="{{ _ogImage }}" />
+    {%- else %}
+    <meta name="twitter:card" content="summary" />
+    {%- endif %}
+{% endblock %}
+
+{% block content %}
+{% set _productSections = product_layout.byLang[lang] %}
+{% if _productSections | length %}
+  {%- set _productCtx = product -%}
+  {% for block in _productSections %}
+    {% if block.type === "hero" %}
+      {% set b = block %}
+      {% include "partials/blocks/hero.njk" %}
+    {% elif block.type === "gallery" %}
+      {% set b = block %}
+      {% include "partials/blocks/gallery.njk" %}
+    {% elif block.type === "featured-articles" %}
+      {% set b = block %}
+      {% include "partials/blocks/featured-articles.njk" %}
+    {% elif block.type === "latest-articles" %}
+      {% set b = block %}
+      {% include "partials/blocks/latest-articles.njk" %}
+    {% elif block.type === "cta-band" %}
+      {% set b = block %}
+      {% include "partials/blocks/cta-band.njk" %}
+    {% elif block.type === "rich-text" %}
+      {% set b = block %}
+      {% include "partials/blocks/rich-text.njk" %}
+    {% elif block.type === "image-text" %}
+      {% set b = block %}
+      {% include "partials/blocks/image-text.njk" %}
+    {% elif block.type === "testimonials" %}
+      {% set b = block %}
+      {% include "partials/blocks/testimonials.njk" %}
+    {% elif block.type === "newsletter" %}
+      {% set b = block %}
+      {% include "partials/blocks/newsletter.njk" %}
+    {% elif block.type === "contact-form" %}
+      {% set b = block %}
+      {% include "partials/blocks/contact-form.njk" %}
+    {% elif block.type === "container" %}
+      {% set b = block %}
+      {% include "partials/blocks/container.njk" %}
+    {% elif block.type === "text" %}
+      {% set b = block %}
+      {% include "partials/blocks/text.njk" %}
+    {% elif block.type === "image" %}
+      {% set b = block %}
+      {% include "partials/blocks/image.njk" %}
+    {% elif block.type === "video" %}
+      {% set b = block %}
+      {% include "partials/blocks/video.njk" %}
+    {% elif block.type === "button" %}
+      {% set b = block %}
+      {% include "partials/blocks/button.njk" %}
+    {% elif block.type === "article-grid" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-grid.njk" %}
+    {% elif block.type === "article-card" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-card.njk" %}
+    {% elif block.type === "article-image" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-image.njk" %}
+    {% elif block.type === "article-title" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-title.njk" %}
+    {% elif block.type === "article-excerpt" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-excerpt.njk" %}
+    {% elif block.type === "article-date" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-date.njk" %}
+    {% elif block.type === "article-tag" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-tag.njk" %}
+    {% elif block.type === "article-body" %}
+      {% set b = block %}
+      {% include "partials/blocks/article-body.njk" %}
+    {% elif block.type === "slideshow" %}
+      {% set b = block %}
+      {% include "partials/blocks/slideshow.njk" %}
+    {% endif %}
+  {% endfor %}
+{% else %}
+<div class="max-w-3xl mx-auto px-6 py-12">
+  <!-- Breadcrumb -->
+  <nav class="text-xs mb-8" style="color: var(--color-muted);">
+    <a href="/{{ lang }}/" style="color: var(--color-muted);">{{ i18n[lang].article_home }}</a>
+    <span class="mx-2">›</span>
+    <a href="/{{ lang }}/products/" style="color: var(--color-muted);">{{ i18n[lang].products_title }}</a>
+    <span class="mx-2">›</span>
+    <span style="color: var(--color-text);">{{ product.title }}</span>
+  </nav>
+
+  <!-- Gallery -->
+  {% if product.images and product.images.length %}
+  <div class="product-gallery mb-10">
+    {% set _main = product.images[0] | mediaImage %}
+    <img
+      src="{{ _main.src }}"{% if _main.width %}
+      width="{{ _main.width }}"
+      height="{{ _main.height }}"{% endif %}
+      fetchpriority="high"
+      alt="{{ product.title }}"
+      class="w-full rounded-xl object-cover"
+      style="max-height: 480px;"
+    />
+    {% if product.images.length > 1 %}
+    <div class="grid grid-cols-4 gap-3 mt-3">
+      {% for img in product.images %}
+        {% if not loop.first %}
+          {% set _g = img | mediaImage %}
+          {% if _g %}
+          <img src="{{ _g.thumb }}" alt="{{ product.title }}" class="w-full h-24 object-cover rounded-lg" loading="lazy" decoding="async" />
+          {% endif %}
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <!-- Title -->
+  <h1 class="text-4xl font-extrabold leading-tight mb-4" style="color: var(--color-text);">{{ product.title }}</h1>
+
+  <!-- Price -->
+  {% set _price = product | productPrice(shop.currency, lang) %}
+  <p class="text-2xl font-bold mb-6" style="color: var(--color-text);">
+    {% if _price.from %}<span class="text-base font-normal" style="color: var(--color-muted);">{{ i18n[lang].product_price_from }}</span> {% endif %}
+    {%- if _price.regular %}<s class="text-base font-normal" style="color: var(--color-muted);">{{ _price.regular }}</s> {% endif %}
+    {{- _price.current }}
+  </p>
+
+  {% if product.excerpt %}
+  <p class="text-lg mb-8" style="color: var(--color-muted);">{{ product.excerpt }}</p>
+  {% endif %}
+
+  <!-- Description -->
+  <div class="prose max-w-none">
+    {{ product.description | safe }}
+  </div>
+
+  <!-- Back link -->
+  <div class="mt-16 pt-6 border-t">
+    <a href="/{{ lang }}/products/" class="text-sm font-medium" style="color: var(--color-accent, #1a56db);">
+      ← {{ i18n[lang].product_back }}
+    </a>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

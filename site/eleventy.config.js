@@ -102,6 +102,8 @@ export default function (eleventyConfig) {
       const langCode = item?.lang?.code;
       const key = item?.article?.id != null ? `article:${item.article.id}`
         : item?.page?.id != null ? `page:${item.page.id}`
+        : item?.product?.id != null ? `product:${item.product.id}`
+        : item?.category?.id != null ? `category:${item.category.id}`
         : null;
       if (!key || !langCode) continue;
       keyByUrl.set(p.url, key);

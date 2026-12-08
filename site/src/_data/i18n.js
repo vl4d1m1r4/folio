@@ -34,6 +34,12 @@ const EN_DEFAULTS = {
   article_updated: "Updated",
   form_verification_failed: "Please complete the verification and try again.",
   reading_time_suffix: "min read",
+  products_title: "Products",
+  products_intro: "Browse our products.",
+  products_all_filter: "All",
+  products_no_products: "No products yet. Check back soon.",
+  product_price_from: "From",
+  product_back: "Back to Products",
 };
 
 export default async function () {
