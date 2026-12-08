@@ -4,11 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 // Stock is a variant's stock row. A variant without a row has the defaults
 // (untracked, zero on hand, nothing reserved).
 type Stock struct {
+	// ProductID is set by the read queries; SetStock leaves it zero.
+	ProductID  int64 `json:"product_id,omitempty"`
 	VariantID  int64 `json:"variant_id"`
 	TrackStock bool  `json:"track_stock"`
 	OnHand     int64 `json:"on_hand"`
@@ -18,18 +21,32 @@ type Stock struct {
 // StockForProduct returns one row per catalog variant of the product, in
 // variant id order.
 func (s *Store) StockForProduct(ctx context.Context, productID int64) ([]Stock, error) {
+	return s.StockForProducts(ctx, []int64{productID})
+}
+
+// StockForProducts returns one row per catalog variant of the given
+// products, in product and then variant id order. Unknown ids give no rows.
+func (s *Store) StockForProducts(ctx context.Context, productIDs []int64) ([]Stock, error) {
+	out := []Stock{}
+	if len(productIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(productIDs))
+	for i, id := range productIDs {
+		args[i] = id
+	}
 	rows, err := s.DB.QueryContext(ctx, `
-		SELECT cv.variant_id, COALESCE(st.track_stock, 0), COALESCE(st.on_hand, 0), COALESCE(st.reserved, 0)
+		SELECT cv.product_id, cv.variant_id, COALESCE(st.track_stock, 0), COALESCE(st.on_hand, 0), COALESCE(st.reserved, 0)
 		FROM catalog_variants cv LEFT JOIN stock st ON st.variant_id = cv.variant_id
-		WHERE cv.product_id = ? ORDER BY cv.variant_id`, productID)
+		WHERE cv.product_id IN (?`+strings.Repeat(",?", len(productIDs)-1)+`)
+		ORDER BY cv.product_id, cv.variant_id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Stock{}
 	for rows.Next() {
 		var r Stock
-		if err := rows.Scan(&r.VariantID, &r.TrackStock, &r.OnHand, &r.Reserved); err != nil {
+		if err := rows.Scan(&r.ProductID, &r.VariantID, &r.TrackStock, &r.OnHand, &r.Reserved); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

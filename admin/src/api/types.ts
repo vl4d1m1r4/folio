@@ -464,6 +464,8 @@ export interface ShippingZone {
   sort: number;
 }
 export interface StockRow {
+  /** Set on reads; absent on a PUT response. */
+  product_id?: number;
   variant_id: number;
   track_stock: boolean;
   on_hand: number;

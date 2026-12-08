@@ -336,6 +336,11 @@ export const adminApi = {
       request<StockRow[]>(shopPath(`stock?product_id=${productId}`), {
         auth: true,
       }),
+    /** Stock of up to 100 products in one call (a page of the list). */
+    getStockFor: (productIds: number[]) =>
+      request<StockRow[]>(shopPath(`stock?product_ids=${productIds.join(",")}`), {
+        auth: true,
+      }),
     putStock: (
       variantId: number,
       s: { track_stock: boolean; on_hand: number },

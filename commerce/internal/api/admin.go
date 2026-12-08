@@ -39,15 +39,31 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.DELETE("/admin/zones/:id", h.deleteZone)
 }
 
-// listStock — GET /internal/admin/stock?product_id=12
+// maxStockProducts caps product_ids on one stock read (a page of products).
+const maxStockProducts = 100
+
+// listStock — GET /internal/admin/stock?product_id=12 or
+// ?product_ids=12,13 (at most maxStockProducts).
 func (h adminHandler) listStock(c echo.Context) error {
-	id, err := strconv.ParseInt(c.QueryParam("product_id"), 10, 64)
-	if err != nil || id <= 0 {
-		return respondError(c, http.StatusBadRequest, "product_id is required", "invalid_id")
+	raw := c.QueryParam("product_ids")
+	if raw == "" {
+		raw = c.QueryParam("product_id")
 	}
-	rows, err := h.st.StockForProduct(c.Request().Context(), id)
+	parts := strings.Split(raw, ",")
+	if raw == "" || len(parts) > maxStockProducts {
+		return respondError(c, http.StatusBadRequest, "product_id or up to 100 product_ids are required", "invalid_id")
+	}
+	ids := make([]int64, 0, len(parts))
+	for _, p := range parts {
+		id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+		if err != nil || id <= 0 {
+			return respondError(c, http.StatusBadRequest, "invalid product id", "invalid_id")
+		}
+		ids = append(ids, id)
+	}
+	rows, err := h.st.StockForProducts(c.Request().Context(), ids)
 	if err != nil {
-		c.Logger().Errorf("list stock %d: %v", id, err)
+		c.Logger().Errorf("list stock %v: %v", ids, err)
 		return respondError(c, http.StatusInternalServerError, "failed to load stock", "internal")
 	}
 	return c.JSON(http.StatusOK, rows)

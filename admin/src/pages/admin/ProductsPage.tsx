@@ -1,10 +1,19 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { WarningNotice } from "../../components/admin/shopShared";
+import {
+  WarningNotice,
+  useShopConfig,
+} from "../../components/admin/shopShared";
+import { ProductStockCell } from "../../components/admin/ProductStockCell";
 import { adminApi } from "../../api/client";
 import { formatPrice } from "../../utils/price";
-import type { Language, Product, ProductCategory } from "../../api/types";
+import type {
+  Language,
+  Product,
+  ProductCategory,
+  StockRow,
+} from "../../api/types";
 
 function slugify(s: string) {
   return s
@@ -50,6 +59,42 @@ export default function ProductsPage() {
   });
   const products = data?.items ?? [];
   const totalPages = Math.ceil((data?.total ?? 0) / (data?.limit ?? 20));
+
+  // Stock column (while selling): one call for the page's products.
+  const { data: shopConfig } = useShopConfig();
+  const selling = !!shopConfig?.selling;
+  const ids = products.map((p) => p.id);
+  const stockKey = ["admin", "shop", "stock-list", ids.join(",")];
+  const stockQuery = useQuery({
+    queryKey: stockKey,
+    queryFn: () => adminApi.shop.getStockFor(ids),
+    enabled: selling && ids.length > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const stockByProduct = new Map<number, StockRow[]>();
+  for (const r of stockQuery.data ?? []) {
+    const list = stockByProduct.get(r.product_id ?? 0) ?? [];
+    list.push(r);
+    stockByProduct.set(r.product_id ?? 0, list);
+  }
+  function stockSaved(row: StockRow) {
+    qc.setQueryData<StockRow[]>(stockKey, (old) =>
+      old?.map((r) => (r.variant_id === row.variant_id ? row : r)),
+    );
+    // The product editor reads its own stock query.
+    qc.invalidateQueries({
+      queryKey: ["admin", "shop", "stock", row.product_id],
+    });
+  }
+  const headers = [
+    `Title (${defaultLang.toUpperCase()})`,
+    "Price",
+    ...(selling ? ["Stock"] : []),
+    "Status",
+    "Updated",
+    "Actions",
+  ];
 
   const deleteMutation = useMutation({
     mutationFn: adminApi.deleteProduct,
@@ -105,13 +150,7 @@ export default function ProductsPage() {
           <table className="min-w-full divide-y divide-(--color-border)">
             <thead className="bg-(--color-bg)">
               <tr>
-                {[
-                  `Title (${defaultLang.toUpperCase()})`,
-                  "Price",
-                  "Status",
-                  "Updated",
-                  "Actions",
-                ].map((h) => (
+                {headers.map((h) => (
                   <th
                     key={h}
                     className="px-4 py-3 text-left text-xs font-medium text-(--color-muted) uppercase"
@@ -125,7 +164,7 @@ export default function ProductsPage() {
               {products.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={headers.length}
                     className="px-4 py-8 text-center text-(--color-muted) text-sm"
                   >
                     No products yet. Click "+ New product" to create one.
@@ -151,6 +190,30 @@ export default function ProductsPage() {
                           ? "—"
                           : formatPrice(price, currency, defaultLang)}
                       </td>
+                      {selling && (
+                        <td
+                          className="px-4 py-3 text-sm cursor-default"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {stockQuery.isLoading ? (
+                            <span className="text-xs text-(--color-muted)">…</span>
+                          ) : stockQuery.isError ? (
+                            <span
+                              className="text-xs text-(--color-destructive)"
+                              title={(stockQuery.error as Error).message}
+                            >
+                              Stock unavailable
+                            </span>
+                          ) : (
+                            <ProductStockCell
+                              product={p}
+                              rows={stockByProduct.get(p.id) ?? []}
+                              lang={defaultLang}
+                              onSaved={stockSaved}
+                            />
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-sm">
                         <span
                           className={`text-xs px-2 py-1 rounded ${

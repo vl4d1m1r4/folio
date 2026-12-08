@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"folio-commerce/internal/api"
@@ -161,7 +163,7 @@ func TestStockAdmin(t *testing.T) {
 		map[string]any{"product_id": 12, "variants": []any{variant(40, "M"), variant(41, "L")}})
 
 	rec := internal(t, e, http.MethodGet, "/internal/admin/stock?product_id=12", nil)
-	want := `[{"variant_id":40,"track_stock":false,"on_hand":0,"reserved":0},{"variant_id":41,"track_stock":false,"on_hand":0,"reserved":0}]` + "\n"
+	want := `[{"product_id":12,"variant_id":40,"track_stock":false,"on_hand":0,"reserved":0},{"product_id":12,"variant_id":41,"track_stock":false,"on_hand":0,"reserved":0}]` + "\n"
 	if rec.Code != 200 || rec.Body.String() != want {
 		t.Fatalf("get defaults: %d %s", rec.Code, rec.Body.String())
 	}
@@ -171,7 +173,7 @@ func TestStockAdmin(t *testing.T) {
 		t.Fatalf("put: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = internal(t, e, http.MethodGet, "/internal/admin/stock?product_id=12", nil)
-	want = `[{"variant_id":40,"track_stock":true,"on_hand":5,"reserved":0},{"variant_id":41,"track_stock":false,"on_hand":0,"reserved":0}]` + "\n"
+	want = `[{"product_id":12,"variant_id":40,"track_stock":true,"on_hand":5,"reserved":0},{"product_id":12,"variant_id":41,"track_stock":false,"on_hand":0,"reserved":0}]` + "\n"
 	if rec.Body.String() != want {
 		t.Fatalf("get after put: %s", rec.Body.String())
 	}
@@ -193,5 +195,36 @@ func TestStockAdmin(t *testing.T) {
 	rec = internal(t, e, http.MethodGet, "/internal/admin/stock", nil)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("missing product_id: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A page of products reads its stock in one call: product_ids.
+func TestStockAdmin_ManyProducts(t *testing.T) {
+	e, _ := newTestApp(t)
+	internal(t, e, http.MethodPut, "/internal/catalog/products/12",
+		map[string]any{"product_id": 12, "variants": []any{variant(40, "M")}})
+	internal(t, e, http.MethodPut, "/internal/catalog/products/13",
+		map[string]any{"product_id": 13, "variants": []any{variant(50, "S"), variant(51, "L")}})
+	internal(t, e, http.MethodPut, "/internal/admin/stock/51", map[string]any{"track_stock": true, "on_hand": 7})
+
+	rec := internal(t, e, http.MethodGet, "/internal/admin/stock?product_ids=13,12,99", nil)
+	want := `[{"product_id":12,"variant_id":40,"track_stock":false,"on_hand":0,"reserved":0},` +
+		`{"product_id":13,"variant_id":50,"track_stock":false,"on_hand":0,"reserved":0},` +
+		`{"product_id":13,"variant_id":51,"track_stock":true,"on_hand":7,"reserved":0}]` + "\n"
+	if rec.Code != 200 || rec.Body.String() != want {
+		t.Fatalf("product_ids: %d %s", rec.Code, rec.Body.String())
+	}
+
+	for _, q := range []string{"product_ids=12,x", "product_ids=12,", "product_ids=0"} {
+		if rec := internal(t, e, http.MethodGet, "/internal/admin/stock?"+q, nil); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", q, rec.Code)
+		}
+	}
+	ids := make([]string, 101) // one over the limit
+	for i := range ids {
+		ids[i] = strconv.Itoa(i + 1)
+	}
+	if rec := internal(t, e, http.MethodGet, "/internal/admin/stock?product_ids="+strings.Join(ids, ","), nil); rec.Code != http.StatusBadRequest {
+		t.Errorf("101 ids: %d, want 400", rec.Code)
 	}
 }
