@@ -3,8 +3,10 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -312,4 +314,33 @@ func TestZones_Validation(t *testing.T) {
 		t.Fatalf("delete: %d", rec.Code)
 	}
 	expectError(t, internal(t, e, http.MethodDelete, "/internal/admin/zones/"+id, nil), 404, "not_found")
+}
+
+// A country belongs to one zone: checkout uses the first zone listing it, so
+// a second one would never apply.
+func TestZones_CountryInOneZoneOnly(t *testing.T) {
+	e, _ := newTestApp(t)
+	// The seeded "North Macedonia" zone already has MK.
+	m := expectError(t, internal(t, e, http.MethodPost, "/internal/admin/zones",
+		map[string]any{"name": "Macedonia", "countries": []string{"MK"}, "rate_minor": 15000, "sort": 1}), 422, "invalid_field")
+	if m["field"] != "countries" || !strings.Contains(fmt.Sprint(m["error"]), `"North Macedonia"`) {
+		t.Fatalf("overlap: %v", m)
+	}
+	expectError(t, internal(t, e, http.MethodPost, "/internal/admin/zones",
+		map[string]any{"name": "Twice", "countries": []string{"AL", "AL"}, "rate_minor": 1, "sort": 1}), 422, "invalid_field")
+
+	rec := internal(t, e, http.MethodPost, "/internal/admin/zones",
+		map[string]any{"name": "Balkans", "countries": []string{"AL", "RS"}, "rate_minor": 30000, "sort": 1})
+	var z store.Zone
+	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &z) != nil {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	id := strconv.FormatInt(z.ID, 10)
+	// Updating a zone with its own countries is fine; taking MK is not.
+	if rec := internal(t, e, http.MethodPut, "/internal/admin/zones/"+id,
+		map[string]any{"name": "Balkans", "countries": []string{"AL", "RS"}, "rate_minor": 25000, "sort": 1}); rec.Code != 200 {
+		t.Fatalf("self update: %d %s", rec.Code, rec.Body.String())
+	}
+	expectError(t, internal(t, e, http.MethodPut, "/internal/admin/zones/"+id,
+		map[string]any{"name": "Balkans", "countries": []string{"AL", "MK"}, "rate_minor": 25000, "sort": 1}), 422, "invalid_field")
 }

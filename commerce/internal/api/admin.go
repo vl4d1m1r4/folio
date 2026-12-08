@@ -2,7 +2,9 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -281,12 +283,52 @@ func validateZone(z *store.Zone) (field, msg string) {
 	case z.FreeOverMinor != nil && *z.FreeOverMinor < 0:
 		return "free_over_minor", "free_over_minor cannot be negative"
 	}
+	seen := map[string]bool{}
 	for _, cc := range z.Countries {
 		if !countryRe.MatchString(cc) {
 			return "countries", "each country must be 2 uppercase letters"
 		}
+		if seen[cc] {
+			return "countries", cc + " is listed twice"
+		}
+		seen[cc] = true
 	}
 	return "", ""
+}
+
+// zoneOverlap returns a message when one of z's countries already belongs to
+// another zone, or "". Checkout uses the first zone that lists a country, so
+// a second zone for it would silently never apply.
+func zoneOverlap(zones []store.Zone, z store.Zone) string {
+	for _, other := range zones {
+		if other.ID == z.ID {
+			continue
+		}
+		for _, cc := range z.Countries {
+			for _, oc := range other.Countries {
+				if cc == oc {
+					return fmt.Sprintf("%s is already in the zone %q", cc, other.Name)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// checkZoneOverlap answers 422 when z shares a country with another zone,
+// and 404 when z is an update (ID set) of a zone that does not exist.
+func (h adminHandler) checkZoneOverlap(c echo.Context, z store.Zone) (bool, error) {
+	zs, err := h.st.Zones(c.Request().Context())
+	if err != nil {
+		return false, internalError(c, "failed to load zones", err)
+	}
+	if z.ID != 0 && !slices.ContainsFunc(zs, func(o store.Zone) bool { return o.ID == z.ID }) {
+		return false, respondError(c, http.StatusNotFound, "zone not found", "not_found")
+	}
+	if msg := zoneOverlap(zs, z); msg != "" {
+		return false, invalidField(c, "countries", msg)
+	}
+	return true, nil
 }
 
 // createZone — POST /internal/admin/zones
@@ -297,6 +339,9 @@ func (h adminHandler) createZone(c echo.Context) error {
 	}
 	if field, msg := validateZone(&z); field != "" {
 		return invalidField(c, field, msg)
+	}
+	if ok, err := h.checkZoneOverlap(c, z); !ok {
+		return err
 	}
 	out, err := h.st.CreateZone(c.Request().Context(), z)
 	if err != nil {
@@ -319,6 +364,9 @@ func (h adminHandler) updateZone(c echo.Context) error {
 		return invalidField(c, field, msg)
 	}
 	z.ID = id
+	if ok, err := h.checkZoneOverlap(c, z); !ok {
+		return err
+	}
 	out, err := h.st.UpdateZone(c.Request().Context(), z)
 	if errors.Is(err, store.ErrNotFound) {
 		return respondError(c, http.StatusNotFound, "zone not found", "not_found")
