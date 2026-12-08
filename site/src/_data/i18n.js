@@ -131,24 +131,31 @@ export default async function () {
   // Every configured language needs an entry, even with no saved strings,
   // or its labels render empty.
   let langCodes = Object.keys(stored);
+  let defaultLang = "en";
   try {
     const res = await fetch(`${BACKEND_URL}/api/v1/config/languages`);
     if (res.ok) {
       const languages = await res.json();
-      if (Array.isArray(languages))
+      if (Array.isArray(languages)) {
         langCodes = [...new Set([...langCodes, ...languages.map((l) => l.code)])];
+        defaultLang = (languages.find((l) => l.default) ?? languages[0])?.code ?? "en";
+      }
     }
   } catch {
     console.warn("[folio] Could not fetch languages for ui-strings.");
   }
 
-  // For other languages, fall back key-by-key to the merged English values
+  // Other languages fall back key by key to the default language's stored
+  // value, then to the merged English one (English itself never falls back:
+  // it has the built-in defaults). The admin shows the same fallback as each
+  // field's placeholder.
+  const defaults = defaultLang === "en" ? {} : (stored[defaultLang] ?? {});
   for (const lang of langCodes) {
     if (lang === "en") continue;
     const values = stored[lang] ?? {};
     merged[lang] = {};
     for (const key of Object.keys(EN_DEFAULTS)) {
-      merged[lang][key] = values[key] || merged["en"][key];
+      merged[lang][key] = values[key] || defaults[key] || merged["en"][key];
     }
   }
 

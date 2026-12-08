@@ -42,16 +42,20 @@ var Defaults = map[string]string{
 }
 
 // Strings returns the email strings for lang: the stored ui_strings for lang
-// over the stored English ones over Defaults. Empty stored values fall back,
-// as they do on the site.
-func Strings(lang string, stored map[string]map[string]string) map[string]string {
+// over those of the site's default language (defaultLang) over the stored
+// English ones over Defaults. English has built-in values, so it never falls
+// back to another language. Empty stored values fall back, as they do on the
+// site.
+func Strings(lang, defaultLang string, stored map[string]map[string]string) map[string]string {
 	out := make(map[string]string, len(Defaults))
 	for k, v := range Defaults {
 		out[k] = v
 	}
 	layers := []string{"en"}
-	if lang != "" && lang != "en" {
-		layers = append(layers, lang)
+	for _, l := range []string{defaultLang, lang} {
+		if lang != "en" && l != "" && l != layers[len(layers)-1] {
+			layers = append(layers, l)
+		}
 	}
 	for _, l := range layers {
 		for k := range Defaults {

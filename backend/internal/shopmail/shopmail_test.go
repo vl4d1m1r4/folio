@@ -45,7 +45,7 @@ func sampleOrder() Order {
 func TestRender_EscapesBuyerText(t *testing.T) {
 	for _, kind := range []string{KindConfirmation, KindOwner, KindShipped, KindCancelled} {
 		t.Run(kind, func(t *testing.T) {
-			_, html := Render(kind, sampleOrder(), Strings("en", nil))
+			_, html := Render(kind, sampleOrder(), Strings("en", "en", nil))
 			for _, raw := range []string{"<b>&", "<Table>", "<x>", "<twice>"} {
 				if strings.Contains(html, raw) {
 					t.Errorf("unescaped %q in body", raw)
@@ -64,7 +64,7 @@ func TestRender_EscapesBuyerText(t *testing.T) {
 }
 
 func TestRender_SubjectsAndBody(t *testing.T) {
-	s := Strings("en", nil)
+	s := Strings("en", "en", nil)
 	want := map[string]string{
 		KindConfirmation: "Order #1002 confirmed",
 		KindOwner:        "New order #1002",
@@ -99,7 +99,7 @@ func TestStrings_MergesOverEnglish(t *testing.T) {
 		"en": {"email_total": "Grand total"},
 		"mk": {"email_order_confirmed_subject": "Нарачка #{number} потврдена", "email_items": ""},
 	}
-	s := Strings("mk", stored)
+	s := Strings("mk", "en", stored)
 	if s["email_order_confirmed_subject"] != "Нарачка #{number} потврдена" {
 		t.Errorf("mk subject not used: %q", s["email_order_confirmed_subject"])
 	}
@@ -108,5 +108,26 @@ func TestStrings_MergesOverEnglish(t *testing.T) {
 	}
 	if s["email_items"] != "Items" {
 		t.Errorf("empty mk value should fall back: %q", s["email_items"])
+	}
+}
+
+func TestStrings_FallsBackToDefaultLanguage(t *testing.T) {
+	stored := map[string]map[string]string{
+		"en": {"email_total": "Grand total"},
+		"mk": {"email_total": "Вкупно", "email_items": "Производи"},
+		"sq": {"email_items": "Artikujt"},
+	}
+	s := Strings("sq", "mk", stored)
+	if s["email_items"] != "Artikujt" {
+		t.Errorf("sq value not used: %q", s["email_items"])
+	}
+	if s["email_total"] != "Вкупно" {
+		t.Errorf("default language (mk) fallback not used: %q", s["email_total"])
+	}
+	if s["email_shipping"] != "Shipping" {
+		t.Errorf("built-in fallback not used: %q", s["email_shipping"])
+	}
+	if got := Strings("mk", "mk", stored)["email_total"]; got != "Вкупно" {
+		t.Errorf("default language itself: %q", got)
 	}
 }

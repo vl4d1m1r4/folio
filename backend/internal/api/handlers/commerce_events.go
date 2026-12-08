@@ -142,7 +142,7 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		if sent {
 			continue
 		}
-		subject, html := shopmail.Render(m.kind, ev.Order, shopmail.Strings(h.emailLang(ctx, m.kind, ev.Order), h.uiStrings(ctx)))
+		subject, html := shopmail.Render(m.kind, ev.Order, shopmail.Strings(h.emailLang(ctx, m.kind, ev.Order), h.defaultLang(ctx), h.uiStrings(ctx)))
 		if err := h.email.SendEmail(ctx, m.to, subject, html); err != nil {
 			log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
 			fail(http.StatusBadGateway, "could not send email")

@@ -128,10 +128,12 @@ func seedSettings(repo *models.Repository, cfg *config.Config, themePath string)
 		_ = repo.SetSetting(ctx, "languages", string(b))
 	}
 
-	// Seed default UI strings (English) if not yet stored.
-	if _, ok := all["ui_strings"]; !ok {
-		defaultUI := `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","form_verification_failed":"Please complete the verification and try again.","reading_time_suffix":"min read","products_title":"Products","products_intro":"Browse our products.","products_all_filter":"All","products_no_products":"No products yet. Check back soon.","product_price_from":"From","product_back":"Back to Products","products_view_all":"View all →","products_none_found":"No products found.","email_order_confirmed_subject":"Order #{number} confirmed","email_order_confirmed_intro":"Thank you for your order. We will contact you when it ships.","email_owner_new_order_subject":"New order #{number}","email_order_shipped_subject":"Your order #{number} has shipped","email_order_shipped_intro":"Your order is on its way.","email_order_cancelled_subject":"Order #{number} cancelled","email_order_cancelled_intro":"Your order has been cancelled. If you have questions, reply to this email.","email_items":"Items","email_shipping":"Shipping","email_total":"Total","email_vat_included":"incl. VAT","email_shipping_address":"Shipping address","email_payment_cod":"Payment: cash on delivery","cart_title":"Cart","cart_empty":"Your cart is empty.","cart_add":"Add to cart","cart_added":"Added to cart.","cart_view":"View cart","cart_checkout":"Checkout","cart_subtotal":"Subtotal","cart_remove":"Remove","cart_qty":"Quantity","cart_close":"Close","cart_changed":"Some prices or availability changed. Please review your cart.","cart_unavailable":"No longer available","product_sold_out":"Sold out","product_choose_options":"Please choose all options.","shop_error_insufficient_stock":"Not enough stock for one of the items.","shop_error_unavailable":"An item in your cart is no longer available.","shop_error_invalid_quantity":"Please enter a quantity between 1 and 99.","shop_error_generic":"Something went wrong. Please try again.","cart_decrease":"Decrease quantity","cart_increase":"Increase quantity","checkout_title":"Checkout","checkout_contact":"Contact details","checkout_name":"Full name","checkout_email":"Email","checkout_phone":"Phone","checkout_address":"Shipping address","checkout_line1":"Address","checkout_line2":"Apartment, floor (optional)","checkout_city":"City","checkout_postal":"Postal code","checkout_country":"Country","checkout_note":"Note for the order (optional)","checkout_shipping":"Shipping","checkout_free":"Free","checkout_vat_included":"incl. VAT","checkout_total":"Total","checkout_payment":"Payment","checkout_cod":"Cash on delivery","checkout_place_order":"Place order","order_title":"Order","order_thanks":"Thank you! Your order #{number} has been received.","order_not_found":"We could not find this order.","order_status_awaiting_fulfillment":"Being prepared","order_status_shipped":"Shipped","order_status_completed":"Completed","order_status_cancelled":"Cancelled","order_status_refunded":"Refunded","shop_error_invalid_field":"Please check the highlighted fields.","shop_error_cart_empty":"Your cart is empty.","shop_error_no_shipping":"We don't ship to this country.","shop_error_shop_closed":"The shop is not taking orders right now.","shop_error_method_unavailable":"This payment method is not available.","shop_error_cart_changed":"Some prices or availability changed. Please review your order."}}`
-		_ = repo.SetSetting(ctx, "ui_strings", defaultUI)
+	// Seed default UI strings (English) if not yet stored; on an existing
+	// install, add the English default of every key a newer version added.
+	if raw, ok := all["ui_strings"]; !ok {
+		_ = repo.SetSetting(ctx, "ui_strings", defaultUIStrings)
+	} else if merged, changed := backfillUIStrings(raw, defaultUIStrings); changed {
+		_ = repo.SetSetting(ctx, "ui_strings", merged)
 	}
 }
 
@@ -397,7 +399,7 @@ func main() {
 	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
-		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, cartLimit, formLimit, turnstile)
+		handlers.RegisterShopRoutes(e, admin, commerceCfg, handlers.ShopOpen(repo), sameOrigin, cartLimit, formLimit, turnstile)
 		// Signed order events from commerce: no JWT, no SameOrigin.
 		handlers.RegisterCommerceEventRoutes(api,
 			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail, cfg))
@@ -424,4 +426,43 @@ func main() {
 
 	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))
+}
+
+// defaultUIStrings are the English ui_strings seeded on first boot. The same
+// keys and values are in site/src/_data/i18n.js.
+const defaultUIStrings = `{"en":{"contact_title":"Contact","contact_intro":"Fill in the form below and we'll get back to you.","contact_first_name":"First name","contact_last_name":"Last name","contact_company":"Company","contact_email":"Email","contact_phone":"Phone","contact_message":"Message","contact_submit":"Send message","contact_success":"Thank you for your message — we'll be in touch soon!","contact_error":"Something went wrong. Please try again.","unsubscribe_title":"Unsubscribe","unsubscribe_intro":"Enter your email address below to unsubscribe from the newsletter.","unsubscribe_email_placeholder":"Your email address","unsubscribe_submit":"Unsubscribe","unsubscribe_success":"You have been unsubscribed successfully.","articles_title":"Articles","articles_intro":"Articles, guides and news.","articles_all_filter":"All","articles_no_results":"No articles found for this tag.","articles_no_articles":"No articles published yet. Check back soon.","article_home":"Home","article_read_more":"Read more","article_back":"Back to Articles","article_updated":"Updated","form_verification_failed":"Please complete the verification and try again.","reading_time_suffix":"min read","products_title":"Products","products_intro":"Browse our products.","products_all_filter":"All","products_no_products":"No products yet. Check back soon.","product_price_from":"From","product_back":"Back to Products","products_view_all":"View all →","products_none_found":"No products found.","email_order_confirmed_subject":"Order #{number} confirmed","email_order_confirmed_intro":"Thank you for your order. We will contact you when it ships.","email_owner_new_order_subject":"New order #{number}","email_order_shipped_subject":"Your order #{number} has shipped","email_order_shipped_intro":"Your order is on its way.","email_order_cancelled_subject":"Order #{number} cancelled","email_order_cancelled_intro":"Your order has been cancelled. If you have questions, reply to this email.","email_items":"Items","email_shipping":"Shipping","email_total":"Total","email_vat_included":"incl. VAT","email_shipping_address":"Shipping address","email_payment_cod":"Payment: cash on delivery","cart_title":"Cart","cart_empty":"Your cart is empty.","cart_add":"Add to cart","cart_added":"Added to cart.","cart_view":"View cart","cart_checkout":"Checkout","cart_subtotal":"Subtotal","cart_remove":"Remove","cart_qty":"Quantity","cart_close":"Close","cart_changed":"Some prices or availability changed. Please review your cart.","cart_unavailable":"No longer available","product_sold_out":"Sold out","product_choose_options":"Please choose all options.","shop_error_insufficient_stock":"Not enough stock for one of the items.","shop_error_unavailable":"An item in your cart is no longer available.","shop_error_invalid_quantity":"Please enter a quantity between 1 and 99.","shop_error_generic":"Something went wrong. Please try again.","cart_decrease":"Decrease quantity","cart_increase":"Increase quantity","checkout_title":"Checkout","checkout_contact":"Contact details","checkout_name":"Full name","checkout_email":"Email","checkout_phone":"Phone","checkout_address":"Shipping address","checkout_line1":"Address","checkout_line2":"Apartment, floor (optional)","checkout_city":"City","checkout_postal":"Postal code","checkout_country":"Country","checkout_note":"Note for the order (optional)","checkout_shipping":"Shipping","checkout_free":"Free","checkout_vat_included":"incl. VAT","checkout_total":"Total","checkout_payment":"Payment","checkout_cod":"Cash on delivery","checkout_place_order":"Place order","order_title":"Order","order_thanks":"Thank you! Your order #{number} has been received.","order_not_found":"We could not find this order.","order_status_awaiting_fulfillment":"Being prepared","order_status_shipped":"Shipped","order_status_completed":"Completed","order_status_cancelled":"Cancelled","order_status_refunded":"Refunded","shop_error_invalid_field":"Please check the highlighted fields.","shop_error_cart_empty":"Your cart is empty.","shop_error_no_shipping":"We don't ship to this country.","shop_error_shop_closed":"The shop is not taking orders right now.","shop_error_method_unavailable":"This payment method is not available.","shop_error_cart_changed":"Some prices or availability changed. Please review your order."}}`
+
+// backfillUIStrings adds to stored["en"] each default English key it lacks
+// and reports whether anything was added. Keys that are present, even empty
+// ones, and every other language are kept as they are. Unparseable input is
+// returned unchanged.
+func backfillUIStrings(stored, defaults string) (string, bool) {
+	var byLang map[string]map[string]any
+	var def map[string]map[string]string
+	if json.Unmarshal([]byte(stored), &byLang) != nil || json.Unmarshal([]byte(defaults), &def) != nil {
+		return stored, false
+	}
+	if byLang == nil {
+		byLang = map[string]map[string]any{}
+	}
+	en := byLang["en"]
+	if en == nil {
+		en = map[string]any{}
+	}
+	changed := false
+	for k, v := range def["en"] {
+		if _, ok := en[k]; !ok {
+			en[k] = v
+			changed = true
+		}
+	}
+	if !changed {
+		return stored, false
+	}
+	byLang["en"] = en
+	b, err := json.Marshal(byLang)
+	if err != nil {
+		return stored, false
+	}
+	return string(b), true
 }
