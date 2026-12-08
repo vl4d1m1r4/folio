@@ -23,21 +23,25 @@ func Open(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("db: open %q: %w", path, err)
 	}
-	if err = runMigrations(d); err != nil {
+	if err = runMigrations(d, migrationsFS); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("db: migrations: %w", err)
 	}
 	return d, nil
 }
 
-func runMigrations(d *sql.DB) error {
+// runMigrations applies the pending migrations of fsys (a "migrations"
+// directory of NNN_name.sql files) in order. Each one runs in a transaction
+// together with its schema_migrations record, so a failing migration leaves
+// neither its changes nor its record behind.
+func runMigrations(d *sql.DB, fsys fs.FS) error {
 	if _, err := d.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
 	)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
-	entries, err := fs.ReadDir(migrationsFS, "migrations")
+	entries, err := fs.ReadDir(fsys, "migrations")
 	if err != nil {
 		return fmt.Errorf("read migrations dir: %w", err)
 	}
@@ -58,16 +62,30 @@ func runMigrations(d *sql.DB) error {
 		if applied > 0 {
 			continue
 		}
-		data, err := migrationsFS.ReadFile("migrations/" + e.Name())
+		data, err := fs.ReadFile(fsys, "migrations/"+e.Name())
 		if err != nil {
 			return fmt.Errorf("read migration %s: %w", e.Name(), err)
 		}
-		if _, err = d.Exec(string(data)); err != nil {
+		if err := applyMigration(d, version, string(data)); err != nil {
 			return fmt.Errorf("apply migration %s: %w", e.Name(), err)
-		}
-		if _, err = d.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
-			return fmt.Errorf("record migration %d: %w", version, err)
 		}
 	}
 	return nil
+}
+
+// applyMigration runs one migration and records its version in one
+// transaction.
+func applyMigration(d *sql.DB, version int, query string) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(query); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, version); err != nil {
+		return fmt.Errorf("record: %w", err)
+	}
+	return tx.Commit()
 }
