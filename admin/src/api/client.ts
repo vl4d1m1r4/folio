@@ -13,6 +13,12 @@ import type {
   PaginatedProducts,
   ProductCategory,
   ShopConfig,
+  PaginatedOrders,
+  Order,
+  OrderStatus,
+  CommerceSettings,
+  ShippingZone,
+  StockRow,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -22,6 +28,17 @@ const BASE_URL = "/api/v1";
 // sees the token; same-origin fetches send the cookie automatically.
 
 // ── Generic fetch wrapper ─────────────────────────────────────────────────────
+
+/** A non-2xx response: the message is the body's `error`; `body` is the parsed JSON. */
+export class ApiError extends Error {
+  status: number;
+  body: unknown;
+  constructor(status: number, message: string, body: unknown) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
 
 async function request<T>(
   path: string,
@@ -41,11 +58,34 @@ async function request<T>(
       return new Promise<never>(() => {});
     }
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error((err as { error?: string }).error ?? res.statusText);
+    throw new ApiError(
+      res.status,
+      (err as { error?: string }).error ?? res.statusText,
+      err,
+    );
   }
   if (res.status === 204) return undefined as unknown as T;
   return res.json() as Promise<T>;
 }
+
+/**
+ * A product create/update answers 502 {error, product} when the product was
+ * saved but the shop could not be updated. That is a save: return the product
+ * with the message as `shop_warning`.
+ */
+async function productWrite(p: Promise<Product>): Promise<Product> {
+  try {
+    return await p;
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as { product?: Product }) : null;
+    if (e instanceof ApiError && e.status === 502 && body?.product) {
+      return { ...body.product, shop_warning: e.message };
+    }
+    throw e;
+  }
+}
+
+const shopPath = (p: string) => `/admin/shop/${p}`;
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -119,20 +159,41 @@ export const adminApi = {
     }),
   getProduct: (id: number) =>
     request<Product>(`/admin/products/${id}`, { auth: true }),
+  /** A 502 with the saved product resolves with `shop_warning` set. */
   createProduct: (data: Omit<Product, "id" | "created_at" | "updated_at">) =>
-    request<Product>("/admin/products", {
-      method: "POST",
-      body: JSON.stringify(data),
-      auth: true,
-    }),
+    productWrite(
+      request<Product>("/admin/products", {
+        method: "POST",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  /** A 502 with the saved product resolves with `shop_warning` set. */
   updateProduct: (id: number, data: Partial<Product>) =>
-    request<Product>(`/admin/products/${id}`, {
-      method: "PUT",
-      body: JSON.stringify(data),
-      auth: true,
-    }),
-  deleteProduct: (id: number) =>
-    request<void>(`/admin/products/${id}`, { method: "DELETE", auth: true }),
+    productWrite(
+      request<Product>(`/admin/products/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  /** A 502 ("Deleted, but the shop could not be updated…") is a delete with a warning. */
+  deleteProduct: async (
+    id: number,
+  ): Promise<{ shop_warning?: string } | undefined> => {
+    try {
+      await request<unknown>(`/admin/products/${id}`, {
+        method: "DELETE",
+        auth: true,
+      });
+      return undefined;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 502 && e.message.startsWith("Deleted,")) {
+        return { shop_warning: e.message };
+      }
+      throw e;
+    }
+  },
   listProductCategories: () =>
     request<ProductCategory[]>("/admin/product-categories", { auth: true }),
   createProductCategory: (data: Omit<ProductCategory, "id">) =>
@@ -183,8 +244,9 @@ export const adminApi = {
 
   // Settings
   getSettings: () => request<AllSettings>("/admin/settings", { auth: true }),
+  /** `commerce_warning`: the settings were saved but the shop resync failed. */
   saveSettings: (data: Partial<AllSettings>) =>
-    request<{ message: string }>("/admin/settings", {
+    request<{ message: string; commerce_warning?: string }>("/admin/settings", {
       method: "PUT",
       body: JSON.stringify(data),
       auth: true,
@@ -216,6 +278,80 @@ export const adminApi = {
       method: "POST",
       auth: true,
     }),
+
+  // Shop (commerce): everything but resync is proxied to the shop service.
+  shop: {
+    listOrders: ({
+      status,
+      q,
+      page = 1,
+    }: {
+      status?: OrderStatus | "";
+      q?: string;
+      page?: number;
+    }) => {
+      const qs = new URLSearchParams({ page: String(page) });
+      if (status) qs.set("status", status);
+      if (q?.trim()) qs.set("q", q.trim());
+      return request<PaginatedOrders>(shopPath(`orders?${qs}`), { auth: true });
+    },
+    getOrder: (id: number) =>
+      request<Order>(shopPath(`orders/${id}`), { auth: true }),
+    setOrderStatus: (id: number, status: OrderStatus, note = "") =>
+      request<Order>(shopPath(`orders/${id}/status`), {
+        method: "POST",
+        body: JSON.stringify({ status, note }),
+        auth: true,
+      }),
+    setOrderNote: (id: number, note: string) =>
+      request<Order>(shopPath(`orders/${id}/note`), {
+        method: "PUT",
+        body: JSON.stringify({ internal_note: note }),
+        auth: true,
+      }),
+    getSettings: () =>
+      request<CommerceSettings>(shopPath("settings"), { auth: true }),
+    putSettings: (s: Pick<CommerceSettings, "shipping_vat_rate_bp" | "cod_enabled">) =>
+      request<CommerceSettings>(shopPath("settings"), {
+        method: "PUT",
+        body: JSON.stringify(s),
+        auth: true,
+      }),
+    listZones: () => request<ShippingZone[]>(shopPath("zones"), { auth: true }),
+    createZone: (z: Omit<ShippingZone, "id">) =>
+      request<ShippingZone>(shopPath("zones"), {
+        method: "POST",
+        body: JSON.stringify(z),
+        auth: true,
+      }),
+    updateZone: (id: number, z: Omit<ShippingZone, "id">) =>
+      request<ShippingZone>(shopPath(`zones/${id}`), {
+        method: "PUT",
+        body: JSON.stringify(z),
+        auth: true,
+      }),
+    deleteZone: (id: number) =>
+      request<void>(shopPath(`zones/${id}`), { method: "DELETE", auth: true }),
+    getStock: (productId: number) =>
+      request<StockRow[]>(shopPath(`stock?product_id=${productId}`), {
+        auth: true,
+      }),
+    putStock: (
+      variantId: number,
+      s: { track_stock: boolean; on_hand: number },
+    ) =>
+      request<StockRow>(shopPath(`stock/${variantId}`), {
+        method: "PUT",
+        body: JSON.stringify(s),
+        auth: true,
+      }),
+    /** Pushes the whole catalog to the shop service (Folio endpoint). */
+    resync: () =>
+      request<{ products: number }>("/admin/shop-resync", {
+        method: "POST",
+        auth: true,
+      }),
+  },
 
   sendTestEmail: (to: string) =>
     request<{ message: string }>("/admin/settings/test-email", {

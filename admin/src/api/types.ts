@@ -342,6 +342,8 @@ export interface Product {
   variants: ProductVariant[];
   /** Present on create/update responses when the site rebuild failed. */
   rebuild_warning?: string;
+  /** Set by the client when the product was saved but the shop sync failed (502). */
+  shop_warning?: string;
 }
 export interface PaginatedProducts {
   items: Product[];
@@ -365,4 +367,99 @@ export interface ShopSettings {
   catalog_enabled: boolean;
   currency: string;
   default_vat_rate_bp: number;
+  /** Receives new-order emails; empty falls back to the site's contact email. */
+  owner_email?: string;
+}
+
+// ── Commerce (admin, proxied to the shop service) ─────────────────────────────
+
+export type OrderStatus =
+  | "awaiting_fulfillment"
+  | "shipped"
+  | "completed"
+  | "cancelled"
+  | "refunded";
+
+export interface OrderSummary {
+  id: number;
+  number: number;
+  status: OrderStatus;
+  buyer_name: string;
+  email: string;
+  total_minor: number;
+  currency: string;
+  payment_method: string;
+  created_at: string;
+}
+export interface PaginatedOrders {
+  items: OrderSummary[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface OrderLine {
+  title: string;
+  sku: string;
+  qty: number;
+  unit_price_minor: number;
+  line_total_minor: number;
+  vat_rate_bp: number;
+  vat_minor: number;
+  variant_id: number;
+  product_id: number;
+}
+export interface OrderEvent {
+  from_status: OrderStatus | null;
+  to_status: OrderStatus;
+  note: string;
+  created_at: string;
+}
+export interface Order {
+  id: number;
+  number: number;
+  token: string;
+  status: OrderStatus;
+  lang: string;
+  currency: string;
+  payment_method: string;
+  created_at: string;
+  buyer: { name: string; email: string; phone: string };
+  address: {
+    line1: string;
+    line2: string;
+    city: string;
+    postal_code: string;
+    country: string;
+  };
+  note: string;
+  shipping_zone: string;
+  lines: OrderLine[];
+  subtotal_minor: number;
+  shipping_minor: number;
+  shipping_vat_minor: number;
+  vat_total_minor: number;
+  total_minor: number;
+  internal_note: string;
+  paid_at: string | null;
+  events: OrderEvent[];
+}
+export interface CommerceSettings {
+  shipping_vat_rate_bp: number;
+  cod_enabled: boolean;
+  /** Read-only: comes from Folio's shop.currency. */
+  currency: string;
+}
+export interface ShippingZone {
+  id: number;
+  name: string;
+  countries: string[];
+  rate_minor: number;
+  free_over_minor: number | null;
+  sort: number;
+}
+export interface StockRow {
+  variant_id: number;
+  track_stock: boolean;
+  on_hand: number;
+  reserved: number;
 }

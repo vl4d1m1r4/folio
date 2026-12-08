@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { WarningNotice } from "../../components/admin/shopShared";
 import { adminApi } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
@@ -311,6 +312,8 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>("General");
   const [saved, setSaved] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Settings saved, but the shop resync failed.
+  const [commerceWarning, setCommerceWarning] = useState<string | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["admin", "settings"],
@@ -334,7 +337,8 @@ export default function SettingsPage() {
 
   const saveMutation = useMutation({
     mutationFn: adminApi.saveSettings,
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res?.commerce_warning) setCommerceWarning(res.commerce_warning);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
       qc.invalidateQueries({ queryKey: ["languages"] });
@@ -395,6 +399,7 @@ export default function SettingsPage() {
 
   function handleSave() {
     setServerError(null);
+    setCommerceWarning(null);
     if (!currencyValid) {
       setServerError("Currency must be a 3-letter ISO code (General → Shop).");
       return;
@@ -443,6 +448,15 @@ export default function SettingsPage() {
       {serverError && (
         <div className="mb-4 p-3 rounded border border-(--color-destructive) text-(--color-destructive) text-sm">
           {serverError}
+        </div>
+      )}
+
+      {commerceWarning && (
+        <div className="mb-4">
+          <WarningNotice
+            message={commerceWarning}
+            onDismiss={() => setCommerceWarning(null)}
+          />
         </div>
       )}
 

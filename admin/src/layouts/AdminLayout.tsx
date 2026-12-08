@@ -4,6 +4,7 @@ import { Navigate, Outlet, Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { adminApi } from "../api/client";
 import { applyThemeToDocument } from "../utils/theme";
+import { useShopConfig } from "../components/admin/shopShared";
 
 /** Fetches the saved theme from the DB and applies it to the document on mount. */
 function useThemeSync() {
@@ -44,21 +45,32 @@ const links: readonly NavItem[] = [
   { label: "Settings", to: "/admin/settings", section: false },
 ];
 
-const shopLinks: readonly NavItem[] = [
-  { label: "Shop", to: null, section: true },
+const shopSection: NavItem = { label: "Shop", to: null, section: true };
+const catalogLinks: readonly NavItem[] = [
   { label: "Products", to: "/admin/products", section: false },
   { label: "Product Layout", to: "/admin/product-builder", section: false },
 ];
+const commerceLinks: readonly NavItem[] = [
+  { label: "Orders", to: "/admin/orders", section: false },
+  { label: "Shop settings", to: "/admin/shop-settings", section: false },
+];
 
-/** Nav entries: the Shop section goes before Customization when the catalog is on. */
+/** Nav entries: the Shop section goes before Customization. It lists the
+ *  catalog pages when the catalog is on and Orders / Shop settings when the
+ *  shop service (commerce) runs. */
 function useNavLinks(): readonly NavItem[] {
   const { data: settings } = useQuery({
     queryKey: ["admin", "settings"],
     queryFn: adminApi.getSettings,
   });
-  if (!settings?.shop?.catalog_enabled) return links;
+  const { data: shopConfig } = useShopConfig();
+  const shop = [
+    ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
+    ...(shopConfig?.commerce ? commerceLinks : []),
+  ];
+  if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");
-  return [...links.slice(0, i), ...shopLinks, ...links.slice(i)];
+  return [...links.slice(0, i), shopSection, ...shop, ...links.slice(i)];
 }
 
 /** Grouped navigation (Content / Data / Customization) shared by the desktop

@@ -1,5 +1,10 @@
 import { useEffect, useState, type MutableRefObject } from "react";
-import type { Language, ProductOption, ProductVariant } from "../../api/types";
+import type {
+  Language,
+  ProductOption,
+  ProductVariant,
+  StockRow,
+} from "../../api/types";
 import { parsePriceInput, priceToInput, VAT_OPTIONS } from "../../utils/price";
 
 interface Props {
@@ -11,6 +16,91 @@ interface Props {
   onChange: (options: ProductOption[], variants: ProductVariant[]) => void;
   /** Filled with a message per price input whose text cannot be parsed. */
   invalidRef: MutableRefObject<Map<string, string>>;
+  /** The stock column; only passed when the shop service (commerce) is on. */
+  stock?: StockColumn;
+}
+
+export interface StockEdit {
+  track_stock: boolean;
+  on_hand: number;
+}
+
+export interface StockColumn {
+  /** Stock from the shop service by variant id; missing ids read as untracked. */
+  rows: Record<number, StockRow>;
+  /** Unsaved changes by variant id. */
+  edits: Record<number, StockEdit>;
+  /** The last save error by variant id. */
+  errors: Record<number, string>;
+  /** Set when the stock could not be loaded. */
+  loadError: string | null;
+  loading: boolean;
+  onChange: (variantId: number, edit: StockEdit) => void;
+}
+
+function StockCell({ id, stock }: { id: number; stock: StockColumn }) {
+  if (id === 0)
+    return (
+      <span className="text-xs text-(--color-muted)">
+        Save the product first
+      </span>
+    );
+  if (stock.loadError)
+    return (
+      <span className="text-xs text-(--color-destructive)" title={stock.loadError}>
+        Stock unavailable
+      </span>
+    );
+  if (stock.loading)
+    return <span className="text-xs text-(--color-muted)">…</span>;
+  const row = stock.rows[id];
+  const cur: StockEdit = stock.edits[id] ?? {
+    track_stock: row?.track_stock ?? false,
+    on_hand: row?.on_hand ?? 0,
+  };
+  const reserved = row?.reserved ?? 0;
+  const error = stock.errors[id];
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <label className="flex items-center gap-1 text-xs">
+          <input
+            type="checkbox"
+            aria-label="Track stock"
+            checked={cur.track_stock}
+            onChange={(e) =>
+              stock.onChange(id, { ...cur, track_stock: e.target.checked })
+            }
+            className="h-4 w-4 accent-(--color-accent)"
+          />
+          Track
+        </label>
+        <input
+          type="number"
+          min={0}
+          step={1}
+          aria-label="On hand"
+          value={cur.on_hand}
+          disabled={!cur.track_stock}
+          onChange={(e) =>
+            stock.onChange(id, {
+              ...cur,
+              on_hand: Math.max(0, Math.trunc(Number(e.target.value)) || 0),
+            })
+          }
+          className={`${inputCls} w-20 disabled:opacity-50`}
+        />
+      </div>
+      {reserved > 0 && (
+        <p className="text-xs text-(--color-muted)">Reserved: {reserved}</p>
+      )}
+      {error && (
+        <p role="alert" className="text-xs text-(--color-destructive)">
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 const inputCls =
@@ -135,6 +225,7 @@ export function ProductVariantsEditor({
   variants,
   onChange,
   invalidRef,
+  stock,
 }: Props) {
   const defaultLang =
     languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
@@ -291,13 +382,19 @@ export function ProductVariantsEditor({
           <table className="min-w-full text-sm">
             <thead className="bg-(--color-bg) text-xs uppercase text-(--color-muted)">
               <tr>
-                {["Combination", "SKU", "Price", "Sale price", "VAT", "On"].map(
-                  (h) => (
+                {[
+                  "Combination",
+                  "SKU",
+                  "Price",
+                  "Sale price",
+                  "VAT",
+                  "On",
+                  ...(stock ? ["Stock"] : []),
+                ].map((h) => (
                     <th key={h} className="px-3 py-2 text-left font-medium">
                       {h}
                     </th>
-                  ),
-                )}
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-(--color-border)">
@@ -378,6 +475,11 @@ export function ProductVariantsEditor({
                       className="h-4 w-4 accent-(--color-accent)"
                     />
                   </td>
+                  {stock && (
+                    <td className="px-3 py-2">
+                      <StockCell id={v.id} stock={stock} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

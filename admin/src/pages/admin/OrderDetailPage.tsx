@@ -1,0 +1,337 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { adminApi } from "../../api/client";
+import type { Order, OrderStatus } from "../../api/types";
+import { formatPrice } from "../../utils/price";
+import {
+  STATUS_LABELS,
+  StatusBadge,
+  paymentLabel,
+} from "../../components/admin/shopShared";
+
+/** The statuses an order may move to, with the button text; mirrors commerce. */
+const NEXT: Record<OrderStatus, OrderStatus[]> = {
+  awaiting_fulfillment: ["shipped", "cancelled"],
+  shipped: ["completed"],
+  completed: ["refunded"],
+  cancelled: [],
+  refunded: [],
+};
+const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
+  shipped: "Mark shipped",
+  completed: "Mark completed",
+  cancelled: "Cancel order",
+  refunded: "Mark refunded",
+};
+const CONFIRM: Partial<Record<OrderStatus, string>> = {
+  cancelled: "Cancel this order? Its reserved stock is released.",
+  refunded: "Mark this order as refunded?",
+};
+
+const inputCls =
+  "border border-(--color-border) rounded px-3 py-2 w-full text-sm bg-(--color-bg) text-(--color-text) focus:outline-none focus:ring-2 focus:ring-(--color-accent)";
+
+const vatPercent = (bp: number) => `${bp / 100} %`;
+
+export default function OrderDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const orderId = Number(id);
+  const { data: order, isLoading, error } = useQuery({
+    queryKey: ["admin", "shop", "order", orderId],
+    queryFn: () => adminApi.shop.getOrder(orderId),
+    enabled: Number.isInteger(orderId) && orderId > 0,
+  });
+
+  if (isLoading)
+    return <div className="p-6 text-(--color-muted)">Loading…</div>;
+  if (error || !order)
+    return (
+      <div className="space-y-4">
+        <Link to="/admin/orders" className="text-sm text-(--color-accent)">
+          ← Orders
+        </Link>
+        <p className="text-(--color-destructive) text-sm">
+          {error?.message ?? "Order not found"}
+        </p>
+      </div>
+    );
+  return <OrderView key={order.id} order={order} />;
+}
+
+function OrderView({ order }: { order: Order }) {
+  const qc = useQueryClient();
+  const money = (minor: number) => formatPrice(minor, order.currency, order.lang || "en");
+  const [statusNote, setStatusNote] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [note, setNote] = useState(order.internal_note);
+  const [noteSaved, setNoteSaved] = useState(false);
+
+  const adopt = (o: Order) => {
+    qc.setQueryData(["admin", "shop", "order", o.id], o);
+    qc.invalidateQueries({ queryKey: ["admin", "shop", "orders"] });
+  };
+
+  const statusMutation = useMutation({
+    mutationFn: (to: OrderStatus) =>
+      adminApi.shop.setOrderStatus(order.id, to, statusNote),
+    onMutate: () => setActionError(null),
+    onSuccess: (o) => {
+      adopt(o);
+      setStatusNote("");
+      // shipping and cancelling move stock
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "stock"] });
+    },
+    onError: (e: Error) => {
+      setActionError(e.message);
+      // e.g. a 422: the order changed elsewhere; show its current state
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "order", order.id] });
+    },
+  });
+
+  const noteMutation = useMutation({
+    mutationFn: () => adminApi.shop.setOrderNote(order.id, note),
+    onMutate: () => setNoteSaved(false),
+    onSuccess: (o) => {
+      adopt(o);
+      setNote(o.internal_note);
+      setNoteSaved(true);
+    },
+  });
+
+  const next = NEXT[order.status] ?? [];
+  const a = order.address;
+
+  return (
+    <div className="max-w-5xl space-y-6">
+      <div>
+        <Link to="/admin/orders" className="text-sm text-(--color-accent)">
+          ← Orders
+        </Link>
+        <div className="flex flex-wrap items-center gap-3 mt-2">
+          <h1 className="text-2xl font-bold">Order #{order.number}</h1>
+          <StatusBadge status={order.status} />
+          <span className="text-sm text-(--color-muted)">
+            {new Date(order.created_at).toLocaleString()}
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <div className="lg:col-span-2 space-y-6">
+          <section className="bg-(--color-bg-surface) border border-(--color-border) rounded-lg overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-(--color-bg) text-xs uppercase text-(--color-muted)">
+                <tr>
+                  <th className="px-4 py-2 text-left font-medium">Item</th>
+                  <th className="px-4 py-2 text-right font-medium">Qty</th>
+                  <th className="px-4 py-2 text-right font-medium">Unit price</th>
+                  <th className="px-4 py-2 text-right font-medium">VAT</th>
+                  <th className="px-4 py-2 text-right font-medium">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-(--color-border)">
+                {order.lines.map((l, i) => (
+                  <tr key={i}>
+                    <td className="px-4 py-2">
+                      <div>{l.title}</div>
+                      <div className="text-xs text-(--color-muted) font-mono">
+                        {l.sku}
+                      </div>
+                    </td>
+                    <td className="px-4 py-2 text-right">{l.qty}</td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {money(l.unit_price_minor)}
+                    </td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {money(l.vat_minor)}{" "}
+                      <span className="text-xs text-(--color-muted)">
+                        ({vatPercent(l.vat_rate_bp)})
+                      </span>
+                    </td>
+                    <td className="px-4 py-2 text-right whitespace-nowrap">
+                      {money(l.line_total_minor)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <dl className="border-t border-(--color-border) px-4 py-3 text-sm space-y-1">
+              <div className="flex justify-between">
+                <dt>Subtotal</dt>
+                <dd>{money(order.subtotal_minor)}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt>
+                  Shipping
+                  {order.shipping_zone && (
+                    <span className="text-(--color-muted)">
+                      {" "}
+                      ({order.shipping_zone})
+                    </span>
+                  )}
+                </dt>
+                <dd>
+                  {money(order.shipping_minor)}{" "}
+                  <span className="text-xs text-(--color-muted)">
+                    (VAT {money(order.shipping_vat_minor)})
+                  </span>
+                </dd>
+              </div>
+              <div className="flex justify-between text-(--color-muted)">
+                <dt>VAT included</dt>
+                <dd>{money(order.vat_total_minor)}</dd>
+              </div>
+              <div className="flex justify-between font-semibold text-base pt-1">
+                <dt>Total</dt>
+                <dd>{money(order.total_minor)}</dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="bg-(--color-bg-surface) border border-(--color-border) rounded-lg p-4 space-y-3">
+            <h2 className="text-sm font-semibold">Status</h2>
+            {next.length === 0 ? (
+              <p className="text-sm text-(--color-muted)">
+                {STATUS_LABELS[order.status]} is final; no further changes.
+              </p>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  aria-label="Status note"
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  placeholder="Note for the history (optional)"
+                  className={inputCls}
+                />
+                <div className="flex flex-wrap gap-2">
+                  {next.map((to) => {
+                    const danger = to === "cancelled" || to === "refunded";
+                    return (
+                      <button
+                        key={to}
+                        type="button"
+                        disabled={statusMutation.isPending}
+                        onClick={() => {
+                          const q = CONFIRM[to];
+                          if (q && !confirm(q)) return;
+                          statusMutation.mutate(to);
+                        }}
+                        className={
+                          danger
+                            ? "px-4 py-2 rounded text-sm border border-(--color-destructive) text-(--color-destructive) disabled:opacity-50"
+                            : "px-4 py-2 rounded text-sm btn-accent disabled:opacity-50"
+                        }
+                      >
+                        {ACTION_LABEL[to] ?? STATUS_LABELS[to]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+            {actionError && (
+              <p role="alert" className="text-sm text-(--color-destructive)">
+                {actionError}
+              </p>
+            )}
+            <h3 className="text-sm font-semibold pt-2">History</h3>
+            <ol className="text-sm space-y-1">
+              {order.events.map((e, i) => (
+                <li key={i} className="flex flex-wrap gap-x-2">
+                  <span className="text-(--color-muted) whitespace-nowrap">
+                    {new Date(e.created_at).toLocaleString()}
+                  </span>
+                  <span>
+                    {e.from_status
+                      ? `${STATUS_LABELS[e.from_status] ?? e.from_status} → ${STATUS_LABELS[e.to_status] ?? e.to_status}`
+                      : `Placed: ${STATUS_LABELS[e.to_status] ?? e.to_status}`}
+                  </span>
+                  {e.note && (
+                    <span className="text-(--color-muted)">— {e.note}</span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+
+        <div className="space-y-6">
+          <section className="bg-(--color-bg-surface) border border-(--color-border) rounded-lg p-4 text-sm space-y-3">
+            <div>
+              <h2 className="font-semibold mb-1">Buyer</h2>
+              <p>{order.buyer.name}</p>
+              <p>
+                <a
+                  href={`mailto:${order.buyer.email}`}
+                  className="text-(--color-accent) hover:underline"
+                >
+                  {order.buyer.email}
+                </a>
+              </p>
+              {order.buyer.phone && <p>{order.buyer.phone}</p>}
+            </div>
+            <div>
+              <h2 className="font-semibold mb-1">Address</h2>
+              <p>{a.line1}</p>
+              {a.line2 && <p>{a.line2}</p>}
+              <p>
+                {[a.postal_code, a.city].filter(Boolean).join(" ")}
+              </p>
+              <p>{a.country}</p>
+            </div>
+            <div>
+              <h2 className="font-semibold mb-1">Payment</h2>
+              <p>{paymentLabel(order.payment_method)}</p>
+              {order.paid_at && (
+                <p className="text-(--color-muted)">
+                  Paid {new Date(order.paid_at).toLocaleString()}
+                </p>
+              )}
+            </div>
+            {order.note && (
+              <div>
+                <h2 className="font-semibold mb-1">Buyer's note</h2>
+                <p className="whitespace-pre-wrap">{order.note}</p>
+              </div>
+            )}
+          </section>
+
+          <section className="bg-(--color-bg-surface) border border-(--color-border) rounded-lg p-4 space-y-2">
+            <h2 className="text-sm font-semibold">Internal note</h2>
+            <textarea
+              aria-label="Internal note"
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value);
+                setNoteSaved(false);
+              }}
+              rows={4}
+              className={inputCls}
+              placeholder="Only visible in the admin"
+            />
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => noteMutation.mutate()}
+                disabled={noteMutation.isPending || note === order.internal_note}
+                className="px-4 py-2 rounded text-sm btn-accent disabled:opacity-50"
+              >
+                {noteMutation.isPending ? "Saving…" : "Save"}
+              </button>
+              {noteSaved && (
+                <span className="text-sm text-(--color-success)">Saved ✓</span>
+              )}
+              {noteMutation.error && (
+                <span role="alert" className="text-sm text-(--color-destructive)">
+                  {noteMutation.error.message}
+                </span>
+              )}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

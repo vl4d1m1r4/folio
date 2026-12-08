@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { WarningNotice } from "../../components/admin/shopShared";
 import { adminApi } from "../../api/client";
 import { formatPrice } from "../../utils/price";
 import type { Language, Product, ProductCategory } from "../../api/types";
@@ -53,14 +54,25 @@ export default function ProductsPage() {
   const deleteMutation = useMutation({
     mutationFn: adminApi.deleteProduct,
     onError: (err: Error) => alert(err.message),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "products"] }),
+    onSuccess: (res) => {
+      // Deleted, but the shop could not be updated.
+      if (res?.shop_warning) setShopWarning(res.shop_warning);
+      qc.invalidateQueries({ queryKey: ["admin", "products"] });
+    },
   });
+  const [shopWarning, setShopWarning] = useState<string | null>(null);
 
   if (isLoading)
     return <div className="p-6 text-(--color-muted)">Loading…</div>;
 
   return (
     <div className="space-y-8">
+      {shopWarning && (
+        <WarningNotice
+          message={shopWarning}
+          onDismiss={() => setShopWarning(null)}
+        />
+      )}
       {rebuildWarning && (
         <div className="flex items-start gap-3 bg-amber-50 border border-amber-300 text-amber-800 rounded-lg px-4 py-3 text-sm">
           <div className="flex-1">

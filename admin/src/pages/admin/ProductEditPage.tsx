@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type {
@@ -8,13 +8,19 @@ import type {
   ProductOption,
   ProductTranslation,
   ProductVariant,
+  StockRow,
 } from "../../api/types";
 import { RichTextEditor } from "../../components/admin/RichTextEditor";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import {
   ProductVariantsEditor,
   syncVariants,
+  type StockEdit,
 } from "../../components/admin/ProductVariantsEditor";
+import {
+  WarningNotice,
+  useShopConfig,
+} from "../../components/admin/shopShared";
 
 function emptyTranslation(langCode: string): ProductTranslation {
   return {
@@ -42,7 +48,11 @@ export default function ProductEditPage() {
   const { id } = useParams<{ id: string }>();
   const isNew = id === "new";
   const navigate = useNavigate();
+  const location = useLocation();
   const qc = useQueryClient();
+  // Carried over from a create whose shop sync failed (see onCreated).
+  const initialWarning =
+    (location.state as { shopWarning?: string } | null)?.shopWarning ?? null;
 
   const { data: languages = [], isLoading: langsLoading } = useQuery({
     queryKey: ["languages"],
@@ -80,10 +90,23 @@ export default function ProductEditPage() {
       defaultVatBp={settings?.shop?.default_vat_rate_bp ?? 1800}
       existing={existing ?? null}
       isNew={isNew}
+      initialWarning={initialWarning}
+      onWarningShown={() =>
+        navigate(location.pathname, { replace: true, state: null })
+      }
       onSaved={(warning) => {
         qc.invalidateQueries({ queryKey: ["admin", "products"] });
         qc.invalidateQueries({ queryKey: ["admin", "product", id] });
         navigate("/admin/products", { state: { rebuildWarning: warning } });
+      }}
+      onCreated={(newId, warning) => {
+        // Saved with a warning: continue on the new product's edit page so a
+        // second Save updates it instead of creating a duplicate.
+        qc.invalidateQueries({ queryKey: ["admin", "products"] });
+        navigate(`/admin/products/${newId}`, {
+          replace: true,
+          state: { shopWarning: warning },
+        });
       }}
       onCancel={() => navigate("/admin/products")}
     />
@@ -96,7 +119,10 @@ function ProductForm({
   defaultVatBp,
   existing,
   isNew,
+  initialWarning,
+  onWarningShown,
   onSaved,
+  onCreated,
   onCancel,
 }: {
   languages: Language[];
@@ -107,9 +133,13 @@ function ProductForm({
   defaultVatBp: number;
   existing: Product | null;
   isNew: boolean;
+  initialWarning: string | null;
+  onWarningShown: () => void;
   onSaved: (rebuildWarning?: string) => void;
+  onCreated: (id: number, warning: string) => void;
   onCancel: () => void;
 }) {
+  const qc = useQueryClient();
   const defaultLang =
     languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
 
@@ -143,20 +173,117 @@ function ProductForm({
         // option changes add start disabled.
         syncVariants([], [], defaultVatBp).map((v) => ({ ...v, enabled: true })),
   );
-  // Stamp captured together with the form state it belongs to.
-  const [knownUpdatedAt] = useState(existing?.updated_at);
+  // Stamp captured together with the form state it belongs to; replaced by
+  // the saved product's when a save with a warning keeps the editor open.
+  const [knownUpdatedAt, setKnownUpdatedAt] = useState(existing?.updated_at);
   const invalidPrices = useRef(new Map<string, string>());
   const [error, setError] = useState<string | null>(null);
+  // "Saved, but …": the product was stored; something after it failed.
+  const [warning, setWarning] = useState<string | null>(initialWarning);
   const [showPicker, setShowPicker] = useState(false);
+  useEffect(() => {
+    if (initialWarning) onWarningShown();
+    // once, on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Stock (shop service only, saved variants only) ──
+  const { data: shopConfig } = useShopConfig();
+  const commerce = !!shopConfig?.commerce;
+  const productId = existing?.id ?? 0;
+  const stockKey = ["admin", "shop", "stock", productId];
+  const stockQuery = useQuery({
+    queryKey: stockKey,
+    queryFn: () => adminApi.shop.getStock(productId),
+    enabled: commerce && productId > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const stockRows: Record<number, StockRow> = Object.fromEntries(
+    (stockQuery.data ?? []).map((r) => [r.variant_id, r]),
+  );
+  const [stockEdits, setStockEdits] = useState<Record<number, StockEdit>>({});
+  const [stockErrors, setStockErrors] = useState<Record<number, string>>({});
+
+  /** PUTs the changed stock rows of variants the saved product still has.
+   *  Returns whether any failed; failures stay as edits with their error. */
+  async function saveStock(saved: Product): Promise<boolean> {
+    const ids = new Set(saved.variants.map((v) => v.id));
+    const changed = Object.entries(stockEdits)
+      .map(([k, e]) => [Number(k), e] as const)
+      .filter(([vid, e]) => {
+        if (!ids.has(vid)) return false;
+        const row = stockRows[vid];
+        return (
+          !row || row.track_stock !== e.track_stock || row.on_hand !== e.on_hand
+        );
+      });
+    const results = await Promise.all(
+      changed.map(async ([vid, e]) => {
+        try {
+          return [vid, await adminApi.shop.putStock(vid, e), null] as const;
+        } catch (err) {
+          return [vid, null, (err as Error).message] as const;
+        }
+      }),
+    );
+    const errors: Record<number, string> = {};
+    const savedRows: StockRow[] = [];
+    for (const [vid, row, msg] of results) {
+      if (row) savedRows.push(row);
+      else errors[vid] = msg ?? "Failed to save stock";
+    }
+    if (savedRows.length) {
+      qc.setQueryData<StockRow[]>(stockKey, (old = []) => [
+        ...old.filter((r) => !savedRows.some((s) => s.variant_id === r.variant_id)),
+        ...savedRows,
+      ]);
+    }
+    setStockEdits((prev) => {
+      const next = { ...prev };
+      for (const r of savedRows) delete next[r.variant_id];
+      return next;
+    });
+    setStockErrors(errors);
+    return Object.keys(errors).length > 0;
+  }
 
   const mutation = useMutation({
-    mutationFn: (payload: Partial<Product>) =>
-      isNew
-        ? adminApi.createProduct(
+    mutationFn: async (payload: Partial<Product>) => {
+      const saved = isNew
+        ? await adminApi.createProduct(
             payload as Parameters<typeof adminApi.createProduct>[0],
           )
-        : adminApi.updateProduct(existing!.id, payload),
-    onSuccess: (result) => onSaved(result.rebuild_warning),
+        : await adminApi.updateProduct(existing!.id, payload);
+      // The product is saved (also on a 502 with shop_warning): stock next.
+      const stockFailed = commerce && !isNew ? await saveStock(saved) : false;
+      return { saved, stockFailed };
+    },
+    onSuccess: ({ saved, stockFailed }) => {
+      if (!saved.shop_warning && !stockFailed) {
+        onSaved(saved.rebuild_warning);
+        return;
+      }
+      const msg =
+        [
+          saved.shop_warning,
+          stockFailed && "The product was saved, but some stock changes were not.",
+          saved.rebuild_warning &&
+            `Site regeneration failed: ${saved.rebuild_warning}`,
+        ]
+          .filter(Boolean)
+          .join(" ") || null;
+      if (isNew) {
+        onCreated(saved.id, msg ?? "");
+        return;
+      }
+      // Stay in the editor on the saved product: its stamp and variant ids.
+      setWarning(msg);
+      setKnownUpdatedAt(saved.updated_at);
+      setOptions(saved.options);
+      setVariants(saved.variants);
+      qc.invalidateQueries({ queryKey: ["admin", "products"] });
+    },
     onError: (err: Error) => setError(err.message),
   });
 
@@ -213,6 +340,7 @@ function ProductForm({
 
   function handleSave() {
     setError(null);
+    setWarning(null);
     const problem = validate();
     if (problem) {
       setError(problem);
@@ -289,6 +417,12 @@ function ProductForm({
         </div>
       </header>
 
+      {warning && (
+        <div className="px-8 pt-4">
+          <WarningNotice message={warning} onDismiss={() => setWarning(null)} />
+        </div>
+      )}
+
       <div className="flex flex-1 min-h-0 divide-x divide-(--color-border)">
         <div className="flex-1 overflow-y-auto p-8 space-y-6">
           <div>
@@ -350,6 +484,19 @@ function ProductForm({
               options={options}
               variants={variants}
               invalidRef={invalidPrices}
+              stock={
+                commerce
+                  ? {
+                      rows: stockRows,
+                      edits: stockEdits,
+                      errors: stockErrors,
+                      loadError: stockQuery.error?.message ?? null,
+                      loading: productId > 0 && stockQuery.isLoading,
+                      onChange: (vid, e) =>
+                        setStockEdits((prev) => ({ ...prev, [vid]: e })),
+                    }
+                  : undefined
+              }
               onChange={(o, v) => {
                 setOptions(o);
                 setVariants(v);
