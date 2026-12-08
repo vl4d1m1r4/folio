@@ -1505,6 +1505,13 @@ function productCardToHtml(
   return html;
 }
 
+/** English defaults of the ui_strings product-grid.njk uses
+ *  (products_view_all / products_none_found); the canvas shows these. */
+const PRODUCT_GRID_STRINGS = {
+  viewAll: "View all →",
+  noneFound: "No products found.",
+};
+
 /** product-grid: same section/grid markup as product-grid.njk, mock products. */
 function productGridToHtml(
   block: RenderBlock,
@@ -1540,7 +1547,9 @@ function productGridToHtml(
   const products = mockProducts(activeLang).slice(0, max);
   // The first card is the editable template; copies are display-only
   // (display:contents keeps them direct grid items, as on the site).
-  const cards = cardTemplate
+  const cards = !products.length
+    ? `<p class="text-sm col-span-${cols}" style="color:var(--color-muted);">${escHtml(PRODUCT_GRID_STRINGS.noneFound)}</p>`
+    : cardTemplate
     ? products
         .map((p, i) => {
           // Root id/class as blockToHtml adds them (container.njk does too).
@@ -1560,7 +1569,7 @@ function productGridToHtml(
 
   const viewAll =
     showViewAll && products.length
-      ? `<div class="flex justify-end mb-${gap}"><a href="#" class="text-sm" style="color:var(--color-accent);">View all →</a></div>`
+      ? `<div class="flex justify-end mb-${gap}"><a href="#" class="text-sm" style="color:var(--color-accent);">${escHtml(PRODUCT_GRID_STRINGS.viewAll)}</a></div>`
       : "";
 
   return `<section data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-grid" class="pt-${pt} pb-${pb}" style="position:relative;">

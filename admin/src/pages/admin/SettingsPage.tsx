@@ -1813,6 +1813,8 @@ const UI_STRING_GROUPS: {
       { key: "products_no_products", label: "No products published" },
       { key: "product_price_from", label: '"From" price prefix' },
       { key: "product_back", label: "Back to Products (link)" },
+      { key: "products_view_all", label: 'Product grid: "View all" link' },
+      { key: "products_none_found", label: "Product grid: no products" },
     ],
   },
   {

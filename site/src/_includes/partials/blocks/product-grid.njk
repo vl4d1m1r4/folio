@@ -33,13 +33,23 @@
 {%- endif -%}
 {%- set _gridProducts = _gridProducts | limit(_gMax) -%}
 
-{# Find the product-card child that defines the card layout #}
+{# The first visible product-card child defines the card layout (as in the canvas) #}
 {%- set _cardTpl = null -%}
 {%- for _child in b.children | sort(attribute="order") -%}
-  {%- if _child.type === "product-card" -%}
+  {%- if not _cardTpl and _child.type === "product-card" and _child.visible !== false -%}
     {%- set _cardTpl = _child -%}
   {%- endif -%}
 {%- endfor -%}
+
+{#- "View all" goes to the category page (current language) for a category grid. -#}
+{%- set _gViewAllHref = "/" + lang + "/products/" -%}
+{%- if _gSource === "category" and (_gCategoryId or _gCategorySlug) -%}
+  {%- for _c in (product_categories.byLang[lang] if product_categories and product_categories.byLang and product_categories.byLang[lang] else []) -%}
+    {%- if (_gCategoryId and _c.id == _gCategoryId) or (not _gCategoryId and _c.slug === _gCategorySlug) -%}
+      {%- set _gViewAllHref = "/" + lang + "/products/category/" + _c.slug + "/" -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
 
 {#- Each item sets _productCtx/_productHero, and those writes reach the
     caller's frame; restore them after the loop. -#}
@@ -50,7 +60,7 @@
   <div class="max-w-5xl mx-auto px-6">
     {%- if _gShowViewAll and _gridProducts | length -%}
     <div class="flex justify-end mb-{{ _gGap }}">
-      <a href="/{{ lang }}/products/" class="text-sm" style="color:var(--color-accent);">View all →</a>
+      <a href="{{ _gViewAllHref }}" class="text-sm" style="color:var(--color-accent);">{{ i18n[lang].products_view_all }}</a>
     </div>
     {%- endif -%}
     <div class="grid grid-cols-1 md:grid-cols-{{ _gCols }} gap-{{ _gGap }}">
@@ -62,7 +72,7 @@
           {%- include "partials/blocks/product-card.njk" -%}
         {%- endif -%}
       {%- else -%}
-        <p class="text-sm col-span-{{ _gCols }}" style="color:var(--color-muted);">No products found.</p>
+        <p class="text-sm col-span-{{ _gCols }}" style="color:var(--color-muted);">{{ i18n[lang].products_none_found }}</p>
       {%- endfor -%}
     </div>
   </div>

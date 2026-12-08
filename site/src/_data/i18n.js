@@ -40,6 +40,8 @@ const EN_DEFAULTS = {
   products_no_products: "No products yet. Check back soon.",
   product_price_from: "From",
   product_back: "Back to Products",
+  products_view_all: "View all →",
+  products_none_found: "No products found.",
 };
 
 export default async function () {
