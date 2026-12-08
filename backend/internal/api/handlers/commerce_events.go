@@ -15,9 +15,9 @@ import (
 
 	"folio/internal/commerce"
 	"folio/internal/config"
+	"folio/internal/emails"
 	"folio/internal/models"
 	"folio/internal/services"
-	"folio/internal/shopmail"
 )
 
 // emailAddressRe is commerce's checkout email check (commerce/internal/api/checkout.go).
@@ -142,7 +142,12 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		if sent {
 			continue
 		}
-		subject, html := shopmail.Render(m.kind, ev.Order, shopmail.Strings(h.emailLang(ctx, m.kind, ev.Order), h.defaultLang(ctx), h.uiStrings(ctx)))
+		subject, html, err := emails.Render(m.kind, ev.Order, emails.Strings(h.emailLang(ctx, m.kind, ev.Order), h.defaultLang(ctx), storedUIStrings(ctx, h.repo)))
+		if err != nil {
+			log.Printf("[commerce] event %s (%s): %v", ev.ID, ev.Type, err)
+			fail(http.StatusInternalServerError, "could not render email")
+			continue
+		}
 		if err := h.email.SendEmail(ctx, m.to, subject, html); err != nil {
 			log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
 			fail(http.StatusBadGateway, "could not send email")
@@ -182,25 +187,14 @@ func (h *CommerceEventsHandler) recordEvent(ctx context.Context, ev commerce.Eve
 // emailLang is the language of one email: the buyer's order language, or
 // the shop's default language for the owner's notification.
 func (h *CommerceEventsHandler) emailLang(ctx context.Context, kind string, o commerce.Order) string {
-	if kind == shopmail.KindOwner {
+	if kind == emails.KindOwner {
 		return h.defaultLang(ctx)
 	}
 	return o.Lang
 }
 
-// defaultLang is the default of the "languages" setting, else of config.yaml,
-// else "en".
 func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
-	if raw, err := h.repo.GetSetting(ctx, "languages"); err == nil && raw != "" && raw != "null" {
-		var stored []config.Language
-		if json.Unmarshal([]byte(raw), &stored) == nil && len(stored) > 0 {
-			return (&config.Config{Languages: stored}).DefaultLanguage().Code
-		}
-	}
-	if h.cfg != nil {
-		return h.cfg.DefaultLanguage().Code
-	}
-	return "en"
+	return siteDefaultLang(ctx, h.repo, h.cfg)
 }
 
 // emailsFor lists the emails an event sends:
@@ -219,13 +213,13 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 		// The owner's notification goes first, so it never waits on the
 		// buyer's address.
 		if owner := h.ownerEmail(ctx); owner != "" {
-			out = append(out, outgoingEmail{shopmail.KindOwner, owner})
+			out = append(out, outgoingEmail{emails.KindOwner, owner})
 		}
-		out = append(out, outgoingEmail{shopmail.KindConfirmation, buyer})
+		out = append(out, outgoingEmail{emails.KindConfirmation, buyer})
 	case ev.Type == commerce.EventOrderStatusChanged && ev.Order.Status == commerce.StatusShipped:
-		out = append(out, outgoingEmail{shopmail.KindShipped, buyer})
+		out = append(out, outgoingEmail{emails.KindShipped, buyer})
 	case ev.Type == commerce.EventOrderCancelled:
-		out = append(out, outgoingEmail{shopmail.KindCancelled, buyer})
+		out = append(out, outgoingEmail{emails.KindCancelled, buyer})
 	}
 	// Commerce validates the buyer address at checkout; skip one that is
 	// somehow missing rather than retrying forever.
@@ -244,37 +238,8 @@ func (h *CommerceEventsHandler) ownerEmail(ctx context.Context) string {
 	if s := loadShopSettings(ctx, h.repo); s.OwnerEmail != "" {
 		return s.OwnerEmail
 	}
-	if raw, err := h.repo.GetSetting(ctx, "site"); err == nil && raw != "" {
-		var site struct {
-			ContactEmail string `json:"contactEmail"`
-		}
-		if json.Unmarshal([]byte(raw), &site) == nil && site.ContactEmail != "" {
-			return site.ContactEmail
-		}
+	if s := siteSetting(ctx, h.repo); s.ContactEmail != "" {
+		return s.ContactEmail
 	}
 	return h.contactEmail
-}
-
-// uiStrings returns the stored ui_strings by language; non-string values
-// are ignored and a missing or broken setting gives nil (English defaults).
-func (h *CommerceEventsHandler) uiStrings(ctx context.Context) map[string]map[string]string {
-	raw, err := h.repo.GetSetting(ctx, "ui_strings")
-	if err != nil || raw == "" {
-		return nil
-	}
-	var byLang map[string]map[string]any
-	if json.Unmarshal([]byte(raw), &byLang) != nil {
-		return nil
-	}
-	out := make(map[string]map[string]string, len(byLang))
-	for lang, kv := range byLang {
-		m := make(map[string]string, len(kv))
-		for k, v := range kv {
-			if s, ok := v.(string); ok {
-				m[k] = s
-			}
-		}
-		out[lang] = m
-	}
-	return out
 }

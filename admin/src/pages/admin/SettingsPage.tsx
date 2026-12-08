@@ -1966,6 +1966,23 @@ const UI_STRING_GROUPS: {
     ],
   },
   {
+    label: "Contact and test emails",
+    keys: [
+      {
+        key: "email_contact_subject",
+        label: "Contact message: subject ({name} = sender)",
+      },
+      { key: "email_contact_name", label: "Contact message: Name" },
+      { key: "email_contact_email", label: "Contact message: Email" },
+      { key: "email_contact_company", label: "Contact message: Company" },
+      { key: "email_contact_phone", label: "Contact message: Phone" },
+      { key: "email_contact_message", label: "Contact message: Message" },
+      { key: "email_test_subject", label: "Test email: subject ({site} = site name)" },
+      { key: "email_test_intro", label: "Test email: text" },
+      { key: "email_test_success", label: "Test email: success line" },
+    ],
+  },
+  {
     label: "Cart",
     keys: [
       { key: "cart_title", label: "Cart title (drawer, icon label)" },

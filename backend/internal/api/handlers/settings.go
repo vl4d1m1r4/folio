@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 
+	"folio/internal/emails"
 	"folio/internal/models"
 	"folio/internal/services"
 
@@ -205,11 +206,16 @@ func (h *SettingsHandler) SendTestEmail(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "valid recipient email is required")
 	}
 
-	const subject = "Test email from your blog"
-	const htmlBody = `<p>This is a test email sent from your blog's admin panel.</p>
-<p>If you received this, your <strong>email delivery is working correctly</strong>.</p>`
-
-	if err := h.emailSvc.SendEmail(c.Request().Context(), body.To, subject, htmlBody); err != nil {
+	ctx := c.Request().Context()
+	site := siteSetting(ctx, h.repo).Name
+	if site == "" {
+		site = "Folio"
+	}
+	subject, htmlBody, err := emails.RenderTest(site, ownerEmailStrings(ctx, h.repo, nil))
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to render test email: "+err.Error())
+	}
+	if err := h.emailSvc.SendEmail(ctx, body.To, subject, htmlBody); err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to send test email: "+err.Error())
 	}
 

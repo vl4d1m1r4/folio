@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"testing"
+
+	"folio/internal/emails"
 )
 
 func TestBackfillUIStrings_AddsOnlyMissingEnglishKeys(t *testing.T) {
@@ -44,5 +46,18 @@ func TestDefaultUIStringsIsValidJSON(t *testing.T) {
 	var m map[string]map[string]string
 	if err := json.Unmarshal([]byte(defaultUIStrings), &m); err != nil || len(m["en"]) == 0 {
 		t.Fatalf("defaultUIStrings: %v (%d keys)", err, len(m["en"]))
+	}
+}
+
+// The emails' English strings are seeded with the same values.
+func TestDefaultUIStringsHaveEmailDefaults(t *testing.T) {
+	var m map[string]map[string]string
+	if err := json.Unmarshal([]byte(defaultUIStrings), &m); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range emails.Defaults {
+		if m["en"][k] != v {
+			t.Errorf("defaultUIStrings[%q] = %q, emails.Defaults has %q", k, m["en"][k], v)
+		}
 	}
 }

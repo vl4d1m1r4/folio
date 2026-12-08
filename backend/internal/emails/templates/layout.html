@@ -1,0 +1,6 @@
+{{/* The frame every email is drawn in. Each email template defines "content". */ -}}
+{{define "layout" -}}
+<div style="font-family:sans-serif;font-size:14px;line-height:1.5;color:#111">
+{{template "content" .}}
+</div>
+{{- end}}

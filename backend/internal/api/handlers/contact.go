@@ -1,12 +1,12 @@
 package handlers
 
 import (
-	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
 
+	"folio/internal/config"
+	"folio/internal/emails"
 	"folio/internal/models"
 	"folio/internal/services"
 
@@ -17,10 +17,11 @@ type ContactHandler struct {
 	repo         *models.Repository
 	emailSvc     services.EmailSender
 	contactEmail string
+	cfg          *config.Config
 }
 
-func NewContactHandler(repo *models.Repository, emailSvc services.EmailSender, contactEmail string) *ContactHandler {
-	return &ContactHandler{repo: repo, emailSvc: emailSvc, contactEmail: contactEmail}
+func NewContactHandler(repo *models.Repository, emailSvc services.EmailSender, contactEmail string, cfg *config.Config) *ContactHandler {
+	return &ContactHandler{repo: repo, emailSvc: emailSvc, contactEmail: contactEmail, cfg: cfg}
 }
 
 type contactRequest struct {
@@ -73,27 +74,22 @@ func (h *ContactHandler) SubmitContact(c echo.Context) error {
 
 	// Resolve the contact recipient from the DB site settings (updated via admin UI),
 	// falling back to the value set at startup via env / config.yaml.
+	ctx := c.Request().Context()
 	contactEmail := h.contactEmail
-	if siteJSON, err := h.repo.GetSetting(c.Request().Context(), "site"); err == nil && siteJSON != "" {
-		var site struct {
-			ContactEmail string `json:"contactEmail"`
-		}
-		if json.Unmarshal([]byte(siteJSON), &site) == nil && site.ContactEmail != "" {
-			contactEmail = site.ContactEmail
-		}
+	if site := siteSetting(ctx, h.repo); site.ContactEmail != "" {
+		contactEmail = site.ContactEmail
 	}
 
-	fullName := strings.TrimSpace(req.FirstName + " " + req.LastName)
-	subject := fmt.Sprintf("New contact from %s", fullName)
-	htmlBody := fmt.Sprintf(`<table border="1" cellpadding="6" cellspacing="0">
-<tr><th>Name</th><td>%s</td></tr>
-<tr><th>Email</th><td>%s</td></tr>
-<tr><th>Company</th><td>%s</td></tr>
-<tr><th>Phone</th><td>%s</td></tr>
-<tr><th>Message</th><td>%s</td></tr>
-</table>`, fullName, req.Email, req.Company, req.Phone, req.Message)
-
-	if err := h.emailSvc.SendEmail(c.Request().Context(), contactEmail, subject, htmlBody); err != nil {
+	subject, htmlBody, err := emails.RenderContact(emails.Contact{
+		Name:    strings.TrimSpace(req.FirstName + " " + req.LastName),
+		Email:   req.Email,
+		Company: req.Company,
+		Phone:   req.Phone,
+		Message: req.Message,
+	}, ownerEmailStrings(ctx, h.repo, h.cfg))
+	if err != nil {
+		log.Printf("[contact] email notification: %v", err)
+	} else if err := h.emailSvc.SendEmail(ctx, contactEmail, subject, htmlBody); err != nil {
 		log.Printf("[contact] email notification failed: %v", err)
 	}
 
