@@ -50,23 +50,35 @@ const catalogLinks: readonly NavItem[] = [
   { label: "Products", to: "/admin/products", section: false },
   { label: "Product Layout", to: "/admin/product-builder", section: false },
 ];
-const commerceLinks: readonly NavItem[] = [
-  { label: "Orders", to: "/admin/orders", section: false },
-  { label: "Shop settings", to: "/admin/shop-settings", section: false },
-];
+const ordersLink: NavItem = { label: "Orders", to: "/admin/orders", section: false };
+const shopSettingsLink: NavItem = {
+  label: "Shop settings",
+  to: "/admin/shop-settings",
+  section: false,
+};
 
 /** Nav entries: the Shop section goes before Customization. It lists the
- *  catalog pages when the catalog is on and Orders / Shop settings when the
- *  shop service (commerce) runs. */
+ *  catalog pages when the catalog is on, and Orders / Shop settings while the
+ *  shop is selling. With selling off, Orders stays while the shop service has
+ *  any order, so existing orders can still be shipped or cancelled. */
 function useNavLinks(): readonly NavItem[] {
   const { data: settings } = useQuery({
     queryKey: ["admin", "settings"],
     queryFn: adminApi.getSettings,
   });
   const { data: shopConfig } = useShopConfig();
+  const selling = !!shopConfig?.selling;
+  const { data: hasOrders = false } = useQuery({
+    queryKey: ["admin", "shop", "has-orders"],
+    queryFn: () => adminApi.shop.listOrders({ page: 1 }),
+    select: (d) => d.total > 0,
+    enabled: !!shopConfig?.commerce && !selling,
+    retry: false,
+  });
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
-    ...(shopConfig?.commerce ? commerceLinks : []),
+    ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
+    ...(selling ? [shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");

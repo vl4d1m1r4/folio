@@ -1,7 +1,7 @@
 /**
  * shop.js — buy blocks, cart icons, the cart drawer and the cart, checkout
  * and order pages.
- * Loaded (as a module) only while the catalog and commerce are on; reads its
+ * Loaded (as a module) only while the shop is selling; reads its
  * config and ui strings from <script id="folio-shop">. Talks to the commerce
  * API through Folio's same-origin /shop/api proxy.
  */

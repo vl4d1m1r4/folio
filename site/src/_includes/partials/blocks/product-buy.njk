@@ -1,11 +1,11 @@
 {#
   product-buy.njk — option buttons, quantity and "Add to cart" for _productCtx.
   shop.js wires it (variant lookup, live stock, add to cart). Renders nothing
-  without a product, or unless both the catalog and commerce are on.
+  without a product, or unless the shop is selling.
   Config: buttonStyle (primary|outline), showQuantity, elementId, customClass.
   Mirrored by productBuyHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
 #}
-{%- if _productCtx and shop.catalog and shop.commerce and _productCtx.variants and _productCtx.variants.length -%}
+{%- if _productCtx and shop.selling and _productCtx.variants and _productCtx.variants.length -%}
 {%- set _bc = b.config or {} -%}
 {%- set _bs = i18n[lang] -%}
 {%- set _pr = _productCtx | productPrice(shop.currency, lang) -%}

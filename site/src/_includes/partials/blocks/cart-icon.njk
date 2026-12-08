@@ -1,10 +1,10 @@
 {#
   cart-icon.njk — opens the cart drawer; shop.js fills [data-cart-count].
-  Renders nothing unless both the catalog and commerce are on.
+  Renders nothing unless the shop is selling.
   Config: size (sm|md|lg), color, elementId, customClass.
   Mirrored by cartIconHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
 #}
-{%- if shop.catalog and shop.commerce -%}
+{%- if shop.selling -%}
 {%- set _ci = b.config or {} -%}
 {%- set _cis = _ci.size if (_ci.size === "sm" or _ci.size === "lg") else "md" -%}
 <button type="button"{% if _ci.elementId %} id="{{ _ci.elementId | escape }}"{% endif %} class="folio-cart-icon folio-cart-icon-{{ _cis }}{% if _ci.customClass %} {{ _ci.customClass | escape }}{% endif %}"{% if _ci.color %} style="color:{{ _ci.color | escape }};"{% endif %} data-cart-open aria-label="{{ i18n[lang].cart_title }}">

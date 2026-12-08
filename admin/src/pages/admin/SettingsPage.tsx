@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { WarningNotice } from "../../components/admin/shopShared";
+import {
+  WarningNotice,
+  useShopConfig,
+} from "../../components/admin/shopShared";
 import { adminApi } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
@@ -298,6 +301,7 @@ const COLOR_LABELS: Record<string, string> = {
 // ── Tab bar ───────────────────────────────────────────────────────────────────
 const TABS = [
   "General",
+  "Shop",
   "Navigation",
   "Footer & Social",
   "Theme",
@@ -343,6 +347,7 @@ export default function SettingsPage() {
       setTimeout(() => setSaved(false), 3000);
       qc.invalidateQueries({ queryKey: ["languages"] });
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
+      qc.invalidateQueries({ queryKey: ["shopConfig"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -401,7 +406,7 @@ export default function SettingsPage() {
     setServerError(null);
     setCommerceWarning(null);
     if (!currencyValid) {
-      setServerError("Currency must be a 3-letter ISO code (General → Shop).");
+      setServerError("Currency must be a 3-letter ISO code (Shop tab).");
       return;
     }
     saveMutation.mutate({
@@ -435,7 +440,7 @@ export default function SettingsPage() {
             title={
               currencyValid
                 ? undefined
-                : "Currency must be a 3-letter ISO code (General → Shop)"
+                : "Currency must be a 3-letter ISO code (Shop tab)"
             }
             className="px-4 py-2 text-sm text-white rounded disabled:opacity-50"
             style={{ background: "var(--color-accent)" }}
@@ -478,13 +483,9 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === "General" && site && (
-        <GeneralTab
-          site={site}
-          onChange={setSite}
-          shop={shop}
-          onShopChange={setShop}
-        />
+        <GeneralTab site={site} onChange={setSite} />
       )}
+      {activeTab === "Shop" && <ShopTab shop={shop} onChange={setShop} />}
       {activeTab === "Navigation" && (
         <LinksTab
           label="Navigation links"
@@ -550,13 +551,9 @@ const DEFAULT_SHOP: ShopSettings = {
 function GeneralTab({
   site,
   onChange,
-  shop,
-  onShopChange,
 }: {
   site: NonNullable<AllSettings["site"]>;
   onChange: (s: NonNullable<AllSettings["site"]>) => void;
-  shop: ShopSettings;
-  onShopChange: (s: ShopSettings) => void;
 }) {
   // Local raw string so intermediate empty lines (while typing new tags) are preserved
   const [tagsText, setTagsText] = useState(() => (site.tags ?? []).join("\n"));
@@ -686,75 +683,6 @@ function GeneralTab({
         </div>
       </div>
 
-      <div className="pt-4 space-y-3">
-        <h3
-          className="text-sm font-semibold pb-1"
-          style={{ borderBottom: "1px solid var(--color-border)" }}
-        >
-          Shop
-        </h3>
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={shop.catalog_enabled}
-            onChange={(e) =>
-              onShopChange({ ...shop, catalog_enabled: e.target.checked })
-            }
-            className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
-          />
-          <span className="text-sm">Enable product catalog</span>
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">Currency</label>
-            <input
-              type="text"
-              maxLength={3}
-              value={shop.currency}
-              onChange={(e) =>
-                onShopChange({
-                  ...shop,
-                  currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ""),
-                })
-              }
-              placeholder="MKD"
-              aria-invalid={!isValidCurrency(shop.currency)}
-              className={`w-full px-3 py-2 border rounded text-sm font-mono bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent) ${
-                isValidCurrency(shop.currency)
-                  ? "border-(--color-border)"
-                  : "border-(--color-destructive)"
-              }`}
-            />
-            {!isValidCurrency(shop.currency) && (
-              <p className="mt-1 text-xs text-(--color-destructive)">
-                Enter a 3-letter ISO code, e.g. MKD or EUR.
-              </p>
-            )}
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">
-              Default VAT rate
-            </label>
-            <select
-              value={shop.default_vat_rate_bp}
-              onChange={(e) =>
-                onShopChange({
-                  ...shop,
-                  default_vat_rate_bp: Number(e.target.value),
-                })
-              }
-              className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
-            >
-              {VAT_OPTIONS.map((o) => (
-                <option key={o.bp} value={o.bp}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </div>
-
       {mediaPicker && (
         <MediaPickerModal
           onSelect={(file) => {
@@ -764,6 +692,128 @@ function GeneralTab({
           onClose={() => setMediaPicker(null)}
         />
       )}
+    </div>
+  );
+}
+
+// ── Shop tab ──────────────────────────────────────────────────────────────────
+
+function ShopTab({
+  shop,
+  onChange,
+}: {
+  shop: ShopSettings;
+  onChange: (s: ShopSettings) => void;
+}) {
+  // The shop service is a deployment setting (COMMERCE_ENABLED), not a
+  // switch here; without it, "Sell online" can't be turned on.
+  const { data: shopConfig } = useShopConfig();
+  const commerce = !!shopConfig?.commerce;
+  const sellingAvailable = commerce && shop.catalog_enabled;
+  const inputClass =
+    "w-full px-3 py-2 border rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)";
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-(--color-muted)">
+        Show products on your site and, with Sell online, let visitors order
+        them. Changes take effect after saving and rebuilding.
+      </p>
+
+      <div className="space-y-4">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shop.catalog_enabled}
+            onChange={(e) =>
+              onChange({ ...shop, catalog_enabled: e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              Enable product catalog
+            </span>
+            <span className="block text-xs text-(--color-muted)">
+              Adds product pages and the Products and Product Layout pages
+              here.
+            </span>
+          </span>
+        </label>
+
+        <label
+          className={`flex items-start gap-3 ${
+            sellingAvailable ? "cursor-pointer" : "opacity-60"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={sellingAvailable && !!shop.selling_enabled}
+            disabled={!sellingAvailable}
+            onChange={(e) =>
+              onChange({ ...shop, selling_enabled: e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          <span>
+            <span className="block text-sm font-medium">Sell online</span>
+            <span className="block text-xs text-(--color-muted)">
+              {!commerce
+                ? "Needs the shop service, which this server doesn't run (COMMERCE_ENABLED)."
+                : !shop.catalog_enabled
+                  ? "Needs the product catalog."
+                  : "Adds Add to cart, the cart, checkout and order pages, and the Orders and Shop settings pages here. Turned off, existing orders stay in Orders."}
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 max-w-xl">
+        <div>
+          <label className="block text-sm font-medium mb-1">Currency</label>
+          <input
+            type="text"
+            maxLength={3}
+            value={shop.currency}
+            onChange={(e) =>
+              onChange({
+                ...shop,
+                currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ""),
+              })
+            }
+            placeholder="MKD"
+            aria-invalid={!isValidCurrency(shop.currency)}
+            className={`${inputClass} font-mono ${
+              isValidCurrency(shop.currency)
+                ? "border-(--color-border)"
+                : "border-(--color-destructive)"
+            }`}
+          />
+          {!isValidCurrency(shop.currency) && (
+            <p className="mt-1 text-xs text-(--color-destructive)">
+              Enter a 3-letter ISO code, e.g. MKD or EUR.
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="block text-sm font-medium mb-1">
+            Default VAT rate
+          </label>
+          <select
+            value={shop.default_vat_rate_bp}
+            onChange={(e) =>
+              onChange({ ...shop, default_vat_rate_bp: Number(e.target.value) })
+            }
+            className={`${inputClass} border-(--color-border)`}
+          >
+            {VAT_OPTIONS.map((o) => (
+              <option key={o.bp} value={o.bp}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2017,14 +2067,23 @@ function TranslationsTab({
     });
   }
 
-  // English defaults for placeholder hints
-  const enDefaults = strings["en"] ?? {};
+  // Each placeholder shows what the site uses for a blank field: the default
+  // language's text, then English (as in site/src/_data/i18n.js). English
+  // itself never falls back, so it shows its own text.
+  function fallback(key: string): string {
+    const en = strings["en"]?.[key] ?? "";
+    if (currentLang === "en" || currentLang === defaultLang) return en;
+    return strings[defaultLang]?.[key] || en;
+  }
+  const defaultLabel =
+    langs.find((l) => l.code === defaultLang)?.label ?? defaultLang;
 
   return (
     <div className="space-y-6">
       <p className="text-sm text-(--color-muted)">
         Translate the built-in page labels, buttons, and messages for each
-        language. Leave a field blank to fall back to English.
+        language. A blank field uses the default language ({defaultLabel})
+        text, shown greyed out, and English when that is blank too.
       </p>
 
       {/* Language tabs */}
@@ -2064,7 +2123,7 @@ function TranslationsTab({
                 <input
                   type="text"
                   value={strings[currentLang]?.[key] ?? ""}
-                  placeholder={enDefaults[key] ?? ""}
+                  placeholder={fallback(key)}
                   onChange={(e) => set(key, e.target.value)}
                   className="col-span-2 px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
                 />

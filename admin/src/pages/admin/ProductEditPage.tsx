@@ -187,9 +187,9 @@ function ProductForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Stock (shop service only, saved variants only) ──
+  // ── Stock (while selling only, saved variants only) ──
   const { data: shopConfig } = useShopConfig();
-  const commerce = !!shopConfig?.commerce;
+  const commerce = !!shopConfig?.selling;
   const productId = existing?.id ?? 0;
   const stockKey = ["admin", "shop", "stock", productId];
   const stockQuery = useQuery({

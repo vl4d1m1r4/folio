@@ -1,5 +1,6 @@
 /**
- * Shop config: { catalog, commerce, currency, default_vat_rate_bp }.
+ * Shop config: { catalog, commerce, selling, currency, default_vat_rate_bp }.
+ * selling (cart, checkout and orders on the site) implies catalog and commerce.
  * Falls back to a disabled catalog with MKD on any failure, and to MKD when
  * the currency is not a 3-letter ISO code (Intl would throw on every price).
  * The fetch is memoised: products.js and product_categories.js reuse it.
@@ -18,6 +19,7 @@ async function load() {
   const fallback = {
     catalog: false,
     commerce: false,
+    selling: false,
     currency: "MKD",
     default_vat_rate_bp: 1800,
   };
@@ -28,6 +30,7 @@ async function load() {
     return {
       catalog: data?.catalog === true,
       commerce: data?.commerce === true,
+      selling: data?.selling === true,
       currency:
         typeof data?.currency === "string" && CURRENCY_RE.test(data.currency)
           ? data.currency

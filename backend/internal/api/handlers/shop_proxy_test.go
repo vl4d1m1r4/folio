@@ -206,7 +206,7 @@ func guardedShopEcho(cfg CommerceConfig) *echo.Echo {
 			return c.JSON(http.StatusForbidden, map[string]string{"error": "guarded"})
 		}
 	}
-	RegisterShopRoutes(e, admin, cfg, nil, nil, guard)
+	RegisterShopRoutes(e, admin, cfg, nil, nil, nil, guard)
 	return e
 }
 
@@ -329,7 +329,7 @@ func TestShopProxy_AddToCartIsRateLimited(t *testing.T) {
 			return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "limited"})
 		}
 	}
-	RegisterShopRoutes(e, admin, f.config(t), nil, cartLimit)
+	RegisterShopRoutes(e, admin, f.config(t), nil, nil, cartLimit)
 
 	rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/api/cart/items", strings.NewReader("{}")))
 	if rec.Code != http.StatusTooManyRequests {
@@ -350,6 +350,50 @@ func TestShopProxy_AddToCartIsRateLimited(t *testing.T) {
 	} {
 		if rec := serve(e, httptest.NewRequest(r.method, r.target, strings.NewReader("{}"))); rec.Code != http.StatusOK {
 			t.Errorf("%s %s: status = %d, want 200", r.method, r.target, rec.Code)
+		}
+	}
+}
+
+// selling needs commerce, the catalog and the "Sell online" switch; the
+// public shop API is closed (404 shop_closed) unless the last two are on.
+func TestSelling_FlagAndShopOpen(t *testing.T) {
+	cases := []struct {
+		shop     string
+		commerce bool
+		selling  bool
+	}{
+		{`{"catalog_enabled":true,"selling_enabled":true,"currency":"MKD"}`, true, true},
+		{`{"catalog_enabled":true,"selling_enabled":true,"currency":"MKD"}`, false, false},
+		{`{"catalog_enabled":true,"currency":"MKD"}`, true, false},
+		{`{"catalog_enabled":false,"selling_enabled":true,"currency":"MKD"}`, true, false},
+	}
+	for _, c := range cases {
+		h, repo := newProductsTestHandler(t)
+		h.SetCommerceEnabled(c.commerce)
+		if err := repo.SetSetting(t.Context(), "shop", c.shop); err != nil {
+			t.Fatal(err)
+		}
+		rec := call(t, h.GetShopConfig, http.MethodGet, "/config/shop", nil, nil)
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["selling"] != c.selling {
+			t.Errorf("%s commerce=%v: selling = %v, want %v", c.shop, c.commerce, body["selling"], c.selling)
+		}
+
+		open := c.selling || !c.commerce // ShopOpen ignores commerce: it only runs when commerce does
+		next := func(c echo.Context) error { return c.NoContent(http.StatusNoContent) }
+		rec = call(t, ShopOpen(repo)(next), http.MethodGet, "/shop/api/cart", nil, nil)
+		wantCode := http.StatusNotFound
+		if open {
+			wantCode = http.StatusNoContent
+		}
+		if rec.Code != wantCode {
+			t.Errorf("%s: ShopOpen status = %d, want %d", c.shop, rec.Code, wantCode)
+		}
+		if rec.Code == http.StatusNotFound && !strings.Contains(rec.Body.String(), `"code":"shop_closed"`) {
+			t.Errorf("%s: closed body = %s", c.shop, rec.Body.String())
 		}
 	}
 }

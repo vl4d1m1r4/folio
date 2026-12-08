@@ -177,7 +177,7 @@ export default function (eleventyConfig) {
   // copied whole, so drop them from the output while the shop is off.
   eleventyConfig.on("eleventy.after", async ({ directories }) => {
     const shop = await shopData();
-    if (shop.catalog && shop.commerce) return;
+    if (shop.selling) return;
     for (const f of ["shop.js", "shop-core.js"]) {
       fs.rmSync(path.join(directories.output, "site-assets", f), { force: true });
     }

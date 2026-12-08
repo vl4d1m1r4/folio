@@ -7,7 +7,7 @@ pagination:
 ---
 {#- The checkout page. The form is server-rendered; shop.js fills the country
     list and the order summary, and submits the order (cash on delivery).
-    Emitted only with the catalog and commerce on (checkout.11tydata.js). -#}
+    Emitted only while the shop is selling (checkout.11tydata.js). -#}
 {% extends "layouts/base.njk" %}
 
 {% set langCode = lang.code %}

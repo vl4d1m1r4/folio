@@ -115,13 +115,13 @@ export function WysiwygShell({
     enabled: catalogEnabled,
     staleTime: 60_000,
   });
-  // Public /config/shop: the Shop palette (cart icon, buy box) needs commerce.
+  // Public /config/shop: the Shop palette (cart icon, buy box) needs selling.
   const { data: shopConfig } = useQuery({
     queryKey: ["shopConfig"],
     queryFn: api.getShopConfig,
     staleTime: 60_000,
   });
-  const commerceEnabled = !!shopConfig?.commerce;
+  const commerceEnabled = !!shopConfig?.selling;
   const categoryNames = useMemo(() => {
     const out: Record<number, string> = {};
     for (const cat of productCategories ?? []) {

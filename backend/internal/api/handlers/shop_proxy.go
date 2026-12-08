@@ -33,12 +33,15 @@ const (
 // writes), POST /shop/api/cart/items with cartLimit as well (each add can
 // create a cart row), POST /shop/api/checkout with checkoutGuards as well,
 // and /shop/* on the admin group, which must already apply sameOrigin and
-// the JWT check. A nil sameOrigin or cartLimit is skipped (tests).
+// the JWT check. open (ShopOpen) runs first on every public route. A nil
+// open, sameOrigin or cartLimit is skipped (tests).
 func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
-	sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
+	open, sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
 	var base []echo.MiddlewareFunc
-	if sameOrigin != nil {
-		base = append(base, sameOrigin)
+	for _, m := range []echo.MiddlewareFunc{open, sameOrigin} {
+		if m != nil {
+			base = append(base, m)
+		}
 	}
 	with := func(extra ...echo.MiddlewareFunc) []echo.MiddlewareFunc {
 		out := append([]echo.MiddlewareFunc{}, base...)

@@ -40,7 +40,7 @@
     <script src="{{ "/site-assets/animations.js" | assetUrl }}" defer></script>
     <script src="{{ "/site-assets/slideshow.js" | assetUrl }}" defer></script>
     <script src="{{ "/site-assets/gallery.js" | assetUrl }}" defer></script>
-    {% if shop.catalog and shop.commerce %}{% include "partials/shop-strings.njk" %}{% endif %}
+    {% if shop.selling %}{% include "partials/shop-strings.njk" %}{% endif %}
     {# Settings → Custom Code: site-only HTML, global JS, then one folio:render #}
     {% if customCode.site_html %}{{ customCode.site_html | safe }}{% endif %}
     {% if customCode.js %}<script id="folio-custom-js">{{ customCode.js | safe }}</script>{% endif %}

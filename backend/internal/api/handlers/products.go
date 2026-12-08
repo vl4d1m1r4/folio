@@ -45,7 +45,10 @@ func NewProductsHandler(repo *models.Repository, cfg *config.Config) *ProductsHa
 
 // shopSettings is the parsed "shop" setting.
 type shopSettings struct {
-	CatalogEnabled   bool   `json:"catalog_enabled"`
+	CatalogEnabled bool `json:"catalog_enabled"`
+	// SellingEnabled turns on cart, checkout and orders on the site; it
+	// needs the catalog and the commerce service as well.
+	SellingEnabled   bool   `json:"selling_enabled"`
 	Currency         string `json:"currency"`
 	DefaultVATRateBP int    `json:"default_vat_rate_bp"`
 	// OwnerEmail receives new-order emails; empty falls back to the site's
@@ -75,6 +78,25 @@ func loadShopSettings(ctx context.Context, repo *models.Repository) shopSettings
 		parsed.Currency = s.Currency
 	}
 	return parsed
+}
+
+// Selling reports whether buyers can use the shop: the catalog and the
+// "Sell online" switch are both on. Commerce itself is checked by the caller.
+func (s shopSettings) Selling() bool { return s.CatalogEnabled && s.SellingEnabled }
+
+// ShopOpen answers the public shop API with 404 shop_closed while selling is
+// off, so a page built before the switch can't still place an order.
+func ShopOpen(repo *models.Repository) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			if !loadShopSettings(c.Request().Context(), repo).Selling() {
+				return c.JSON(http.StatusNotFound, map[string]string{
+					"error": "the shop is not taking orders", "code": "shop_closed",
+				})
+			}
+			return next(c)
+		}
+	}
 }
 
 // currencyRe matches an ISO 4217 code as stored (uppercase).
@@ -508,6 +530,7 @@ func (h *ProductsHandler) GetShopConfig(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"catalog":             s.CatalogEnabled,
 		"commerce":            h.commerceEnabled,
+		"selling":             h.commerceEnabled && s.CatalogEnabled && s.SellingEnabled,
 		"currency":            s.Currency,
 		"default_vat_rate_bp": s.DefaultVATRateBP,
 	})

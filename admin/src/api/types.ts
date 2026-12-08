@@ -359,12 +359,18 @@ export interface ProductCategory {
 /** Public GET /config/shop. */
 export interface ShopConfig {
   catalog: boolean;
+  /** The commerce service runs (Orders, Shop settings). */
   commerce: boolean;
+  /** Buyers can order: commerce, the catalog and "Sell online" are all on. */
+  selling: boolean;
   currency: string;
   default_vat_rate_bp: number;
 }
 export interface ShopSettings {
   catalog_enabled: boolean;
+  /** "Sell online": cart, checkout and orders on the site. Needs the
+   *  catalog and the commerce service. */
+  selling_enabled?: boolean;
   currency: string;
   default_vat_rate_bp: number;
   /** Receives new-order emails; empty falls back to the site's contact email. */
