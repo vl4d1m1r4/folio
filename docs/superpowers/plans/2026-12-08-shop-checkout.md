@@ -442,7 +442,7 @@ Route registration, only when enabled, before the static catch-all:
 
 **Files:**
 - Create: `backend/internal/commerce/signature.go` (+ test), `backend/internal/shopmail/shopmail.go` (+ test), `backend/internal/api/handlers/commerce_events.go` (+ test), `backend/internal/db/migrations/007_commerce_events.sql`
-- Modify: `backend/cmd/server/main.go` (route; log-only email sender when none is configured; ui_strings seed), `backend/internal/api/handlers/products.go` (`shopSettings.OwnerEmail`), `backend/internal/api/handlers/settings.go` (validate `owner_email`), `site/src/_data/i18n.js`, admin Translations keys in `SettingsPage.tsx`
+- Modify: `backend/internal/services/email_service.go` (skipped-send log line), `backend/cmd/server/main.go` (route; ui_strings seed), `backend/internal/api/handlers/products.go` (`shopSettings.OwnerEmail`), `backend/internal/api/handlers/settings.go` (validate `owner_email`), `site/src/_data/i18n.js`, admin Translations keys in `SettingsPage.tsx`
 
 **Interfaces:**
 - `commerce.Verify(secret, timestamp, signature string, body []byte, now time.Time) error` checks the 300 s skew and compares in constant time.
@@ -458,7 +458,7 @@ Route registration, only when enabled, before the static catch-all:
 - Owner address: `shop.owner_email` (new optional field, validated like the checkout email, 422 `"owner email is not a valid address"`), falling back to `config.ContactEmail`. With neither set, no owner email.
 - `shopmail.Render(kind string, order Order, strings map[string]string) (subject, html string)`, where `kind` ∈ `confirmation|owner|shipped|cancelled`. `strings` is the order language's `ui_strings` merged over the English defaults. The body lists the lines (title, qty, line total), shipping, total, "incl. VAT" amount and the shipping address, all HTML-escaped.
 - `shopmail.FormatMoney(minor int64, currency string) string`: `"1,200 MKD"` when the minor part is 0, else `"1,200.50 MKD"`.
-- When no email provider is configured, `main.go` uses a sender that logs `[email skipped] to=<addr> subject=<subject>` and returns nil.
+- When the configured provider has no credentials (SMTP without host, Microsoft Graph without tenant and client id), both senders log `[email skipped] to=<addr> subject=<subject>` and return nil, replacing today's `[email] … not configured — skipping send` lines. Bodies are never logged, since they hold buyer addresses. This applies to contact and newsletter emails too, so it also shows in the production logs. Test: `TestSendEmail_UnconfiguredLogsRecipientAndSubject` for both senders (capture `log` output).
 - New `ui_strings` (English):
 
 | Key | English value |
@@ -659,6 +659,7 @@ Route registration, only when enabled, before the static catch-all:
   - A status filter (all + each status, labelled in English as in the table below) and search.
   - Table columns: number, date, buyer, email, total (`formatPrice`), status badge, payment.
   - Pagination as `ArticlesPage`. Each row links to the detail page.
+  - When email is not configured (`settings.email_status.configured` from the admin settings GET, which the Settings page already reads), a warning banner: `Order emails are not being sent. Configure email (SMTP or Microsoft Graph) to send confirmations to buyers and new-order alerts to you.` The same banner shows on the Shop settings page.
 - **Order detail page:**
   - Lines with VAT per line, then subtotal, shipping (with its VAT), VAT total and total.
   - Buyer, address, note, payment method.
