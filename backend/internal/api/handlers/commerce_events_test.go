@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -436,5 +437,43 @@ func TestCommerceEvents_SendsHaveDeadline(t *testing.T) {
 		if l <= 0 || l > 9*time.Second {
 			t.Fatalf("send deadline in %v, want (0, 9s]", l)
 		}
+	}
+}
+
+// expiringSender reports success only once the send deadline has passed, as
+// a provider that accepts the message at the last moment.
+type expiringSender struct{ n int }
+
+func (e *expiringSender) SendEmail(ctx context.Context, _, _, _ string) error {
+	<-ctx.Done()
+	e.n++
+	return nil
+}
+
+// A send that uses up the whole budget is still recorded, so redeliveries
+// never send it again: each email goes out exactly once in all.
+func TestCommerceEvents_RecordsAfterSendBudgetSpent(t *testing.T) {
+	old := eventSendTimeout
+	eventSendTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { eventSendTimeout = old })
+
+	h, repo, _, _ := newEventsTestHandler(t)
+	es := &expiringSender{}
+	h.email = es
+	setOwner(t, repo, "owner@example.com")
+	body := eventJSON("evt_late", "order.created", nil, orderJSON("en", "cod"))
+	ok := false
+	for i := 0; i < 3 && !ok; i++ {
+		rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret)
+		ok = rec.Code == http.StatusOK
+	}
+	if !ok {
+		t.Fatal("event never handled in 3 deliveries")
+	}
+	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "duplicate") {
+		t.Fatalf("redelivery = %d %s, want 200 duplicate", rec.Code, rec.Body.String())
+	}
+	if es.n != 2 {
+		t.Fatalf("sends = %d, want 2 (buyer and owner, once each)", es.n)
 	}
 }

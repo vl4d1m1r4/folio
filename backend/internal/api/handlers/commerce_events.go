@@ -34,7 +34,12 @@ const maxEventBody = 1 << 20
 // eventSendTimeout bounds the emails of one delivery. It stays below
 // commerce's 10 s client timeout so a slow mail provider fails this delivery
 // (and commerce retries) instead of overlapping with the retry.
-const eventSendTimeout = 8 * time.Second
+var eventSendTimeout = 8 * time.Second // var so tests can shorten it
+
+// bookkeepingTimeout bounds the writes that record a sent email or a handled
+// event. They run on a fresh deadline, so a send that used up
+// eventSendTimeout can still be recorded.
+const bookkeepingTimeout = 2 * time.Second
 
 // CommerceEventsHandler receives commerce's signed order events and sends
 // the order emails.
@@ -130,18 +135,32 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 			log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
 			return respondError(c, http.StatusBadGateway, "could not send email")
 		}
-		if err := h.repo.MarkCommerceEventEmailSent(ctx, ev.ID, m.kind); err != nil {
+		// Bookkeeping gets its own short deadline: the send budget may be
+		// spent by now, and a failed mark would resend this email on retry.
+		if err := h.markEmailSent(ctx, ev.ID, m.kind); err != nil {
 			// The email went out; a retry would send it again.
 			log.Printf("[commerce] event %s: record %s email: %v", ev.ID, m.kind, err)
 			return respondError(c, http.StatusInternalServerError, "could not record email")
 		}
 	}
 
-	if err := h.repo.RecordCommerceEvent(ctx, ev.ID, ev.Type, h.now()); err != nil {
+	if err := h.recordEvent(ctx, ev); err != nil {
 		log.Printf("[commerce] event %s: record id: %v", ev.ID, err)
 		return respondError(c, http.StatusInternalServerError, "could not record event")
 	}
 	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *CommerceEventsHandler) markEmailSent(ctx context.Context, id, kind string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bookkeepingTimeout)
+	defer cancel()
+	return h.repo.MarkCommerceEventEmailSent(ctx, id, kind)
+}
+
+func (h *CommerceEventsHandler) recordEvent(ctx context.Context, ev commerce.Event) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bookkeepingTimeout)
+	defer cancel()
+	return h.repo.RecordCommerceEvent(ctx, ev.ID, ev.Type, h.now())
 }
 
 // emailLang is the language of one email: the buyer's order language, or
