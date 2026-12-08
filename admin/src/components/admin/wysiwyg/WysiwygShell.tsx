@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   type ReactNode,
 } from "react";
 import type {
@@ -14,6 +15,8 @@ import type {
   PageBlock,
   SocialLink,
 } from "../../../api/types";
+import { useQuery } from "@tanstack/react-query";
+import { adminApi } from "../../../api/client";
 import { Canvas } from "./Canvas";
 import { LeftSidebar } from "./LeftSidebar";
 import { InspectorPanel } from "./InspectorPanel";
@@ -105,6 +108,23 @@ export function WysiwygShell({
   catalogEnabled = false,
   shopCurrency,
 }: WysiwygShellProps) {
+  // Category names for the product-grid badge (fetched here, never in the iframe)
+  const { data: productCategories } = useQuery({
+    queryKey: ["admin", "product-categories"],
+    queryFn: adminApi.listProductCategories,
+    enabled: catalogEnabled,
+    staleTime: 60_000,
+  });
+  const categoryNames = useMemo(() => {
+    const out: Record<number, string> = {};
+    for (const cat of productCategories ?? []) {
+      const t =
+        cat.translations.find((tr) => tr.lang_code === activeLang) ??
+        cat.translations[0];
+      if (t) out[cat.id] = t.name;
+    }
+    return out;
+  }, [productCategories, activeLang]);
   // Fall back to themeVars — they have the same `--color-*` key structure
   const themeColors = themeColorsProp ?? themeVars;
   const stableNavSnapshot = navSnapshot ?? EMPTY_NAV_SNAPSHOT;
@@ -622,6 +642,7 @@ export function WysiwygShell({
           articleCtx={articleCtx ?? undefined}
           productCtx={productCtx ?? undefined}
           shopCurrency={shopCurrency}
+          categoryNames={categoryNames}
         />
 
         <div className={panelWrapperClass("right", rightOpen, isMobile)}>

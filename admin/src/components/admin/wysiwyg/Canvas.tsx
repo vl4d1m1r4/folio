@@ -39,6 +39,8 @@ interface CanvasProps {
   productCtx?: ProductCtx;
   /** Shop currency for mock product prices (product grids / standalone cards). */
   shopCurrency?: string;
+  /** Product category names by id (product-grid source badge). */
+  categoryNames?: Record<number, string>;
   navSnapshot?: NavSnapshot;
   animating?: boolean;
   /** Settings → Custom Code: CSS + JS applied in the preview (site_html never is). */
@@ -63,6 +65,7 @@ export function Canvas({
   articleCtx,
   productCtx,
   shopCurrency,
+  categoryNames,
   navSnapshot = {},
   animating = false,
   customCode,
@@ -152,6 +155,7 @@ export function Canvas({
       customCode,
       productCtx,
       shopCurrency,
+      categoryNames,
     );
   }
 
@@ -169,6 +173,7 @@ export function Canvas({
       customCode,
       productCtx,
       shopCurrency,
+      categoryNames,
     );
     setSrcdocVersion((v) => v + 1);
   }, [customJs]);
@@ -191,6 +196,7 @@ export function Canvas({
       articleCtx,
       productCtx,
       shopCurrency,
+      categoryNames,
     );
     // Always keep the latest HTML: a srcdoc reload (custom JS change) replays
     // it in handleLoad, even after an inline edit skipped the push below.
@@ -202,7 +208,7 @@ export function Canvas({
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage({ type: "updateBlocks", html }, "*");
-  }, [blocks, activeLang, mode, navSnapshot, articleCtx, productCtx, shopCurrency]);
+  }, [blocks, activeLang, mode, navSnapshot, articleCtx, productCtx, shopCurrency, categoryNames]);
 
   // Mirror selectedBlockId into iframe
   useEffect(() => {

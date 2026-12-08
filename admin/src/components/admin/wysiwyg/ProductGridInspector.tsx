@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { adminApi } from "../../../api/client";
 import type {
   BlockType,
+  Language,
   PaginatedProducts,
   ProductCategory,
 } from "../../../api/types";
@@ -23,6 +24,7 @@ export function ProductGridInspector({
 }: ProductGridInspectorProps) {
   const source = (c.source as string) || "latest";
 
+  const defaultLang = useDefaultLang();
   const { data: categories = [] } = useQuery<ProductCategory[]>({
     queryKey: ["admin", "product-categories"],
     queryFn: adminApi.listProductCategories,
@@ -65,24 +67,29 @@ export function ProductGridInspector({
           <div>
             <label className="block text-xs font-medium mb-1">Category</label>
             <select
-              value={(c.category_slug as string) ?? ""}
-              onChange={(e) => onConfigChange("category_slug", e.target.value)}
+              value={c.category_id != null ? String(c.category_id) : ""}
+              onChange={(e) => {
+                onConfigChange(
+                  "category_id",
+                  e.target.value ? Number(e.target.value) : null,
+                );
+                // Drop the legacy slug binding once an id is chosen
+                if (c.category_slug) onConfigChange("category_slug", "");
+              }}
               className={sel}
             >
-              <option value="">— Choose a category —</option>
-              {categories.map((cat) => {
-                const t = cat.translations[0];
-                if (!t) return null;
-                return (
-                  <option key={cat.id} value={t.slug}>
-                    {t.name}
-                  </option>
-                );
-              })}
+              <option value="">
+                {!c.category_id && c.category_slug
+                  ? `Slug: ${c.category_slug as string}`
+                  : "— Choose a category —"}
+              </option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {defaultName(cat.translations, defaultLang)?.name ??
+                    `Category #${cat.id}`}
+                </option>
+              ))}
             </select>
-            <p className="text-[11px] text-(--color-muted) mt-1">
-              Matched by the category slug in each language.
-            </p>
           </div>
         )}
         <div>
@@ -170,6 +177,23 @@ export function ProductGridInspector({
   );
 }
 
+/** Code of the site's default language. */
+function useDefaultLang(): string {
+  const { data: languages = [] } = useQuery<Language[]>({
+    queryKey: ["languages"],
+    queryFn: adminApi.getLanguages,
+  });
+  return languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
+}
+
+/** The default-language translation, else the first. */
+function defaultName<T extends { lang_code: string }>(
+  translations: T[],
+  lang: string,
+): T | undefined {
+  return translations.find((t) => t.lang_code === lang) ?? translations[0];
+}
+
 // ── Product card ──────────────────────────────────────────────────────────────
 
 // Product field types that can live inside a product-card
@@ -204,12 +228,8 @@ export function ProductCardInspector({
     staleTime: 60_000,
   });
 
-  const productOptions: { slug: string; title: string }[] = [];
-  for (const p of productsData?.items ?? []) {
-    for (const t of p.translations) {
-      productOptions.push({ slug: t.slug, title: `${t.title} (${t.lang_code})` });
-    }
-  }
+  const defaultLang = useDefaultLang();
+  const products = productsData?.items ?? [];
 
   const existingFieldTypes = new Set((children ?? []).map((ch) => ch.type));
 
@@ -231,14 +251,26 @@ export function ProductCardInspector({
           Standalone product
         </label>
         <select
-          value={(c.productSlug as string) ?? ""}
-          onChange={(e) => onConfigChange("productSlug", e.target.value || null)}
+          value={c.productId != null ? String(c.productId) : ""}
+          onChange={(e) => {
+            onConfigChange(
+              "productId",
+              e.target.value ? Number(e.target.value) : null,
+            );
+            // Drop the legacy slug binding once an id is chosen
+            if (c.productSlug) onConfigChange("productSlug", null);
+          }}
           className={sel}
         >
-          <option value="">— None (use grid data) —</option>
-          {productOptions.map((opt) => (
-            <option key={`${opt.slug}-${opt.title}`} value={opt.slug}>
-              {opt.title}
+          <option value="">
+            {!c.productId && c.productSlug
+              ? `Slug: ${c.productSlug as string}`
+              : "— None (use grid data) —"}
+          </option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {defaultName(p.translations, defaultLang)?.title ??
+                `Product #${p.id}`}
             </option>
           ))}
         </select>

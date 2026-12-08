@@ -463,7 +463,9 @@ export function applyProductGridDefaults(
   config: Record<string, unknown>,
 ): void {
   config.source = "latest"; // "latest" | "featured" | "category"
-  config.category_slug = ""; // used when source="category"
+  // Used when source="category". An id, not a slug: slugs differ per language.
+  // (Older layouts may carry category_slug instead; the site falls back to it.)
+  config.category_id = null;
   config.max_count = 6;
   config.grid_cols = 3;
   config.gap = 6;
@@ -478,8 +480,9 @@ export function applyProductCardDefaults(
   // Same container layout as an article card
   applyArticleCardDefaults(config);
   delete config.articleSlug;
-  // Standalone product binding — slug of the product to show when not inside a grid
-  config.productSlug = null;
+  // Standalone product binding — id of the product to show when not inside a
+  // grid (older layouts may carry productSlug instead; the site falls back to it)
+  config.productId = null;
 }
 
 export function applyProductImageDefaults(

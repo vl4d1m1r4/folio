@@ -58,6 +58,7 @@ export function buildSrcdoc(
   customCode?: CustomCode,
   productCtx?: ProductCtx,
   shopCurrency?: string,
+  categoryNames?: Record<number, string>,
 ): string {
   const themeStyle = canvasThemeCss(themeVars);
   const customCss = escapeStyleContent(customCode?.css ?? "");
@@ -72,6 +73,7 @@ export function buildSrcdoc(
     articleCtx,
     productCtx,
     shopCurrency,
+    categoryNames,
   );
 
   return `<!DOCTYPE html>
@@ -179,9 +181,11 @@ export function renderBlocksHtml(
   articleCtx?: ArticleCtx,
   productCtx?: ProductCtx,
   shopCurrency?: string,
+  categoryNames?: Record<number, string>,
 ): string {
-  // Rendering is synchronous, so the mock product prices can read this.
+  // Rendering is synchronous, so the mock prices and the grid badge read these.
   renderCurrency = shopCurrency || "MKD";
+  renderCategoryNames = categoryNames ?? {};
   return [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
@@ -1173,6 +1177,8 @@ export interface ProductCtx {
 
 /** Shop currency for the mock prices; set by renderBlocksHtml. */
 let renderCurrency = "MKD";
+/** Product category names by id (grid source badge); set by renderBlocksHtml. */
+let renderCategoryNames: Record<number, string> = {};
 
 const MOCK_PRODUCTS: {
   title: string;
@@ -1518,7 +1524,12 @@ function productGridToHtml(
     source === "featured"
       ? "Featured"
       : source === "category"
-        ? `Category: ${c.category_slug ?? ""}`
+        ? `Category: ${
+            c.category_id
+              ? (renderCategoryNames[Number(c.category_id)] ??
+                `#${c.category_id}`)
+              : (c.category_slug ?? "")
+          }`
         : "Latest";
 
   const cardTemplate = [...(block.children ?? [])]
