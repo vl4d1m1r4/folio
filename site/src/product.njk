@@ -46,6 +46,10 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
   {%- set _productCtx = product -%}
   {%- set _productHero = true -%}
   {% for block in _productSections %}
+    {#- A grid block's per-item `set` writes back to this frame, so restore
+        the page's own context before every block. -#}
+    {%- set _productCtx = product -%}
+    {%- set _productHero = true -%}
     {% if block.type === "hero" %}
       {% set b = block %}
       {% include "partials/blocks/hero.njk" %}

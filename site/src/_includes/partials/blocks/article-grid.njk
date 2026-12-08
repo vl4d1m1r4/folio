@@ -32,6 +32,10 @@
   {%- endif -%}
 {%- endfor -%}
 
+{#- Each item sets _articleCtx/_articleHero, and those writes reach the
+    caller's frame; restore them after the loop. -#}
+{%- set _gSavedCtx = _articleCtx -%}
+{%- set _gSavedHero = _articleHero -%}
 <section class="pt-{{ _gPt }} pb-{{ _gPb }}">
   <div class="max-w-5xl mx-auto px-6">
     {%- if _gShowViewAll and _gridArticles | length -%}
@@ -53,3 +57,5 @@
     </div>
   </div>
 </section>
+{%- set _articleCtx = _gSavedCtx -%}
+{%- set _articleHero = _gSavedHero -%}

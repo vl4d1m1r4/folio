@@ -41,6 +41,11 @@
   {%- endif -%}
 {%- endfor -%}
 
+{#- Each item sets _productCtx/_productHero, and those writes reach the
+    caller's frame; restore them after the loop. -#}
+{%- set _gSavedCtx = _productCtx -%}
+{%- set _gSavedHero = _productHero -%}
+
 <section class="pt-{{ _gPt }} pb-{{ _gPb }}">
   <div class="max-w-5xl mx-auto px-6">
     {%- if _gShowViewAll and _gridProducts | length -%}
@@ -62,3 +67,5 @@
     </div>
   </div>
 </section>
+{%- set _productCtx = _gSavedCtx -%}
+{%- set _productHero = _gSavedHero -%}

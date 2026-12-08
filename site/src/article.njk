@@ -54,6 +54,10 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
   {#- The article-image block renders this page's own cover as the hero image. -#}
   {%- set _articleHero = true -%}
   {% for block in _articleSections %}
+    {#- A grid block's per-item `set` writes back to this frame, so restore
+        the page's own context before every block. -#}
+    {%- set _articleCtx = article -%}
+    {%- set _articleHero = true -%}
     {% if block.type === "hero" %}
       {% set b = block %}
       {% include "partials/blocks/hero.njk" %}
