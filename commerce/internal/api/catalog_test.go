@@ -48,7 +48,7 @@ func internal(t *testing.T, e *echo.Echo, method, target string, body any) *http
 
 func variant(id int64, sku string) map[string]any {
 	return map[string]any{"variant_id": id, "sku": sku, "titles": map[string]string{"en": "Tee — " + sku},
-		"price_minor": 120000, "sale_price_minor": nil, "vat_rate_bp": 1800, "enabled": true, "published": true}
+		"price_minor": 120000, "sale_price_minor": nil, "vat_rate_bp": 1800, "enabled": true, "published_at": "2026-01-01T00:00:00Z"}
 }
 
 func catalogIDs(t *testing.T, st *store.Store) []int64 {
@@ -99,6 +99,15 @@ func TestPutProduct_ReplacesVariantsKeepsStock(t *testing.T) {
 	var onHand int
 	if err := st.DB.QueryRow(`SELECT on_hand FROM stock WHERE variant_id=41`).Scan(&onHand); err != nil || onHand != 5 {
 		t.Fatalf("stock row for 41: on_hand %d, err %v", onHand, err)
+	}
+
+	// A bad publish time is rejected.
+	bad := variant(40, "M")
+	bad["published_at"] = "yesterday"
+	rec = internal(t, e, http.MethodPut, "/internal/catalog/products/12",
+		map[string]any{"product_id": 12, "variants": []any{bad}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("bad published_at: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// Mismatched id in body.

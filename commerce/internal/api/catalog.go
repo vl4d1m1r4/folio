@@ -41,6 +41,9 @@ func validateProduct(p store.CatalogProduct) string {
 		if v.VATRateBP < 0 || v.VATRateBP > 10000 {
 			return "invalid VAT rate"
 		}
+		if !store.ValidPublishedAt(v.PublishedAt) {
+			return "published_at must be an RFC3339 time"
+		}
 	}
 	return ""
 }

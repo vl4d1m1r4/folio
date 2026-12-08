@@ -281,14 +281,7 @@ func (h *ProductsHandler) CreateProduct(c echo.Context) error {
 	if created.PublishedAt != nil {
 		warning = h.rebuildAndWait()
 	}
-	if syncErr != nil {
-		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
-	}
-	type resp struct {
-		*models.Product
-		RebuildWarning string `json:"rebuild_warning,omitempty"`
-	}
-	return c.JSON(http.StatusCreated, resp{Product: created, RebuildWarning: warning})
+	return productSaved(c, http.StatusCreated, created, warning, syncErr)
 }
 
 // UpdateProduct — PUT /admin/products/:id
@@ -341,14 +334,25 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 	if existing.PublishedAt != nil || updated.PublishedAt != nil {
 		warning = h.rebuildAndWait()
 	}
-	if syncErr != nil {
-		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
-	}
+	return productSaved(c, http.StatusOK, updated, warning, syncErr)
+}
+
+// productSaved writes the response for a stored product. When the commerce
+// push failed it is a 502 that still carries the saved product, so the editor
+// can pick up its id and updated_at.
+func productSaved(c echo.Context, status int, p *models.Product, warning string, syncErr error) error {
 	type resp struct {
 		*models.Product
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusOK, resp{Product: updated, RebuildWarning: warning})
+	body := resp{Product: p, RebuildWarning: warning}
+	if syncErr != nil {
+		return c.JSON(http.StatusBadGateway, struct {
+			Error   string `json:"error"`
+			Product resp   `json:"product"`
+		}{syncFailedMessage(syncErr), body})
+	}
+	return c.JSON(status, body)
 }
 
 // DeleteProduct — DELETE /admin/products/:id
@@ -374,7 +378,7 @@ func (h *ProductsHandler) DeleteProduct(c echo.Context) error {
 		warning = h.rebuildAndWait()
 	}
 	if syncErr != nil {
-		return respondError(c, http.StatusBadGateway, syncFailedMessage(syncErr))
+		return respondError(c, http.StatusBadGateway, deleteSyncFailedMessage(syncErr))
 	}
 	if warning != "" {
 		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})

@@ -31,7 +31,7 @@ func TestOpen_AppliesMigrationsAndSeeds(t *testing.T) {
 	}
 	var m int
 	d.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&m)
-	if m != 1 {
+	if m != 2 {
 		t.Fatalf("schema_migrations rows = %d", m)
 	}
 }

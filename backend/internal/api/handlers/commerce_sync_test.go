@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 type fakeSyncer struct {
 	mu       sync.Mutex
 	err      error
+	failN    int // when err is nil, the first failN PutCatalog calls fail
 	puts     []commerce.CatalogProduct
 	deletes  []int64
 	catalogs []fakeCatalog
@@ -45,13 +47,11 @@ func (f *fakeSyncer) PutCatalog(_ context.Context, currency string, ps []commerc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.catalogs = append(f.catalogs, fakeCatalog{currency, ps})
+	if f.err == nil && f.failN > 0 {
+		f.failN--
+		return errors.New("not yet")
+	}
 	return f.err
-}
-
-func (f *fakeSyncer) calls() int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return len(f.puts) + len(f.deletes) + len(f.catalogs)
 }
 
 func TestBuildCatalogProduct_TitlesAndFallback(t *testing.T) {
@@ -79,8 +79,9 @@ func TestBuildCatalogProduct_TitlesAndFallback(t *testing.T) {
 	if v.Titles["en"] != "Tee — M" || v.Titles["mk"] != "Маица — M" {
 		t.Errorf("titles = %v", v.Titles)
 	}
+	wantPub := past.UTC().Format(time.RFC3339)
 	if v.VariantID != 40 || v.SKU != "TEE-M" || v.PriceMinor != 1000 || v.SalePriceMinor == nil ||
-		*v.SalePriceMinor != 900 || v.VATRateBP != 1800 || !v.Enabled || !v.Published {
+		*v.SalePriceMinor != 900 || v.VATRateBP != 1800 || !v.Enabled || v.PublishedAt == nil || *v.PublishedAt != wantPub {
 		t.Errorf("variant = %+v", v)
 	}
 
@@ -95,16 +96,17 @@ func TestBuildCatalogProduct_TitlesAndFallback(t *testing.T) {
 		t.Errorf("titles = %v", got.Variants[0].Titles)
 	}
 
-	// Simple product: no suffix. Future or nil publish date: not published.
-	future := time.Now().Add(time.Hour)
+	// Simple product: no suffix. A future publish time is sent as is (commerce
+	// compares it at read time), in UTC; a draft sends null.
+	future := time.Date(2027, 3, 1, 10, 0, 0, 0, time.FixedZone("CET", 3600))
 	p.Options, p.Variants[0].ValueKeys, p.PublishedAt = nil, nil, &future
 	got = buildCatalogProduct(p, []string{"en"}, "en")
-	if got.Variants[0].Titles["en"] != "Tee" || got.Variants[0].Published {
+	if pa := got.Variants[0].PublishedAt; got.Variants[0].Titles["en"] != "Tee" || pa == nil || *pa != "2027-03-01T09:00:00Z" {
 		t.Errorf("simple future = %+v", got.Variants[0])
 	}
 	p.PublishedAt = nil
-	if buildCatalogProduct(p, []string{"en"}, "en").Variants[0].Published {
-		t.Error("draft is published")
+	if buildCatalogProduct(p, []string{"en"}, "en").Variants[0].PublishedAt != nil {
+		t.Error("draft has published_at")
 	}
 }
 
@@ -124,8 +126,8 @@ func TestCreateProduct_SyncsWhenEnabled(t *testing.T) {
 		if v.VariantID == 0 || v.VariantID != created.Variants[i].ID || v.SKU != created.Variants[i].SKU {
 			t.Errorf("variant %d = %+v, created %+v", i, v, created.Variants[i])
 		}
-		if v.Published {
-			t.Errorf("draft variant published: %+v", v)
+		if v.PublishedAt != nil {
+			t.Errorf("draft variant has published_at: %+v", v)
 		}
 	}
 	if got.Variants[1].Titles["en"] != "Tee — M" {
@@ -152,14 +154,32 @@ func TestUpdateProduct_SyncFailureIs502(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
 	}
-	want := `{"error":"Saved, but the shop could not be updated: commerce service unreachable. Run Resync catalog in Shop settings."}` + "\n"
-	if rec.Body.String() != want {
-		t.Errorf("body = %s", rec.Body.String())
+	var body struct {
+		Error   string          `json:"error"`
+		Product *models.Product `json:"product"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Error != "Saved, but the shop could not be updated: commerce service unreachable. Run Resync catalog in Shop settings." {
+		t.Errorf("error = %q", body.Error)
 	}
 	saved, err := repo.GetProductByID(context.Background(), created.ID)
 	if err != nil || saved.Variants[0].PriceMinor != 1500 {
 		t.Fatalf("saved = %+v, err %v", saved, err)
 	}
+	if body.Product == nil || body.Product.ID != created.ID || body.Product.Variants[0].PriceMinor != 1500 ||
+		!body.Product.UpdatedAt.Equal(saved.UpdatedAt) {
+		t.Fatalf("product in 502 = %+v, stored updated_at %v", body.Product, saved.UpdatedAt)
+	}
+	// The returned stamp is fresh: saving again with it is not a 409.
+	f.err = nil
+	next := *body.Product
+	next.Variants[0].PriceMinor = 1600
+	if rec := putProduct(t, h, next); rec.Code != http.StatusOK {
+		t.Fatalf("resave with returned stamp: %d %s", rec.Code, rec.Body.String())
+	}
+	f.err = errors.New("commerce service unreachable")
 
 	// Create and delete report the same way.
 	other := validProduct()
@@ -169,9 +189,21 @@ func TestUpdateProduct_SyncFailureIs502(t *testing.T) {
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
 	}
+	body.Product = nil
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Product == nil || body.Product.ID == 0 || body.Product.Translations[0].Slug != "hoodie" ||
+		!strings.HasPrefix(body.Error, "Saved, but the shop could not be updated: ") {
+		t.Fatalf("create 502 body = %s", rec.Body.String())
+	}
+	if p, _ := repo.GetProductByID(context.Background(), body.Product.ID); p == nil {
+		t.Fatal("created product not stored")
+	}
 	id := strconv.FormatInt(created.ID, 10)
 	rec = call(t, h.DeleteProduct, http.MethodDelete, "/admin/products/"+id, nil, map[string]string{"id": id})
-	if rec.Code != http.StatusBadGateway {
+	if rec.Code != http.StatusBadGateway ||
+		errMsg(t, rec) != "Deleted, but the shop could not be updated: commerce service unreachable. Run Resync catalog in Shop settings." {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}
 	if p, _ := repo.GetProductByID(context.Background(), created.ID); p != nil {
@@ -181,9 +213,19 @@ func TestUpdateProduct_SyncFailureIs502(t *testing.T) {
 
 func TestProducts_NoSyncWhenDisabled(t *testing.T) {
 	h, _ := newProductsTestHandler(t)
-	f := &fakeSyncer{}
-	// No SetCatalogSyncer: commerce is off.
-	created := createProduct(t, h, validProduct())
+	// No SetCatalogSyncer: commerce is off. Use a published product so every
+	// save also rebuilds, proving the handlers ran to the end.
+	rebuilds := 0
+	h.rebuild = func() <-chan error {
+		rebuilds++
+		ch := make(chan error, 1)
+		ch <- nil
+		return ch
+	}
+	past := time.Now().Add(-time.Hour)
+	p := validProduct()
+	p.PublishedAt = &past
+	created := createProduct(t, h, p)
 	created.Translations[0].Title = "Tee 2"
 	if rec := putProduct(t, h, created); rec.Code != http.StatusOK {
 		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
@@ -192,8 +234,11 @@ func TestProducts_NoSyncWhenDisabled(t *testing.T) {
 	if rec := call(t, h.DeleteProduct, http.MethodDelete, "/admin/products/"+id, nil, map[string]string{"id": id}); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}
-	if f.calls() != 0 {
-		t.Fatal("unexpected syncer calls")
+	if rebuilds != 3 {
+		t.Fatalf("rebuilds = %d, want 3", rebuilds)
+	}
+	if h.syncer != nil {
+		t.Fatal("syncer set")
 	}
 	if rec := call(t, h.ResyncCatalog, http.MethodPost, "/admin/shop-resync", nil, nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("resync with commerce off: %d %s", rec.Code, rec.Body.String())
@@ -228,7 +273,7 @@ func TestResync_ReplacesCatalog(t *testing.T) {
 	for _, p := range f.catalogs[0].products {
 		byID[p.ProductID] = p
 	}
-	if !byID[a.ID].Variants[0].Published || byID[b.ID].Variants[0].Published || len(byID[b.ID].Variants) != 2 {
+	if byID[a.ID].Variants[0].PublishedAt == nil || byID[b.ID].Variants[0].PublishedAt != nil || len(byID[b.ID].Variants) != 2 {
 		t.Fatalf("products = %+v", f.catalogs[0].products)
 	}
 
@@ -244,9 +289,10 @@ func TestResync_ReplacesCatalog(t *testing.T) {
 	}
 }
 
-func TestResync_PagesThroughAllProducts(t *testing.T) {
+func TestResync_AllProducts(t *testing.T) {
 	h, _ := newProductsTestHandler(t)
-	for i := range resyncPageSize + 3 {
+	const n = 103 // more than one admin list page
+	for i := range n {
 		p := validProduct()
 		p.Translations[0].Slug = "p" + strconv.Itoa(i)
 		p.Variants[0].SKU, p.Variants[1].SKU = "S"+strconv.Itoa(i), "M"+strconv.Itoa(i)
@@ -254,31 +300,88 @@ func TestResync_PagesThroughAllProducts(t *testing.T) {
 	}
 	f := &fakeSyncer{}
 	h.SetCatalogSyncer(f)
-	n, err := h.resyncCatalog(context.Background())
-	if err != nil || n != resyncPageSize+3 || len(f.catalogs[0].products) != n {
-		t.Fatalf("n = %d, err %v", n, err)
+	got, err := h.resyncCatalog(context.Background())
+	if err != nil || got != n || len(f.catalogs[0].products) != n {
+		t.Fatalf("n = %d, err %v", got, err)
 	}
 }
 
-func TestSettingsShopSave_RunsHook(t *testing.T) {
-	sh, _ := newSettingsTestHandler(t)
+func TestResyncWithRetry(t *testing.T) {
+	h, _ := newProductsTestHandler(t)
+	f := &fakeSyncer{failN: 2}
+	h.SetCatalogSyncer(f)
+	if err := h.resyncWithRetry(context.Background(), 5*time.Millisecond, time.Second); err != nil {
+		t.Fatalf("fails twice then succeeds: err = %v", err)
+	}
+	if len(f.catalogs) != 3 {
+		t.Fatalf("attempts = %d, want 3", len(f.catalogs))
+	}
+
+	f = &fakeSyncer{err: errors.New("down")}
+	h.SetCatalogSyncer(f)
+	start := time.Now()
+	if err := h.resyncWithRetry(context.Background(), 10*time.Millisecond, 50*time.Millisecond); err == nil {
+		t.Fatal("always failing: no error")
+	}
+	if d := time.Since(start); d > 500*time.Millisecond {
+		t.Fatalf("took %v, want about 50ms", d)
+	}
+	if n := len(f.catalogs); n < 2 || n > 6 {
+		t.Fatalf("attempts = %d", n)
+	}
+}
+
+func TestSettingsSave_ResyncsOnlyOnCatalogChange(t *testing.T) {
+	sh, repo := newSettingsTestHandler(t)
+	ctx := context.Background()
 	var calls int
 	var hookErr error
 	sh.SetAfterShopSave(func(context.Context) error { calls++; return hookErr })
+	put := func(body map[string]any) map[string]string {
+		t.Helper()
+		rec := call(t, sh.PutSettings, http.MethodPut, "/admin/settings", body, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+		}
+		var out map[string]string
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+	shop := func(cur string, catalog bool) map[string]any {
+		return map[string]any{"catalog_enabled": catalog, "currency": cur, "default_vat_rate_bp": 1800}
+	}
+	langs := []map[string]any{{"code": "en", "label": "English", "dir": "ltr", "default": true}}
 
-	rec := call(t, sh.PutSettings, http.MethodPut, "/admin/settings", map[string]any{"site": map[string]any{"name": "x"}}, nil)
-	if rec.Code != http.StatusOK || calls != 0 {
-		t.Fatalf("non-shop save: %d calls %d", rec.Code, calls)
+	// First save stores currency and languages: a change.
+	put(map[string]any{"shop": shop("MKD", false), "languages": langs})
+	if calls != 1 {
+		t.Fatalf("initial save: calls = %d", calls)
 	}
-	shop := map[string]any{"shop": map[string]any{"catalog_enabled": true, "currency": "EUR", "default_vat_rate_bp": 1800}}
-	rec = call(t, sh.PutSettings, http.MethodPut, "/admin/settings", shop, nil)
-	if rec.Code != http.StatusOK || calls != 1 {
-		t.Fatalf("shop save: %d calls %d", rec.Code, calls)
+	// The admin always sends shop; unchanged currency and languages → no resync,
+	// even when other shop fields or other keys change.
+	put(map[string]any{"shop": shop("MKD", true), "languages": langs, "site": map[string]any{"name": "x"}})
+	put(map[string]any{"site": map[string]any{"name": "y"}})
+	if calls != 1 {
+		t.Fatalf("unchanged: calls = %d", calls)
 	}
+	// Currency change → resync.
+	if out := put(map[string]any{"shop": shop("EUR", true)}); calls != 2 || out["commerce_warning"] != "" {
+		t.Fatalf("currency change: calls = %d, out %v", calls, out)
+	}
+	// Languages change → resync.
+	langs = append(langs, map[string]any{"code": "mk", "label": "Македонски", "dir": "ltr"})
+	put(map[string]any{"shop": shop("EUR", true), "languages": langs})
+	if calls != 3 {
+		t.Fatalf("languages change: calls = %d", calls)
+	}
+	// Resync failure → 200 with a warning, values stored.
 	hookErr = errors.New("down")
-	rec = call(t, sh.PutSettings, http.MethodPut, "/admin/settings", shop, nil)
-	if rec.Code != http.StatusBadGateway ||
-		errMsg(t, rec) != "Saved, but the shop could not be updated: down. Run Resync catalog in Shop settings." {
-		t.Fatalf("shop save failure: %d %s", rec.Code, rec.Body.String())
+	out := put(map[string]any{"shop": shop("USD", true)})
+	if calls != 4 || out["message"] != "settings saved" ||
+		out["commerce_warning"] != "Saved, but the shop could not be updated: down. Run Resync catalog in Shop settings." {
+		t.Fatalf("failure: calls = %d, out %v", calls, out)
+	}
+	if raw, _ := repo.GetSetting(ctx, "shop"); !strings.Contains(raw, `"USD"`) {
+		t.Fatalf("stored shop = %s", raw)
 	}
 }

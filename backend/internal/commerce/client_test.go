@@ -42,9 +42,10 @@ func TestClient_SendsBearerAndPayload(t *testing.T) {
 	})
 	ctx := context.Background()
 	sale := int64(100000)
+	pub := "2026-12-01T09:00:00Z"
 	p := commerce.CatalogProduct{ProductID: 12, Variants: []commerce.CatalogVariant{{
 		VariantID: 40, SKU: "TEE-M", Titles: map[string]string{"en": "Tee — M"},
-		PriceMinor: 120000, SalePriceMinor: &sale, VATRateBP: 1800, Enabled: true, Published: true,
+		PriceMinor: 120000, SalePriceMinor: &sale, VATRateBP: 1800, Enabled: true, PublishedAt: &pub,
 	}}}
 	if err := c.PutProduct(ctx, p); err != nil {
 		t.Fatal(err)
@@ -66,7 +67,7 @@ func TestClient_SendsBearerAndPayload(t *testing.T) {
 	if calls[0].method != "PUT" || calls[0].path != "/internal/catalog/products/12" {
 		t.Errorf("put product = %+v", calls[0])
 	}
-	wantProduct := `{"product_id":12,"variants":[{"variant_id":40,"sku":"TEE-M","titles":{"en":"Tee — M"},"price_minor":120000,"sale_price_minor":100000,"vat_rate_bp":1800,"enabled":true,"published":true}]}`
+	wantProduct := `{"product_id":12,"variants":[{"variant_id":40,"sku":"TEE-M","titles":{"en":"Tee — M"},"price_minor":120000,"sale_price_minor":100000,"vat_rate_bp":1800,"enabled":true,"published_at":"2026-12-01T09:00:00Z"}]}`
 	if strings.TrimSpace(calls[0].body) != wantProduct {
 		t.Errorf("put product body = %s", calls[0].body)
 	}
@@ -99,7 +100,8 @@ func TestClient_NullSalePriceAndEmptyCatalog(t *testing.T) {
 		Variants []map[string]json.RawMessage `json:"variants"`
 	}
 	_ = json.Unmarshal([]byte(body), &v)
-	if string(v.Variants[0]["sale_price_minor"]) != "null" || string(v.Variants[0]["titles"]) != "{}" {
+	if string(v.Variants[0]["sale_price_minor"]) != "null" || string(v.Variants[0]["titles"]) != "{}" ||
+		string(v.Variants[0]["published_at"]) != "null" {
 		t.Errorf("body = %s", body)
 	}
 }

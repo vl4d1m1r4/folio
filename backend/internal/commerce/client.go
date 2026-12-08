@@ -26,7 +26,9 @@ type CatalogVariant struct {
 	SalePriceMinor *int64            `json:"sale_price_minor"`
 	VATRateBP      int               `json:"vat_rate_bp"`
 	Enabled        bool              `json:"enabled"`
-	Published      bool              `json:"published"`
+	// PublishedAt is the product's publish time as RFC3339 UTC, nil for a
+	// draft. Commerce decides at read time whether it has passed.
+	PublishedAt *string `json:"published_at"`
 }
 
 // CatalogProduct is a product with all of its variants.

@@ -390,6 +390,24 @@ func (r *Repository) loadProductChildren(ctx context.Context, p *Product) error 
 	return rows.Err()
 }
 
+// ListAllProductIDs returns every product id, drafts included, in id order.
+func (r *Repository) ListAllProductIDs(ctx context.Context) ([]int64, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id FROM products ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // ListAllProducts returns products newest first, plus the total count.
 func (r *Repository) ListAllProducts(ctx context.Context, limit, offset int) ([]Product, int, error) {
 	var total int
