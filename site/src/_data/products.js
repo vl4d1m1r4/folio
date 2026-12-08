@@ -4,14 +4,22 @@
  * Exports:
  *   products.byLang — { [langCode]: PublicProduct[] }
  *   products.pages  — Array<{ lang: Language, product: PublicProduct }>  (for product.njk pagination)
- * Empty when the catalog is disabled.
+ * Empty when the catalog is disabled. The result is memoised so
+ * product_categories.js reuses it instead of fetching the catalog again.
  */
 import shopData from "./shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 const LIMIT = 200;
 
-export default async function () {
+let cached;
+
+export default function () {
+  cached ??= load();
+  return cached;
+}
+
+async function load() {
   let languages = [{ code: "en", label: "English", dir: "ltr", default: true }];
 
   try {
