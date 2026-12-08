@@ -9,6 +9,9 @@ import type {
   PaginatedSubscribers,
   PaginatedPages,
   AllSettings,
+  Product,
+  PaginatedProducts,
+  ProductCategory,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -106,6 +109,47 @@ export const adminApi = {
     }),
   deleteArticle: (id: number) =>
     request<void>(`/admin/articles/${id}`, { method: "DELETE", auth: true }),
+
+  // Products
+  listProducts: (page = 1, limit = 20) =>
+    request<PaginatedProducts>(`/admin/products?page=${page}&limit=${limit}`, {
+      auth: true,
+    }),
+  getProduct: (id: number) =>
+    request<Product>(`/admin/products/${id}`, { auth: true }),
+  createProduct: (data: Omit<Product, "id" | "created_at" | "updated_at">) =>
+    request<Product>("/admin/products", {
+      method: "POST",
+      body: JSON.stringify(data),
+      auth: true,
+    }),
+  updateProduct: (id: number, data: Partial<Product>) =>
+    request<Product>(`/admin/products/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+      auth: true,
+    }),
+  deleteProduct: (id: number) =>
+    request<void>(`/admin/products/${id}`, { method: "DELETE", auth: true }),
+  listProductCategories: () =>
+    request<ProductCategory[]>("/admin/product-categories", { auth: true }),
+  createProductCategory: (data: Omit<ProductCategory, "id">) =>
+    request<ProductCategory>("/admin/product-categories", {
+      method: "POST",
+      body: JSON.stringify(data),
+      auth: true,
+    }),
+  updateProductCategory: (id: number, data: ProductCategory) =>
+    request<ProductCategory>(`/admin/product-categories/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+      auth: true,
+    }),
+  deleteProductCategory: (id: number) =>
+    request<void>(`/admin/product-categories/${id}`, {
+      method: "DELETE",
+      auth: true,
+    }),
 
   getTags: () => request<string[]>("/admin/tags", { auth: true }),
 

@@ -275,10 +275,75 @@ export interface AllSettings {
   header_sections: HomeBlock[] | null;
   footer_sections: HomeBlock[] | null;
   article_sections: HomeBlock[] | null;
+  shop: ShopSettings | null;
+  product_sections: HomeBlock[] | null;
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
   email_status: { provider: string; configured: boolean } | null;
   /** Global version stamp for optimistic concurrency. Returned by GET, sent back on PUT. */
   settings_updated_at?: string;
+}
+
+// ── Shop ──────────────────────────────────────────────────────────────────────
+
+export interface ProductTranslation {
+  lang_code: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  description: string;
+  meta_title: string;
+  meta_description: string;
+}
+export interface ProductOptionValue {
+  key: string;
+  sort: number;
+  labels: Record<string, string>;
+}
+export interface ProductOption {
+  key: string;
+  sort: number;
+  names: Record<string, string>;
+  values: ProductOptionValue[];
+}
+export interface ProductVariant {
+  id: number;
+  sku: string;
+  price_minor: number;
+  sale_price_minor: number | null;
+  vat_rate_bp: number;
+  enabled: boolean;
+  sort: number;
+  value_keys: string[];
+}
+export interface Product {
+  id: number;
+  is_featured: boolean;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  translations: ProductTranslation[];
+  images: string[];
+  category_ids: number[];
+  options: ProductOption[];
+  variants: ProductVariant[];
+  /** Present on create/update responses when the site rebuild failed. */
+  rebuild_warning?: string;
+}
+export interface PaginatedProducts {
+  items: Product[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface ProductCategory {
+  id: number;
+  sort: number;
+  translations: { lang_code: string; slug: string; name: string }[];
+}
+export interface ShopSettings {
+  catalog_enabled: boolean;
+  currency: string;
+  default_vat_rate_bp: number;
 }

@@ -5,11 +5,13 @@ import { adminApi } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
+import { VAT_OPTIONS } from "../../utils/price";
 import type {
   AllSettings,
   CustomCode,
   Language,
   NavLink,
+  ShopSettings,
   SocialLink,
   ThemeSettings,
 } from "../../api/types";
@@ -360,6 +362,9 @@ export default function SettingsPage() {
   const [uiStrings, setUiStrings] = useState<
     Record<string, Record<string, string>>
   >(settings?.ui_strings ?? {});
+  const [shop, setShop] = useState<ShopSettings>(
+    settings?.shop ?? DEFAULT_SHOP,
+  );
   const [customCode, setCustomCode] = useState<CustomCode>(
     normalizeCustomCode(settings?.custom_code),
   );
@@ -374,6 +379,7 @@ export default function SettingsPage() {
     if (settings.theme) setTheme(settings.theme);
     if (settings.languages) setLangs(settings.languages);
     if (settings.ui_strings) setUiStrings(settings.ui_strings);
+    if (settings.shop) setShop(settings.shop);
     if (settings.custom_code)
       setCustomCode(normalizeCustomCode(settings.custom_code));
   }, [settings]);
@@ -396,6 +402,7 @@ export default function SettingsPage() {
       languages: langs,
       ui_strings: uiStrings,
       custom_code: customCode,
+      shop,
       settings_updated_at: settings?.settings_updated_at,
     } as Partial<AllSettings>);
   }
@@ -446,7 +453,12 @@ export default function SettingsPage() {
       </div>
 
       {activeTab === "General" && site && (
-        <GeneralTab site={site} onChange={setSite} />
+        <GeneralTab
+          site={site}
+          onChange={setSite}
+          shop={shop}
+          onShopChange={setShop}
+        />
       )}
       {activeTab === "Navigation" && (
         <LinksTab
@@ -499,12 +511,22 @@ export default function SettingsPage() {
 
 // ── General tab ───────────────────────────────────────────────────────────────
 
+const DEFAULT_SHOP: ShopSettings = {
+  catalog_enabled: false,
+  currency: "MKD",
+  default_vat_rate_bp: 1800,
+};
+
 function GeneralTab({
   site,
   onChange,
+  shop,
+  onShopChange,
 }: {
   site: NonNullable<AllSettings["site"]>;
   onChange: (s: NonNullable<AllSettings["site"]>) => void;
+  shop: ShopSettings;
+  onShopChange: (s: ShopSettings) => void;
 }) {
   // Local raw string so intermediate empty lines (while typing new tags) are preserved
   const [tagsText, setTagsText] = useState(() => (site.tags ?? []).join("\n"));
@@ -631,6 +653,65 @@ function GeneralTab({
               Remove
             </button>
           )}
+        </div>
+      </div>
+
+      <div className="pt-4 space-y-3">
+        <h3
+          className="text-sm font-semibold pb-1"
+          style={{ borderBottom: "1px solid var(--color-border)" }}
+        >
+          Shop
+        </h3>
+        <label className="flex items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shop.catalog_enabled}
+            onChange={(e) =>
+              onShopChange({ ...shop, catalog_enabled: e.target.checked })
+            }
+            className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          <span className="text-sm">Enable product catalog</span>
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-sm font-medium mb-1">Currency</label>
+            <input
+              type="text"
+              maxLength={3}
+              value={shop.currency}
+              onChange={(e) =>
+                onShopChange({
+                  ...shop,
+                  currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ""),
+                })
+              }
+              placeholder="MKD"
+              className="w-full px-3 py-2 border border-(--color-border) rounded text-sm font-mono bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1">
+              Default VAT rate
+            </label>
+            <select
+              value={shop.default_vat_rate_bp}
+              onChange={(e) =>
+                onShopChange({
+                  ...shop,
+                  default_vat_rate_bp: Number(e.target.value),
+                })
+              }
+              className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+            >
+              {VAT_OPTIONS.map((o) => (
+                <option key={o.bp} value={o.bp}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
 
@@ -1721,6 +1802,17 @@ const UI_STRING_GROUPS: {
       { key: "articles_all_filter", label: '"All" filter button' },
       { key: "articles_no_results", label: "No tag-filter results" },
       { key: "articles_no_articles", label: "No articles published" },
+    ],
+  },
+  {
+    label: "Products",
+    keys: [
+      { key: "products_title", label: "Page title" },
+      { key: "products_intro", label: "Intro text" },
+      { key: "products_all_filter", label: '"All" filter button' },
+      { key: "products_no_products", label: "No products published" },
+      { key: "product_price_from", label: '"From" price prefix' },
+      { key: "product_back", label: "Back to Products (link)" },
     ],
   },
   {

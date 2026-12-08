@@ -1,0 +1,346 @@
+import { useState } from "react";
+import type { Language, ProductOption, ProductVariant } from "../../api/types";
+import { parsePriceInput, priceToInput, VAT_OPTIONS } from "../../utils/price";
+
+interface Props {
+  languages: Language[];
+  activeLang: string;
+  defaultVatBp: number;
+  options: ProductOption[];
+  variants: ProductVariant[];
+  onChange: (options: ProductOption[], variants: ProductVariant[]) => void;
+}
+
+const inputCls =
+  "border border-(--color-border) rounded px-2 py-1.5 text-sm bg-(--color-bg) text-(--color-text) focus:outline-none focus:ring-2 focus:ring-(--color-accent)";
+
+/** Cartesian product of the options' value keys, in option order. */
+function combinations(options: ProductOption[]): string[][] {
+  const usable = options.filter((o) => o.values.length > 0);
+  return usable.reduce<string[][]>(
+    (acc, o) => acc.flatMap((combo) => o.values.map((v) => [...combo, v.key])),
+    [[]],
+  );
+}
+
+/**
+ * Rebuilds the variant rows for the given options: one row per combination,
+ * reusing existing rows (and their ids) whose value keys still match.
+ */
+export function syncVariants(
+  options: ProductOption[],
+  existing: ProductVariant[],
+  defaultVatBp: number,
+): ProductVariant[] {
+  const combos = combinations(options);
+  const sameSet = (a: string[], b: string[]) =>
+    a.length === b.length && a.every((k) => b.includes(k));
+  return combos.map((keys, i) => {
+    const found =
+      existing.find((v) => sameSet(v.value_keys, keys)) ??
+      // a simple product that just gained its first option keeps its row
+      (keys.length > 0 &&
+      i === 0 &&
+      existing.length === 1 &&
+      existing[0].value_keys.length === 0
+        ? existing[0]
+        : undefined);
+    return found
+      ? { ...found, value_keys: keys, sort: i }
+      : {
+          id: 0,
+          sku: "",
+          price_minor: 0,
+          sale_price_minor: null,
+          vat_rate_bp: defaultVatBp,
+          enabled: true,
+          sort: i,
+          value_keys: keys,
+        };
+  });
+}
+
+function PriceInput({
+  value,
+  optional,
+  onChange,
+  label,
+}: {
+  value: number | null;
+  optional?: boolean;
+  onChange: (minor: number | null) => void;
+  label: string;
+}) {
+  const [text, setText] = useState(value === null ? "" : priceToInput(value));
+  const parsed = parsePriceInput(text);
+  const invalid = text.trim() !== "" && parsed === null;
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={label}
+      value={text}
+      placeholder={optional ? "—" : "0"}
+      onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        if (t.trim() === "") {
+          if (optional) onChange(null);
+          else onChange(0);
+          return;
+        }
+        const p = parsePriceInput(t);
+        if (p !== null) onChange(p);
+      }}
+      className={`${inputCls} w-28 ${invalid ? "border-red-500" : ""}`}
+    />
+  );
+}
+
+export function ProductVariantsEditor({
+  languages,
+  activeLang,
+  defaultVatBp,
+  options,
+  variants,
+  onChange,
+}: Props) {
+  const defaultLang =
+    languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
+
+  function apply(nextOptions: ProductOption[]) {
+    const normalized = nextOptions.map((o, i) => ({
+      ...o,
+      sort: i,
+      values: o.values.map((v, j) => ({ ...v, sort: j })),
+    }));
+    onChange(normalized, syncVariants(normalized, variants, defaultVatBp));
+  }
+
+  function updateOption(i: number, patch: Partial<ProductOption>) {
+    apply(options.map((o, j) => (j === i ? { ...o, ...patch } : o)));
+  }
+
+  function addOption() {
+    apply([
+      ...options,
+      { key: crypto.randomUUID(), sort: options.length, names: {}, values: [] },
+    ]);
+  }
+
+  function addValue(i: number) {
+    const o = options[i];
+    updateOption(i, {
+      values: [
+        ...o.values,
+        { key: crypto.randomUUID(), sort: o.values.length, labels: {} },
+      ],
+    });
+  }
+
+  function setValueLabel(i: number, j: number, label: string) {
+    const o = options[i];
+    updateOption(i, {
+      values: o.values.map((v, k) =>
+        k === j ? { ...v, labels: { ...v.labels, [activeLang]: label } } : v,
+      ),
+    });
+  }
+
+  function removeValue(i: number, j: number) {
+    const o = options[i];
+    updateOption(i, { values: o.values.filter((_, k) => k !== j) });
+  }
+
+  function updateVariant(index: number, patch: Partial<ProductVariant>) {
+    onChange(
+      options,
+      variants.map((v, i) => (i === index ? { ...v, ...patch } : v)),
+    );
+  }
+
+  const valueLabel = (key: string): string => {
+    for (const o of options) {
+      const v = o.values.find((x) => x.key === key);
+      if (v) return v.labels[activeLang] || v.labels[defaultLang] || "…";
+    }
+    return key;
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-(--color-text)">
+            Options ({activeLang.toUpperCase()})
+          </h2>
+          <button
+            type="button"
+            onClick={addOption}
+            className="text-sm text-accent hover:underline"
+          >
+            + Add option
+          </button>
+        </div>
+        {options.length === 0 && (
+          <p className="text-xs text-(--color-muted)">
+            No options: the product has a single variant. Add an option such as
+            Size to sell several variants.
+          </p>
+        )}
+        {options.map((o, i) => (
+          <div
+            key={o.key}
+            className="border border-(--color-border) rounded p-3 space-y-2"
+          >
+            <div className="flex gap-2 items-center">
+              <input
+                type="text"
+                aria-label="Option name"
+                value={o.names[activeLang] ?? ""}
+                onChange={(e) =>
+                  updateOption(i, {
+                    names: { ...o.names, [activeLang]: e.target.value },
+                  })
+                }
+                placeholder="Option name (e.g. Size)"
+                className={`${inputCls} flex-1`}
+              />
+              <button
+                type="button"
+                onClick={() => apply(options.filter((_, j) => j !== i))}
+                className="text-red-600 hover:text-red-800 text-sm"
+              >
+                Remove option
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center">
+              {o.values.map((v, j) => (
+                <span key={v.key} className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    aria-label="Option value"
+                    value={v.labels[activeLang] ?? ""}
+                    onChange={(e) => setValueLabel(i, j, e.target.value)}
+                    placeholder="Value"
+                    className={`${inputCls} w-28`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeValue(i, j)}
+                    aria-label="Remove value"
+                    className="text-(--color-muted) hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                onClick={() => addValue(i)}
+                className="text-sm text-accent hover:underline"
+              >
+                + Add value
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <h2 className="text-sm font-semibold text-(--color-text) mb-2">
+          Variants
+        </h2>
+        <div className="overflow-x-auto border border-(--color-border) rounded">
+          <table className="min-w-full text-sm">
+            <thead className="bg-(--color-bg) text-xs uppercase text-(--color-muted)">
+              <tr>
+                {["Combination", "SKU", "Price", "Sale price", "VAT", "On"].map(
+                  (h) => (
+                    <th key={h} className="px-3 py-2 text-left font-medium">
+                      {h}
+                    </th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-(--color-border)">
+              {variants.map((v, i) => (
+                <tr key={v.value_keys.join("|") || "single"}>
+                  <td className="px-3 py-2">
+                    {v.value_keys.length
+                      ? v.value_keys.map(valueLabel).join(" / ")
+                      : "Default"}
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="text"
+                      aria-label="SKU"
+                      value={v.sku}
+                      onChange={(e) =>
+                        updateVariant(i, { sku: e.target.value })
+                      }
+                      className={`${inputCls} w-32 font-mono`}
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <PriceInput
+                      label="Price"
+                      value={v.price_minor}
+                      onChange={(m) =>
+                        updateVariant(i, { price_minor: m ?? 0 })
+                      }
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <PriceInput
+                      label="Sale price"
+                      optional
+                      value={v.sale_price_minor}
+                      onChange={(m) =>
+                        updateVariant(i, { sale_price_minor: m })
+                      }
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <select
+                      aria-label="VAT"
+                      value={v.vat_rate_bp}
+                      onChange={(e) =>
+                        updateVariant(i, {
+                          vat_rate_bp: Number(e.target.value),
+                        })
+                      }
+                      className={inputCls}
+                    >
+                      {VAT_OPTIONS.map((o) => (
+                        <option key={o.bp} value={o.bp}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label="Enabled"
+                      checked={v.enabled}
+                      onChange={(e) =>
+                        updateVariant(i, { enabled: e.target.checked })
+                      }
+                      className="h-4 w-4 accent-(--color-accent)"
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-(--color-muted) mt-1">
+          Prices accept 1.200, 1200,50 or 1200.50. Leave sale price empty when
+          not on sale.
+        </p>
+      </div>
+    </div>
+  );
+}
