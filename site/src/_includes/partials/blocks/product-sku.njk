@@ -3,6 +3,6 @@
   Hidden when the product has options (the SKU then depends on the chosen variant).
 #}
 {%- if _productCtx and not (_productCtx.options and _productCtx.options.length) and _productCtx.variants and _productCtx.variants.length and _productCtx.variants[0].sku -%}
-{%- set b = b | merge({config: b.config | merge({content: _productCtx.variants[0].sku, tag: b.config.tag if b.config.tag else "p"})}) -%}
+{%- set b = b | merge({config: b.config | merge({content: _productCtx.variants[0].sku | escape, tag: b.config.tag if b.config.tag else "p"})}) -%}
 {%- include "partials/blocks/text.njk" -%}
 {%- endif -%}

@@ -14,9 +14,18 @@
 {#- Cards always render card images, even on a product page. -#}
 {%- set _productHero = false -%}
 
-{# Resolve product context for standalone use #}
-{%- if not _productCtx and _pcc.productSlug -%}
-  {%- set _productCtx = products.byLang[lang] | selectattr("slug", "equalto", _pcc.productSlug) | first -%}
+{# Resolve product context for standalone use: by id (same in every language),
+   falling back to productSlug for layouts saved before productId existed. #}
+{#- (Nunjucks' selectattr ignores a test argument, so match in a loop; a set
+    inside the loop would not leave it, hence the push.) -#}
+{%- if not _productCtx and (_pcc.productId or _pcc.productSlug) -%}
+  {%- set _pcMatch = [] -%}
+  {%- for _p in products.byLang[lang] -%}
+    {%- if (_pcc.productId and _p.id == _pcc.productId) or (not _pcc.productId and _p.slug === _pcc.productSlug) -%}
+      {%- set _pcMatch = (_pcMatch.push(_p), _pcMatch) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set _productCtx = _pcMatch[0] -%}
 {%- endif -%}
 
 {%- include "partials/blocks/container.njk" -%}

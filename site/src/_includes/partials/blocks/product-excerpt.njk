@@ -9,6 +9,6 @@
   {%- set _lcStyle = "overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:" + _lc + ";" -%}
 {%- endif -%}
 {%- set _mergedStyle = _lcStyle + (b.config.customStyle if b.config.customStyle else "") -%}
-{%- set b = b | merge({config: b.config | merge({content: _productCtx.excerpt, tag: "p", customStyle: _mergedStyle if _mergedStyle else null})}) -%}
+{%- set b = b | merge({config: b.config | merge({content: _productCtx.excerpt | escape, tag: "p", customStyle: _mergedStyle if _mergedStyle else null})}) -%}
 {%- include "partials/blocks/text.njk" -%}
 {%- endif -%}

@@ -11,17 +11,21 @@
 {%- set _gPt = _gc.padding_top if _gc.padding_top is not none else 10 -%}
 {%- set _gPb = _gc.padding_bottom if _gc.padding_bottom is not none else 10 -%}
 {%- set _gShowViewAll = _gc.show_view_all if _gc.show_view_all is not none else true -%}
+{#- Category source: matched by id (same in every language); category_slug is
+    the fallback for layouts saved before category_id existed. -#}
+{%- set _gCategoryId = _gc.category_id if _gc.category_id else null -%}
 {%- set _gCategorySlug = _gc.category_slug if _gc.category_slug else "" -%}
 
 {# Build the product list based on source #}
 {%- set _allProducts = products.byLang[lang] if products.byLang and products.byLang[lang] else [] -%}
 {%- if _gSource === "featured" -%}
   {%- set _gridProducts = _allProducts | selectattr("is_featured") | list -%}
-{%- elif _gSource === "category" and _gCategorySlug -%}
+{%- elif _gSource === "category" and (_gCategoryId or _gCategorySlug) -%}
   {%- set _gridProducts = [] -%}
   {%- for _p in _allProducts -%}
+    {#- A product links each category once, so at most one push per product. -#}
     {%- for _c in _p.categories -%}
-      {%- if _c.slug === _gCategorySlug -%}{%- set _gridProducts = (_gridProducts.push(_p), _gridProducts) -%}{%- endif -%}
+      {%- if (_gCategoryId and _c.id == _gCategoryId) or (not _gCategoryId and _c.slug === _gCategorySlug) -%}{%- set _gridProducts = (_gridProducts.push(_p), _gridProducts) -%}{%- endif -%}
     {%- endfor -%}
   {%- endfor -%}
 {%- else -%}
