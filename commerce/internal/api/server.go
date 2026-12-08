@@ -18,6 +18,13 @@ type Config struct {
 	Now func() time.Time
 }
 
+func clock(cfg Config) time.Time {
+	if cfg.Now != nil {
+		return cfg.Now()
+	}
+	return time.Now()
+}
+
 // New builds the Echo app. All routes are registered here.
 func New(st *store.Store, cfg Config) *echo.Echo {
 	e := echo.New()
@@ -30,6 +37,7 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 	})
 
 	registerCart(shop, st, cfg)
+	registerCheckout(shop, st, cfg)
 
 	internal := e.Group("/internal", RequireInternal(cfg.Secret))
 	registerCatalog(internal, st)

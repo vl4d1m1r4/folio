@@ -55,30 +55,7 @@ func registerCart(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/stock", h.stock)
 }
 
-func (h cartHandler) clock() time.Time {
-	if h.cfg.Now != nil {
-		return h.cfg.Now()
-	}
-	return time.Now()
-}
-
-// pickTitle returns the title in lang, else the "en" title, else the first
-// title in key order.
-func pickTitle(titles map[string]string, lang string) string {
-	if t := titles[lang]; t != "" {
-		return t
-	}
-	if t := titles["en"]; t != "" {
-		return t
-	}
-	best, bestKey := "", ""
-	for k, t := range titles {
-		if t != "" && (bestKey == "" || k < bestKey) {
-			best, bestKey = t, k
-		}
-	}
-	return best
-}
+func (h cartHandler) clock() time.Time { return clock(h.cfg) }
 
 // BuildCartResponse builds the cart response for a cart and marks the
 // reported price/availability changes as seen. A cartID of 0 is an empty cart.
@@ -101,7 +78,7 @@ func BuildCartResponse(c echo.Context, st *store.Store, cartID int64, lang strin
 		changed := avail != l.SeenAvailable || (l.InCatalog && l.UnitPriceMinor != l.SeenPriceMinor)
 		j := CartLineJSON{
 			VariantID: l.VariantID, ProductID: l.ProductID, SKU: l.SKU,
-			Title: pickTitle(l.Titles, lang), Qty: l.Qty,
+			Title: store.PickTitle(l.Titles, lang), Qty: l.Qty,
 			UnitPrice: l.UnitPriceMinor, RegularPrice: l.PriceMinor,
 			Available: avail, MaxQty: l.MaxQty(), Changed: changed,
 		}

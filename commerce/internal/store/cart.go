@@ -27,7 +27,10 @@ var (
 
 // InsufficientStockError reports a tracked variant that cannot cover the
 // requested quantity.
-type InsufficientStockError struct{ Available int64 }
+type InsufficientStockError struct {
+	VariantID int64
+	Available int64
+}
 
 func (e *InsufficientStockError) Error() string {
 	return fmt.Sprintf("insufficient stock: %d available", e.Available)
@@ -99,7 +102,8 @@ type VariantState struct {
 	Titles         map[string]string
 	PriceMinor     int64 // regular price
 	UnitPriceMinor int64 // sale price when set, else regular
-	Sellable       bool  // enabled and published at the clock time
+	VATRateBP      int
+	Sellable       bool // enabled and published at the clock time
 	Tracked        bool
 	Stock          int64 // on_hand - reserved, never negative; meaningful when Tracked
 }
@@ -154,6 +158,7 @@ func variantState(ctx context.Context, q queryer, id int64, at time.Time) (Varia
 	}
 	vs.InCatalog = true
 	vs.PriceMinor = v.PriceMinor
+	vs.VATRateBP = v.VATRateBP
 	vs.UnitPriceMinor = v.PriceMinor
 	if sale.Valid {
 		vs.UnitPriceMinor = sale.Int64
@@ -172,9 +177,31 @@ type CartLine struct {
 	VariantState
 }
 
+// PickTitle returns the title in lang, else the "en" title, else the first
+// non-empty title in key order.
+func PickTitle(titles map[string]string, lang string) string {
+	if t := titles[lang]; t != "" {
+		return t
+	}
+	if t := titles["en"]; t != "" {
+		return t
+	}
+	best, bestKey := "", ""
+	for k, t := range titles {
+		if t != "" && (bestKey == "" || k < bestKey) {
+			best, bestKey = t, k
+		}
+	}
+	return best
+}
+
 // CartLines returns the cart's lines in the order they were added.
 func (s *Store) CartLines(ctx context.Context, cartID int64, at time.Time) ([]CartLine, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT variant_id, qty, seen_price_minor, seen_available
+	return cartLines(ctx, s.DB, cartID, at)
+}
+
+func cartLines(ctx context.Context, q rowsQueryer, cartID int64, at time.Time) ([]CartLine, error) {
+	rows, err := q.QueryContext(ctx, `SELECT variant_id, qty, seen_price_minor, seen_available
 		FROM cart_items WHERE cart_id = ? ORDER BY added_at, rowid`, cartID)
 	if err != nil {
 		return nil, err
@@ -193,7 +220,7 @@ func (s *Store) CartLines(ctx context.Context, cartID int64, at time.Time) ([]Ca
 		return nil, err
 	}
 	for i := range lines {
-		if lines[i].VariantState, err = s.VariantStateByID(ctx, lines[i].VariantID, at); err != nil {
+		if lines[i].VariantState, err = variantState(ctx, q, lines[i].VariantID, at); err != nil {
 			return nil, err
 		}
 	}
@@ -294,6 +321,10 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		return err
 	}
 	if err := checkQty(vs, qty); err != nil {
+		var ins *InsufficientStockError
+		if errors.As(err, &ins) {
+			ins.VariantID = variantID
+		}
 		return err
 	}
 	if exists {
