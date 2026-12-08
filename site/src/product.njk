@@ -202,6 +202,12 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
   <!-- Title -->
   <h1 class="text-4xl font-extrabold leading-tight mb-4" style="color: var(--color-text);">{{ product.title }}</h1>
 
+  {% if shop.selling and product.variants and product.variants.length %}
+  <!-- Options, price and Add to cart (the buy block with its defaults) -->
+  {%- set _productCtx = product -%}
+  {%- set b = { id: "default-buy", config: {} } -%}
+  <div class="mb-6">{% include "partials/blocks/product-buy.njk" %}</div>
+  {% else %}
   <!-- Price -->
   {% set _price = product | productPrice(shop.currency, lang) %}
   <p class="text-2xl font-bold mb-6" style="color: var(--color-text);">
@@ -209,6 +215,7 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
     {%- if _price.regular %}<s class="text-base font-normal" style="color: var(--color-muted);">{{ _price.regular }}</s> {% endif %}
     {{- _price.current }}
   </p>
+  {% endif %}
 
   {% if product.excerpt %}
   <p class="text-lg mb-8" style="color: var(--color-muted);">{{ product.excerpt }}</p>
