@@ -7,12 +7,14 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/labstack/echo/v4"
 
 	"folio/internal/commerce"
+	"folio/internal/config"
 	"folio/internal/models"
 	"folio/internal/services"
 	"folio/internal/shopmail"
@@ -29,6 +31,11 @@ func validEmailAddress(s string) bool {
 // maxEventBody caps a webhook body; an order with many lines is still far below.
 const maxEventBody = 1 << 20
 
+// eventSendTimeout bounds the emails of one delivery. It stays below
+// commerce's 10 s client timeout so a slow mail provider fails this delivery
+// (and commerce retries) instead of overlapping with the retry.
+const eventSendTimeout = 8 * time.Second
+
 // CommerceEventsHandler receives commerce's signed order events and sends
 // the order emails.
 type CommerceEventsHandler struct {
@@ -38,11 +45,17 @@ type CommerceEventsHandler struct {
 	// contactEmail is the startup (env / config.yaml) contact address, the
 	// last fallback for the owner's new-order email.
 	contactEmail string
-	now          func() time.Time
+	// cfg supplies the default language when the "languages" setting has
+	// none; nil means "en".
+	cfg *config.Config
+	now func() time.Time
+	// inFlight holds the ids of events being handled, so concurrent
+	// deliveries of one id never run side by side.
+	inFlight sync.Map
 }
 
-func NewCommerceEventsHandler(repo *models.Repository, email services.EmailSender, secret, contactEmail string) *CommerceEventsHandler {
-	return &CommerceEventsHandler{repo: repo, email: email, secret: secret, contactEmail: contactEmail, now: time.Now}
+func NewCommerceEventsHandler(repo *models.Repository, email services.EmailSender, secret, contactEmail string, cfg *config.Config) *CommerceEventsHandler {
+	return &CommerceEventsHandler{repo: repo, email: email, secret: secret, contactEmail: contactEmail, cfg: cfg, now: time.Now}
 }
 
 // RegisterCommerceEventRoutes mounts the webhook receiver. It is server to
@@ -57,11 +70,15 @@ type outgoingEmail struct{ kind, to string }
 
 // Receive — POST /api/v1/internal/commerce/events
 //
-// Delivery is at least once, so events are deduplicated by id: a known id is
-// acknowledged with {"duplicate":true} and sends nothing. The id is stored
-// before sending and removed again when a send fails (502, so commerce
-// retries). Emails that did go out before the failure are remembered per
-// event, so the retry sends only the rest.
+// Delivery is at least once, so events are deduplicated by id:
+//   - a recorded id is acknowledged with {"duplicate":true} and sends nothing;
+//   - an id another request is still handling gets 409, so commerce retries
+//     later;
+//   - otherwise the emails are sent, each recorded as it goes out, and the id
+//     is recorded only once all of them were sent (or skipped as
+//     unconfigured). A send error returns 502 and records nothing for the
+//     event, so the retry sends the emails that had not gone out yet. A
+//     crash mid-send behaves the same way.
 func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxEventBody+1))
 	if err != nil {
@@ -80,42 +97,75 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid event")
 	}
 
-	// The response must not depend on the caller staying connected: a half
-	// handled event would otherwise stay claimed without its emails.
-	ctx := context.WithoutCancel(c.Request().Context())
-	inserted, err := h.repo.ClaimCommerceEvent(ctx, ev.ID, ev.Type, h.now())
-	if err != nil {
-		log.Printf("[commerce] event %s: store id: %v", ev.ID, err)
-		return respondError(c, http.StatusInternalServerError, "could not record event")
+	if _, busy := h.inFlight.LoadOrStore(ev.ID, struct{}{}); busy {
+		return respondError(c, http.StatusConflict, "in progress")
 	}
-	if !inserted {
+	defer h.inFlight.Delete(ev.ID)
+
+	// Independent of the caller's connection, but bounded: a half-sent event
+	// is safe (nothing recorded for it), an endless one would block retries.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(c.Request().Context()), eventSendTimeout)
+	defer cancel()
+
+	seen, err := h.repo.CommerceEventSeen(ctx, ev.ID)
+	if err != nil {
+		log.Printf("[commerce] event %s: look up id: %v", ev.ID, err)
+		return respondError(c, http.StatusInternalServerError, "could not read events")
+	}
+	if seen {
 		return c.JSON(http.StatusOK, map[string]bool{"duplicate": true})
 	}
 
-	emails := h.emailsFor(ctx, ev)
-	if len(emails) > 0 {
-		strs := shopmail.Strings(ev.Order.Lang, h.uiStrings(ctx))
-		for _, m := range emails {
-			if sent, err := h.repo.CommerceEventEmailSent(ctx, ev.ID, m.kind); err == nil && sent {
-				continue
-			}
-			subject, html := shopmail.Render(m.kind, ev.Order, strs)
-			if err := h.email.SendEmail(ctx, m.to, subject, html); err != nil {
-				log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
-				if err := h.repo.ReleaseCommerceEvent(ctx, ev.ID); err != nil {
-					log.Printf("[commerce] event %s: release id: %v", ev.ID, err)
-				}
-				return respondError(c, http.StatusBadGateway, "could not send email")
-			}
-			if err := h.repo.MarkCommerceEventEmailSent(ctx, ev.ID, m.kind); err != nil {
-				log.Printf("[commerce] event %s: record %s email: %v", ev.ID, m.kind, err)
-			}
+	for _, m := range h.emailsFor(ctx, ev) {
+		sent, err := h.repo.CommerceEventEmailSent(ctx, ev.ID, m.kind)
+		if err != nil {
+			log.Printf("[commerce] event %s: look up %s email: %v", ev.ID, m.kind, err)
+			return respondError(c, http.StatusInternalServerError, "could not read events")
 		}
-		if err := h.repo.ClearCommerceEventEmails(ctx, ev.ID); err != nil {
-			log.Printf("[commerce] event %s: clear email records: %v", ev.ID, err)
+		if sent {
+			continue
+		}
+		subject, html := shopmail.Render(m.kind, ev.Order, shopmail.Strings(h.emailLang(ctx, m.kind, ev.Order), h.uiStrings(ctx)))
+		if err := h.email.SendEmail(ctx, m.to, subject, html); err != nil {
+			log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
+			return respondError(c, http.StatusBadGateway, "could not send email")
+		}
+		if err := h.repo.MarkCommerceEventEmailSent(ctx, ev.ID, m.kind); err != nil {
+			// The email went out; a retry would send it again.
+			log.Printf("[commerce] event %s: record %s email: %v", ev.ID, m.kind, err)
+			return respondError(c, http.StatusInternalServerError, "could not record email")
 		}
 	}
+
+	if err := h.repo.RecordCommerceEvent(ctx, ev.ID, ev.Type, h.now()); err != nil {
+		log.Printf("[commerce] event %s: record id: %v", ev.ID, err)
+		return respondError(c, http.StatusInternalServerError, "could not record event")
+	}
 	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+}
+
+// emailLang is the language of one email: the buyer's order language, or
+// the shop's default language for the owner's notification.
+func (h *CommerceEventsHandler) emailLang(ctx context.Context, kind string, o commerce.Order) string {
+	if kind == shopmail.KindOwner {
+		return h.defaultLang(ctx)
+	}
+	return o.Lang
+}
+
+// defaultLang is the default of the "languages" setting, else of config.yaml,
+// else "en".
+func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
+	if raw, err := h.repo.GetSetting(ctx, "languages"); err == nil && raw != "" && raw != "null" {
+		var stored []config.Language
+		if json.Unmarshal([]byte(raw), &stored) == nil && len(stored) > 0 {
+			return (&config.Config{Languages: stored}).DefaultLanguage().Code
+		}
+	}
+	if h.cfg != nil {
+		return h.cfg.DefaultLanguage().Code
+	}
+	return "en"
 }
 
 // emailsFor lists the emails an event sends:

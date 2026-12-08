@@ -25,14 +25,22 @@ const eventsSecret = "test-secret-0123456789abcdef0123456789"
 
 type sentEmail struct{ to, subject, body string }
 
-// fakeSender records sends; fail decides per call whether to return an error.
+// fakeSender records sends; fail decides per call whether to return an
+// error. With block set, each send first signals entered and then waits for
+// block to be closed.
 type fakeSender struct {
-	mu   sync.Mutex
-	sent []sentEmail
-	fail func(to, subject string) bool
+	mu      sync.Mutex
+	sent    []sentEmail
+	fail    func(to, subject string) bool
+	block   chan struct{}
+	entered chan struct{}
 }
 
 func (f *fakeSender) SendEmail(_ context.Context, to, subject, body string) error {
+	if f.block != nil {
+		f.entered <- struct{}{}
+		<-f.block
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail != nil && f.fail(to, subject) {
@@ -64,7 +72,7 @@ func newEventsTestHandler(t *testing.T) (*CommerceEventsHandler, *models.Reposit
 	t.Cleanup(func() { database.Close() })
 	repo := models.NewRepository(database)
 	fs := &fakeSender{}
-	h := NewCommerceEventsHandler(repo, fs, eventsSecret, "")
+	h := NewCommerceEventsHandler(repo, fs, eventsSecret, "", nil)
 	h.now = func() time.Time { return eventsNow }
 	return h, repo, database, fs
 }
@@ -220,13 +228,16 @@ func TestCommerceEvents_SendFailureRetries(t *testing.T) {
 // When the buyer email went out but the owner email failed, the retry sends
 // only the owner email.
 func TestCommerceEvents_PartialFailureDoesNotResendBuyer(t *testing.T) {
-	h, repo, _, fs := newEventsTestHandler(t)
+	h, repo, database, fs := newEventsTestHandler(t)
 	setOwner(t, repo, "owner@example.com")
 	body := eventJSON("evt_3", "order.created", nil, orderJSON("en", "cod"))
 
 	fs.fail = func(to, _ string) bool { return to == "owner@example.com" }
 	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+	if eventStored(t, database, "evt_3") {
+		t.Fatal("event recorded although the owner email failed")
 	}
 	fs.fail = nil
 	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
@@ -236,22 +247,89 @@ func TestCommerceEvents_PartialFailureDoesNotResendBuyer(t *testing.T) {
 	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM commerce_event_emails`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("per-email records left behind: %d (%v)", n, err)
+	}
 }
 
+// Buyer emails use the order's language; the owner's notification uses the
+// shop's default language.
 func TestCommerceEvents_EmailLanguage(t *testing.T) {
-	h, repo, _, fs := newEventsTestHandler(t)
-	ui := `{"en":{"email_total":"Total"},"mk":{"email_order_confirmed_subject":"Нарачка #{number} е потврдена","email_owner_new_order_subject":""}}`
-	if err := repo.SetSetting(t.Context(), "ui_strings", ui); err != nil {
-		t.Fatal(err)
+	ui := `{"en":{"email_total":"Total"},"mk":{"email_order_confirmed_subject":"Нарачка #{number} е потврдена",` +
+		`"email_owner_new_order_subject":"Нова нарачка #{number}","email_items":""}}`
+	cases := []struct {
+		name, langs, orderLang string
+		want                   []string
+	}{
+		{"mk buyer, en shop", `[{"code":"en","default":true},{"code":"mk"}]`, "mk",
+			[]string{"ana@example.com|Нарачка #1002 е потврдена", "owner@example.com|New order #1002"}},
+		{"en buyer, mk shop", `[{"code":"en"},{"code":"mk","default":true}]`, "en",
+			[]string{"ana@example.com|Order #1002 confirmed", "owner@example.com|Нова нарачка #1002"}},
 	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, repo, _, fs := newEventsTestHandler(t)
+			if err := repo.SetSetting(t.Context(), "ui_strings", ui); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.SetSetting(t.Context(), "languages", c.langs); err != nil {
+				t.Fatal(err)
+			}
+			setOwner(t, repo, "owner@example.com")
+			body := eventJSON("evt_lang", "order.created", nil, orderJSON(c.orderLang, "cod"))
+			if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+			}
+			if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(c.want) {
+				t.Fatalf("sent %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// A redelivery that arrives while the first delivery of the same id is still
+// sending gets 409 (commerce retries later); once the first one finished, a
+// redelivery is a duplicate.
+func TestCommerceEvents_ConcurrentDeliveryInProgress(t *testing.T) {
+	h, repo, database, fs := newEventsTestHandler(t)
 	setOwner(t, repo, "owner@example.com")
-	body := eventJSON("evt_mk", "order.created", nil, orderJSON("mk", "cod"))
-	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
-		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	fs.block, fs.entered = make(chan struct{}), make(chan struct{})
+	body := eventJSON("evt_c", "order.created", nil, orderJSON("en", "cod"))
+
+	first := make(chan int)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
+		ts := eventsNow.Unix()
+		req.Header.Set("X-Folio-Timestamp", strconv.FormatInt(ts, 10))
+		req.Header.Set("X-Folio-Signature", commerce.Sign(eventsSecret, ts, body))
+		rec := httptest.NewRecorder()
+		_ = h.Receive(echo.New().NewContext(req, rec))
+		first <- rec.Code
+	}()
+	<-fs.entered // the first delivery is inside its buyer send
+
+	rec := deliver(t, h, body, eventsNow.Unix()+10, eventsSecret)
+	if rec.Code != http.StatusConflict || errMsg(t, rec) != "in progress" {
+		t.Fatalf("concurrent delivery: status = %d (%s), want 409 in progress", rec.Code, rec.Body.String())
 	}
-	want := []string{"ana@example.com|Нарачка #1002 е потврдена", "owner@example.com|New order #1002"}
-	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("sent %v, want %v", got, want)
+	if eventStored(t, database, "evt_c") {
+		t.Fatal("id recorded before the emails went out")
+	}
+
+	go func() { <-fs.entered }() // let the owner send through as well
+	close(fs.block)
+	if code := <-first; code != http.StatusOK {
+		t.Fatalf("first delivery: status = %d", code)
+	}
+	fs.block = nil
+
+	rec = deliver(t, h, body, eventsNow.Unix()+20, eventsSecret)
+	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"duplicate":true`)) {
+		t.Fatalf("after completion: %d %s, want 200 duplicate", rec.Code, rec.Body.String())
+	}
+	if got := fs.subjects(); len(got) != 2 {
+		t.Fatalf("sent %v, want buyer + owner once", got)
 	}
 }
 
@@ -329,5 +407,34 @@ func TestCommerceEvents_BadPayload(t *testing.T) {
 	}
 	if len(fs.subjects()) != 0 {
 		t.Fatal("sent mail for a bad payload")
+	}
+}
+
+type deadlineSender struct{ left []time.Duration }
+
+func (d *deadlineSender) SendEmail(ctx context.Context, _, _, _ string) error {
+	dl, ok := ctx.Deadline()
+	if !ok {
+		d.left = append(d.left, -1)
+		return nil
+	}
+	d.left = append(d.left, time.Until(dl))
+	return nil
+}
+
+// Sends run under a deadline below commerce's 10 s client timeout.
+func TestCommerceEvents_SendsHaveDeadline(t *testing.T) {
+	h, repo, _, _ := newEventsTestHandler(t)
+	ds := &deadlineSender{}
+	h.email = ds
+	setOwner(t, repo, "owner@example.com")
+	deliver(t, h, eventJSON("evt_d", "order.created", nil, orderJSON("en", "cod")), eventsNow.Unix(), eventsSecret)
+	if len(ds.left) != 2 {
+		t.Fatalf("sends = %d, want 2", len(ds.left))
+	}
+	for _, l := range ds.left {
+		if l <= 0 || l > 9*time.Second {
+			t.Fatalf("send deadline in %v, want (0, 9s]", l)
+		}
 	}
 }

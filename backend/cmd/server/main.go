@@ -397,7 +397,7 @@ func main() {
 		handlers.RegisterShopRoutes(e, admin, commerceCfg, sameOrigin, formLimit, turnstile)
 		// Signed order events from commerce: no JWT, no SameOrigin.
 		handlers.RegisterCommerceEventRoutes(api,
-			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail))
+			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail, cfg))
 		admin.POST("/shop-resync", productsH.ResyncCatalog)
 	}
 
