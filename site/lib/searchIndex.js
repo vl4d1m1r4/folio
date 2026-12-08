@@ -4,38 +4,33 @@ import { mediaImage } from "./mediaImage.js";
 import { productPrice } from "./price.js";
 import { skeleton } from "../src/site-assets/search-core.js";
 
-const EXCERPT_MAX = 160;
-
-function shorten(text, max) {
-  const s = String(text ?? "").replace(/\s+/g, " ").trim();
-  if (s.length <= max) return s;
-  const cut = s.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return (space > max * 0.6 ? cut.slice(0, space) : cut) + "…";
-}
-
 /**
- * {cats: [{id, name}], items: [entry]} where an entry is
- *   id, n (title), u (url), i (thumbnail url or ""), e (short excerpt),
- *   p (price), r (regular price when on sale, else ""), f (a "from" price),
- *   s (on sale), c (category ids) and k (the skeleton searched in: title,
- *   categories and SKUs).
+ * {cats: [{id, name, slug}], items: [entry]} where an entry is
+ *   id, n (title), g (slug), u (url), i (thumbnail url or ""),
+ *   im ([image, thumbnail, width, height] upload names, or absent),
+ *   e (excerpt), p (price), r (regular price when on sale, else ""),
+ *   f (a "from" price), s (on sale), c (category ids), sk (the SKU the card
+ *   shows: the first variant's, only for a product without options) and
+ *   k (the skeleton searched in: title, categories and SKUs).
  * Prices are formatted here, with the build's locale data, like the pages.
  */
 export function searchIndex(products, lang, currency) {
   const cats = new Map();
   const items = (products || []).map((p) => {
     const price = productPrice(p, currency, lang);
-    const img = p.images && p.images.length ? mediaImage(p.images[0]) : null;
+    const first = p.images && p.images.length ? p.images[0] : null;
+    const img = first ? mediaImage(first) : null;
     const categories = p.categories || [];
-    for (const c of categories) cats.set(c.id, c.name);
-    const skus = (p.variants || []).map((v) => v.sku).filter(Boolean);
-    return {
+    for (const c of categories) if (!cats.has(c.id)) cats.set(c.id, { id: c.id, name: c.name, slug: c.slug });
+    const variants = p.variants || [];
+    const skus = variants.map((v) => v.sku).filter(Boolean);
+    const entry = {
       id: p.id,
       n: p.title,
+      g: p.slug,
       u: `/${lang}/products/${p.slug}.html`,
       i: img ? img.thumb : "",
-      e: shorten(p.excerpt, EXCERPT_MAX),
+      e: p.excerpt || "",
       p: price.current,
       r: price.regular || "",
       f: price.from,
@@ -43,12 +38,34 @@ export function searchIndex(products, lang, currency) {
       c: categories.map((c) => c.id),
       k: skeleton([p.title, ...categories.map((c) => c.name), ...skus].join(" ")),
     };
+    if (img) entry.im = [first.src, first.thumb || "", Number(first.width) || 0, Number(first.height) || 0];
+    if (!(p.options && p.options.length) && variants[0]?.sku) entry.sk = variants[0].sku;
+    return entry;
   });
-  return {
-    cats: [...cats].map(([id, name]) => ({ id, name })),
-    items,
-  };
+  return { cats: [...cats.values()], items };
 }
+
+/**
+ * The product the search page renders its card template with: every field
+ * the card can show is a token (__f<name>__) that search.js replaces with
+ * a result's value (escaped). productPrice() returns price tokens for it,
+ * and the gallery, description and buy blocks render nothing for it.
+ */
+export const SEARCH_CARD_PRODUCT = Object.freeze({
+  __tpl: true,
+  id: 0,
+  slug: "__fslug__",
+  title: "__ftitle__",
+  excerpt: "__fexcerpt__",
+  images: [{ src: "__fimg__", thumb: "__fthumb__", width: 1200, height: 1200 }],
+  categories: [{ id: -1, slug: "__fcatslug__", name: "__fcat__" }],
+  options: [],
+  variants: [{ sku: "__fsku__" }],
+  price_min_minor: 0,
+  price_max_minor: 0,
+  regular_min_minor: 0,
+  on_sale: true,
+});
 
 /** The search.js subset of one language's ui strings (the search_ keys). */
 export function searchStrings(strings) {

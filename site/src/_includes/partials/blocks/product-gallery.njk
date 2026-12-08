@@ -5,7 +5,7 @@
   Config: height (px, default 480), thumbs (default true), rounded (none|sm|md|lg|xl|2xl|full, default xl),
   elementId, customClass, customStyle.
 #}
-{%- if _productCtx and _productCtx.images and _productCtx.images.length -%}
+{%- if _productCtx and not _productCtx.__tpl and _productCtx.images and _productCtx.images.length -%}
 {%- set cc = b.config -%}
 {%- set _gh = cc.height if cc.height else 480 -%}
 {%- set _gThumbs = cc.thumbs !== false -%}

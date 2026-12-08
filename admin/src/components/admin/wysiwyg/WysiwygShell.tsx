@@ -69,6 +69,8 @@ export interface WysiwygShellProps {
   navSnapshot?: NavSnapshot;
   /** Resolved theme color values for ColorRow swatches */
   themeColors?: Record<string, string>;
+  /** Desktop preview width (e.g. "360px" for a card); default the full width. */
+  canvasWidth?: string;
   /** If provided, shows a "Load default template" button in the top bar */
   onLoadDefaultTemplate?: () => void;
   /** Article mode only: article data for live canvas preview */
@@ -103,6 +105,7 @@ export function WysiwygShell({
   navSnapshot,
   themeColors: themeColorsProp,
   onLoadDefaultTemplate,
+  canvasWidth,
   articleCtx,
   productCtx,
   catalogEnabled = false,
@@ -635,6 +638,7 @@ export function WysiwygShell({
           themeVars={themeVars}
           customCode={customCode}
           viewportMode={viewportMode}
+          canvasWidth={canvasWidth}
           onSelect={setSelectedBlockId}
           onReorder={handleReorder}
           onContentChange={handleContentChange}

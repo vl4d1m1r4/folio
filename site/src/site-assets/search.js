@@ -9,8 +9,9 @@
  *    none chosen, the search page. Without JavaScript the form opens the
  *    search page.
  *  - [data-search-page] (search.njk): reads ?q=, ?category= and ?sale=1,
- *    fills the results with copies of <template data-search-card> and keeps
- *    the address in step with the filters (history.replaceState).
+ *    draws the results with <template data-search-card> (the Product Card
+ *    design, see makeCard) and keeps the address in step with the filters
+ *    (history.replaceState).
  */
 import { search, resultCategories } from "/site-assets/search-core.js";
 
@@ -181,32 +182,57 @@ function initBox(form) {
 
 /* ── Search page ─────────────────────────────────────────────────────── */
 
-function fillCard(tpl, e) {
-  const card = tpl.content.firstElementChild.cloneNode(true);
-  const part = (name) => card.querySelector(`[data-s="${name}"]`);
-  const image = part("image");
-  if (image) {
-    if (e.i) {
-      image.href = e.u;
-      const img = image.querySelector("img");
-      img.src = e.i;
-      img.alt = e.n;
-    } else {
-      image.remove();
-    }
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+
+/**
+ * A result's card: the template's HTML (the Product Card design rendered
+ * for a product whose fields are __f<name>__ tokens) with the tokens
+ * replaced, then without the parts (data-s) the result does not have.
+ */
+function makeCard(tplHtml, e, cats) {
+  const cat = (e.c || []).map((id) => cats.get(id)).find(Boolean);
+  const [img, thumb, w, h] = e.im || [];
+  const values = {
+    slug: e.g,
+    title: e.n,
+    excerpt: e.e,
+    img,
+    thumb: thumb || img,
+    cat: cat ? cat.name : "",
+    catslug: cat ? cat.slug : "",
+    sku: e.sk,
+    price: e.p,
+    regular: e.r,
+  };
+  const t = document.createElement("template");
+  t.innerHTML = tplHtml.replace(/__f([a-z]+)__/g, (m, k) => (k in values ? esc(values[k]) : m));
+  const card = t.content;
+  const drop = (name, keep) => {
+    if (!keep) card.querySelectorAll(`[data-s="${name}"]`).forEach((n) => n.remove());
+  };
+  drop("image", e.im);
+  drop("excerpt", e.e);
+  drop("category", cat);
+  drop("sku", e.sk);
+  drop("from", e.f);
+  drop("regular", e.r);
+  // The template's image sizes are a placeholder's: use the real ones.
+  if (e.im && w) {
+    const tw = thumb ? Math.min(600, w) : w;
+    const th = Math.max(1, Math.round((h * tw) / w));
+    card.querySelectorAll('[data-s="image"] img').forEach((im) => {
+      if (im.hasAttribute("width")) im.setAttribute("width", String(tw));
+      if (im.hasAttribute("height")) im.setAttribute("height", String(th));
+      if (im.hasAttribute("srcset")) {
+        im.setAttribute("srcset", thumb ? `/uploads/${thumb} ${tw}w, /uploads/${img} ${w}w` : "");
+        if (!thumb) im.removeAttribute("srcset");
+      }
+    });
   }
-  const title = part("title");
-  title.href = e.u;
-  title.textContent = e.n;
-  const excerpt = part("excerpt");
-  if (excerpt) excerpt.textContent = e.e || "";
-  if (!e.f) part("from")?.remove();
-  const regular = part("regular");
-  if (regular) {
-    if (e.r) regular.textContent = e.r;
-    else regular.remove();
-  }
-  part("price").textContent = e.p;
+  // The template's markers around optional blocks (display:contents) go,
+  // so the card is the list's card exactly.
+  card.querySelectorAll('div[data-s][style="display:contents"]').forEach((n) => n.replaceWith(...n.childNodes));
   return card;
 }
 
@@ -222,6 +248,8 @@ function initPage(root) {
   const more = root.querySelector("[data-search-more]");
   const heading = root.querySelector("[data-search-heading]");
   const tpl = root.querySelector("template[data-search-card]");
+  const tplHtml = tpl.innerHTML;
+  let cats = new Map();
   const baseTitle = heading.textContent;
   const baseDocTitle = document.title;
 
@@ -245,7 +273,7 @@ function initPage(root) {
 
   function showMore() {
     const frag = document.createDocumentFragment();
-    for (const e of hits.slice(shown, shown + PAGE_SIZE)) frag.appendChild(fillCard(tpl, e));
+    for (const e of hits.slice(shown, shown + PAGE_SIZE)) frag.appendChild(makeCard(tplHtml, e, cats));
     results.appendChild(frag);
     shown = Math.min(hits.length, shown + PAGE_SIZE);
     more.hidden = shown >= hits.length;
@@ -288,7 +316,11 @@ function initPage(root) {
   more.addEventListener("click", showMore);
 
   loadIndex().then(
-    (data) => { index = data; run(); },
+    (data) => {
+      index = data;
+      cats = new Map((data.cats || []).map((c) => [c.id, c]));
+      run();
+    },
     () => { status.textContent = str("search_error", "Search is not available right now."); },
   );
 }

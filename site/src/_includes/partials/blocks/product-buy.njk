@@ -5,7 +5,7 @@
   Config: buttonStyle (primary|outline), showQuantity, elementId, customClass.
   Mirrored by productBuyHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
 #}
-{%- if _productCtx and shop.selling and _productCtx.variants and _productCtx.variants.length -%}
+{%- if _productCtx and not _productCtx.__tpl and shop.selling and _productCtx.variants and _productCtx.variants.length -%}
 {%- set _bc = b.config or {} -%}
 {%- set _bs = i18n[lang] -%}
 {%- set _pr = _productCtx | productPrice(shop.currency, lang) -%}

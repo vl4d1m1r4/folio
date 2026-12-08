@@ -3,6 +3,7 @@
   Extra config: lineClamp (applied via customStyle). All TextInspector properties apply via text.njk.
 #}
 {%- if _productCtx and _productCtx.excerpt -%}
+{%- if _cardTemplate %}<div data-s="excerpt" style="display:contents">{% endif -%}
 {%- set _lc = b.config.lineClamp if b.config.lineClamp is not none else 3 -%}
 {%- set _lcStyle = "" -%}
 {%- if _lc and _lc > 0 -%}
@@ -11,4 +12,5 @@
 {%- set _mergedStyle = _lcStyle + (b.config.customStyle if b.config.customStyle else "") -%}
 {%- set b = b | merge({config: b.config | merge({content: _productCtx.excerpt | escape, tag: "p", customStyle: _mergedStyle if _mergedStyle else null})}) -%}
 {%- include "partials/blocks/text.njk" -%}
+{%- if _cardTemplate %}</div>{% endif -%}
 {%- endif -%}

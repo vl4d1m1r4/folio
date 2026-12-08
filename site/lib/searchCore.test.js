@@ -6,7 +6,8 @@ import {
   search,
   resultCategories,
 } from "../src/site-assets/search-core.js";
-import { searchIndex } from "./searchIndex.js";
+import { searchIndex, SEARCH_CARD_PRODUCT } from "./searchIndex.js";
+import { productPrice } from "./price.js";
 
 test("skeleton: Cyrillic, Latin, accents and digraphs meet", () => {
   for (const s of ["Кауч", "kauč", "KAUCH", "kauc"]) assert.equal(skeleton(s), "kauc");
@@ -109,7 +110,7 @@ test("searchIndex: one entry per product, prices formatted by the build", () => 
     },
   ];
   const idx = searchIndex(products, "mk", "MKD");
-  assert.deepEqual(idx.cats, [{ id: 3, name: "Клуб маси" }]);
+  assert.deepEqual(idx.cats, [{ id: 3, name: "Клуб маси", slug: "klub-masi" }]);
   const [a, b] = idx.items;
   assert.equal(a.u, "/mk/products/klub-masa.html");
   assert.equal(a.i, "/uploads/a-thumb.jpg");
@@ -119,8 +120,21 @@ test("searchIndex: one entry per product, prices formatted by the build", () => 
   assert.equal(a.f, false);
   assert.deepEqual(a.c, [3]);
   assert.equal(a.k, "klub masa klub masi ed 1");
+  assert.equal(a.g, "klub-masa");
+  assert.deepEqual(a.im, ["a.jpg", "a-thumb.jpg", 1200, 1200]);
+  assert.equal(a.sk, "ED-1"); // no options: the card shows the SKU
+  assert.equal(b.im, undefined);
+  assert.equal(b.sk, undefined);
   assert.equal(b.i, "");
   assert.equal(b.f, true);
   assert.equal(b.r, "");
-  assert.ok(b.e.length <= 161 && b.e.endsWith("…"));
+  assert.equal(b.e, "x ".repeat(200)); // the card shows it as the list does
+});
+
+test("the search card product prices as tokens", () => {
+  assert.deepEqual(productPrice(SEARCH_CARD_PRODUCT, "MKD", "mk"), {
+    current: "__fprice__",
+    regular: "__fregular__",
+    from: true,
+  });
 });

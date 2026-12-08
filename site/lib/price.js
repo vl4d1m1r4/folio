@@ -41,6 +41,10 @@ export function moneyFormat(currency, lang) {
 }
 
 export function productPrice(product, currency, lang) {
+  // The search page's card template (lib/searchIndex.js SEARCH_CARD_PRODUCT).
+  if (product && product.__tpl) {
+    return { current: "__fprice__", regular: "__fregular__", from: true };
+  }
   const from = product.price_min_minor !== product.price_max_minor;
   return {
     current: formatPrice(product.price_min_minor, currency, lang),

@@ -290,6 +290,8 @@ export interface AllSettings {
   article_sections: HomeBlock[] | null;
   shop: ShopSettings | null;
   product_sections: HomeBlock[] | null;
+  /** Product Card builder: the listing and search card ([]/null = built-in). */
+  product_card?: HomeBlock[] | null;
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;

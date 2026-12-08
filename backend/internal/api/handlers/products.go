@@ -538,10 +538,23 @@ func (h *ProductsHandler) GetShopConfig(c echo.Context) error {
 
 // GetProductLayoutConfig — GET /config/product-layout?lang=en
 func (h *ProductsHandler) GetProductLayoutConfig(c echo.Context) error {
+	return h.blockSetting(c, "product_sections")
+}
+
+// GetProductCardConfig — GET /config/product-card?lang=en: the card the
+// product list, the category pages and the search results show for each
+// product ([] = the site's built-in card).
+func (h *ProductsHandler) GetProductCardConfig(c echo.Context) error {
+	return h.blockSetting(c, "product_card")
+}
+
+// blockSetting serves a block-tree setting with its translations resolved
+// for ?lang ([] when unset).
+func (h *ProductsHandler) blockSetting(c echo.Context, key string) error {
 	lang := h.langParam(c)
-	raw, err := h.repo.GetSetting(c.Request().Context(), "product_sections")
+	raw, err := h.repo.GetSetting(c.Request().Context(), key)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product sections")
+		return respondError(c, http.StatusInternalServerError, "failed to load "+key)
 	}
 	if raw == "" {
 		return c.JSONBlob(http.StatusOK, []byte("[]"))

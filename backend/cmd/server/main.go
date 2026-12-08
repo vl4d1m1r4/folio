@@ -333,6 +333,7 @@ func main() {
 	// Public products
 	api.GET("/config/shop", productsH.GetShopConfig)
 	api.GET("/config/product-layout", productsH.GetProductLayoutConfig)
+	api.GET("/config/product-card", productsH.GetProductCardConfig)
 	api.GET("/products", productsH.PublicListProducts)
 	api.GET("/products/:slug", productsH.PublicGetProduct)
 	api.GET("/product-categories", productsH.PublicListCategories)

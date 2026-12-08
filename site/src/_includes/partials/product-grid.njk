@@ -20,10 +20,18 @@
   </div>
   {% endif %}
 
+  {#- The Product Card design when one is set, else the built-in card. -#}
+  {% set _cardDesign = product_card.byLang[lang] if product_card and product_card.byLang and product_card.byLang[lang] else [] %}
   {% if _products | length %}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
       {% for product in _products %}
-        {% include "partials/product-card.njk" %}
+        {% if _cardDesign | length %}
+          {% set _productCtx = product %}
+          {% include "partials/product-card-design.njk" %}
+          {% set _productCtx = null %}
+        {% else %}
+          {% include "partials/product-card.njk" %}
+        {% endif %}
       {% endfor %}
     </div>
   {% else %}

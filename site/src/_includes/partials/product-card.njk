@@ -1,23 +1,24 @@
-{#- The product card of the listing pages. With _cardTemplate set it renders
-    the empty card the search page copies: search.js fills the data-s parts
-    and removes the image, "From" and the regular price when not needed. -#}
+{#- The built-in product card of the listing pages, used while no Product
+    Card design is set. On the search page (_cardTemplate) product is
+    searchCardProduct; search.js removes the parts marked data-s that a
+    result does not have. -#}
 <article class="group flex flex-col overflow-hidden transition-shadow hover:shadow-lg" style="background: var(--color-bg-surface); border-radius: var(--radius-card); border: 1px solid var(--color-border);">
   {% set _pi = product.images[0] | mediaImage if product.images and product.images.length else null %}
-  {% if _pi or _cardTemplate %}
+  {% if _pi %}
     <a href="/{{ lang }}/products/{{ product.slug }}.html" data-s="image">
-      <img src="{{ _pi.thumb if _pi }}"{% if _pi.srcset %} srcset="{{ _pi.srcset }}" sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"{% endif %}{% if _pi.thumbWidth %} width="{{ _pi.thumbWidth }}" height="{{ _pi.thumbHeight }}"{% endif %} alt="{{ product.title }}" class="w-full h-48 object-cover" loading="lazy" decoding="async" />
+      <img src="{{ _pi.thumb }}"{% if _pi.srcset %} srcset="{{ _pi.srcset }}" sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"{% endif %}{% if _pi.thumbWidth %} width="{{ _pi.thumbWidth }}" height="{{ _pi.thumbHeight }}"{% endif %} alt="{{ product.title }}" class="w-full h-48 object-cover" loading="lazy" decoding="async" />
     </a>
   {% endif %}
   <div class="flex flex-col flex-1 p-5">
     <h3 class="text-lg font-bold mb-2" style="color: var(--color-text);">
-      <a href="/{{ lang }}/products/{{ product.slug }}.html" style="color: var(--color-text);" data-s="title">{{ product.title }}</a>
+      <a href="/{{ lang }}/products/{{ product.slug }}.html" style="color: var(--color-text);">{{ product.title }}</a>
     </h3>
-    <p class="text-sm flex-1 line-clamp-3" style="color: var(--color-muted);" data-s="excerpt">{{ product.excerpt }}</p>
-    {% set _price = {} if _cardTemplate else product | productPrice(shop.currency, lang) %}
+    <p class="text-sm flex-1 line-clamp-3" style="color: var(--color-muted);">{{ product.excerpt }}</p>
+    {% set _price = product | productPrice(shop.currency, lang) %}
     <p class="text-sm font-semibold mt-4" style="color: var(--color-text);">
-      {% if _price.from or _cardTemplate %}<span class="font-normal" style="color: var(--color-muted);" data-s="from">{{ i18n[lang].product_price_from }}</span> {% endif %}
-      {%- if _price.regular or _cardTemplate %}<s class="font-normal" style="color: var(--color-muted);" data-s="regular">{{ _price.regular }}</s> {% endif %}
-      <span data-s="price">{{- _price.current -}}</span>
+      {% if _price.from %}<span class="font-normal" style="color: var(--color-muted);" data-s="from">{{ i18n[lang].product_price_from }}</span> {% endif %}
+      {%- if _price.regular %}<s class="font-normal" style="color: var(--color-muted);" data-s="regular">{{ _price.regular }}</s> {% endif %}
+      {{- _price.current }}
     </p>
   </div>
 </article>

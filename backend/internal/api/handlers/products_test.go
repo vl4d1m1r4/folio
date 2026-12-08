@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -297,5 +298,33 @@ func TestGetShopConfig_InvalidStoredCurrencyFallsBack(t *testing.T) {
 		if out.Currency != want {
 			t.Errorf("stored %q: currency = %q, want %q", stored, out.Currency, want)
 		}
+	}
+}
+
+func TestGetProductCardConfig(t *testing.T) {
+	h, repo := newProductsTestHandler(t)
+	rec := call(t, h.GetProductCardConfig, http.MethodGet, "/config/product-card?lang=mk", nil, nil)
+	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+		t.Fatalf("unset: %d %q, want 200 []", rec.Code, rec.Body.String())
+	}
+	card := `[{"id":"c","type":"product-card","config":{"pad":1},"translations":{"mk":{"pad":2}},
+		"children":[{"id":"t","type":"product-title","config":{"tag":"h3"},"translations":{"mk":{"tag":"h4"}}}]}]`
+	if err := repo.SetSetting(context.Background(), "product_card", card); err != nil {
+		t.Fatal(err)
+	}
+	rec = call(t, h.GetProductCardConfig, http.MethodGet, "/config/product-card?lang=mk", nil, nil)
+	var out []struct {
+		Config       map[string]any  `json:"config"`
+		Translations json.RawMessage `json:"translations"`
+		Children     []struct {
+			Config map[string]any `json:"config"`
+		} `json:"children"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0].Config["pad"] != float64(2) || out[0].Translations != nil ||
+		out[0].Children[0].Config["tag"] != "h4" {
+		t.Errorf("mk card = %s", rec.Body.String())
 	}
 }

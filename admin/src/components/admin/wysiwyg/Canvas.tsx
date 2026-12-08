@@ -27,6 +27,8 @@ interface CanvasProps {
   mode: "home" | "page" | "article" | "product";
   themeVars: Record<string, string>;
   viewportMode: ViewportMode;
+  /** Desktop preview width; default the full width. */
+  canvasWidth?: string;
   onSelect: (id: string | null) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   onContentChange: (id: string, html: string) => void;
@@ -54,6 +56,7 @@ export function Canvas({
   mode,
   themeVars,
   viewportMode,
+  canvasWidth,
   onSelect,
   onReorder,
   onContentChange,
@@ -380,7 +383,7 @@ export function Canvas({
       ? "768px"
       : viewportMode === "mobile"
         ? "390px"
-        : "100%";
+        : (canvasWidth ?? "100%");
 
   function closeRichEdit() {
     if (!richEdit) return;

@@ -6,6 +6,7 @@
 #}
 {%- set _pi = _productCtx.images[0] | mediaImage if _productCtx and _productCtx.images and _productCtx.images.length else null -%}
 {%- if _pi -%}
+{%- if _cardTemplate %}<div data-s="image" style="display:contents">{% endif -%}
 {%- if _productHero -%}
 {%- set b = b | merge({config: b.config | merge({
   src: _pi.src, imgWidth: _pi.width, imgHeight: _pi.height, eager: true,
@@ -24,4 +25,5 @@
 })}) -%}
 {%- endif -%}
 {%- include "partials/blocks/image.njk" -%}
+{%- if _cardTemplate %}</div>{% endif -%}
 {%- endif -%}

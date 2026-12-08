@@ -315,6 +315,50 @@ export function buildDefaultProductGridChildren(): HomeBlock[] {
   return [card];
 }
 
+/**
+ * The default Product Card design (Product Card builder): a bordered card
+ * with the image on top and the title, excerpt and price below, like the
+ * site's built-in card.
+ */
+export function buildDefaultProductCard(): HomeBlock[] {
+  const card = makeHomeBlock("product-card", 0);
+  Object.assign(card.config, {
+    align: "stretch",
+    height: "h-full",
+    gapY: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    paddingRight: 0,
+    backgroundColor: "var(--color-bg-surface)",
+    borderRadius: 8,
+    customStyle: "border:1px solid var(--color-border);overflow:hidden;",
+  });
+  const image = makeHomeBlock("product-image", 0);
+  image.config.aspectRatio = "4/3";
+  image.config.borderRadius = 0;
+  const body = makeHomeBlock("container", 1);
+  Object.assign(body.config, {
+    direction: "col",
+    align: "stretch",
+    gapY: 2,
+    paddingTop: 5,
+    paddingBottom: 5,
+    paddingLeft: 5,
+    paddingRight: 5,
+  });
+  const title = makeHomeBlock("product-title", 0);
+  title.config.fontSize = 18;
+  const excerpt = makeHomeBlock("product-excerpt", 1);
+  excerpt.config.fontSize = 14;
+  const price = makeHomeBlock("product-price", 2);
+  price.config.fontSize = 14;
+  price.config.marginTop = 2;
+  body.children = [title, excerpt, price];
+  card.children = withNormalizedOrder([image, body]) as HomeBlock[];
+  return [card];
+}
+
 /** Default children of a new block, by type (undefined for leaf blocks). */
 function defaultChildren(type: BlockType): HomeBlock[] | undefined {
   if (type === "container" || type === "slideshow") return [];

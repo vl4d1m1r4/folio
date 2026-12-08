@@ -1,4 +1,4 @@
-{%- if _productCtx -%}
+{%- if _productCtx and not _productCtx.__tpl -%}
 {%- set cc = b.config -%}
 
 {%- set _dir = "flex-row" if cc.direction !== "col" else "flex-col" -%}

@@ -35,6 +35,9 @@ const ArticleBuilderPage = lazy(
 const ProductBuilderPage = lazy(
   () => import("./pages/admin/ProductBuilderPage"),
 );
+const ProductCardBuilderPage = lazy(
+  () => import("./pages/admin/ProductCardBuilderPage"),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 60_000 } },
@@ -232,6 +235,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <ProductBuilderPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "product-card-builder",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductCardBuilderPage />
           </Suspense>
         ),
       },
