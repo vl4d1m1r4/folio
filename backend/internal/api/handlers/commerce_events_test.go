@@ -190,7 +190,7 @@ func TestCommerceEvents_Duplicate(t *testing.T) {
 	if resp["duplicate"] != true {
 		t.Errorf("second response = %s, want duplicate:true", rec.Body.String())
 	}
-	want := []string{"ana@example.com|Order #1002 confirmed", "owner@example.com|New order #1002"}
+	want := []string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}
 	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
@@ -226,31 +226,75 @@ func TestCommerceEvents_SendFailureRetries(t *testing.T) {
 	}
 }
 
-// When the buyer email went out but the owner email failed, the retry sends
-// only the owner email.
-func TestCommerceEvents_PartialFailureDoesNotResendBuyer(t *testing.T) {
+// When the owner email went out but the buyer email failed, the retry sends
+// only the buyer email.
+func TestCommerceEvents_PartialFailureDoesNotResendOwner(t *testing.T) {
 	h, repo, database, fs := newEventsTestHandler(t)
 	setOwner(t, repo, "owner@example.com")
 	body := eventJSON("evt_3", "order.created", nil, orderJSON("en", "cod"))
 
-	fs.fail = func(to, _ string) bool { return to == "owner@example.com" }
+	fs.fail = func(to, _ string) bool { return to == "ana@example.com" }
 	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502", rec.Code)
 	}
 	if eventStored(t, database, "evt_3") {
-		t.Fatal("event recorded although the owner email failed")
+		t.Fatal("event recorded although the buyer email failed")
 	}
 	fs.fail = nil
 	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
 		t.Fatalf("retry: status = %d", rec.Code)
 	}
-	want := []string{"ana@example.com|Order #1002 confirmed", "owner@example.com|New order #1002"}
+	want := []string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}
 	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
 	var n int
 	if err := database.QueryRow(`SELECT COUNT(*) FROM commerce_event_emails`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("per-email records left behind: %d (%v)", n, err)
+	}
+}
+
+// A buyer address the provider always rejects never holds back the owner's
+// notification: the owner is notified on the first delivery and exactly once
+// over all retries, and the event stays unrecorded (non-2xx) so commerce
+// keeps retrying only the buyer email.
+func TestCommerceEvents_RejectedBuyerStillNotifiesOwnerOnce(t *testing.T) {
+	h, repo, database, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	body := eventJSON("evt_bad", "order.created", nil, orderJSON("en", "cod"))
+	fs.fail = func(to, _ string) bool { return to == "ana@example.com" }
+
+	for i := 0; i < 3; i++ {
+		rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret)
+		if rec.Code < 300 {
+			t.Fatalf("delivery %d: status = %d, want non-2xx", i, rec.Code)
+		}
+	}
+	want := []string{"owner@example.com|New order #1002"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	if eventStored(t, database, "evt_bad") {
+		t.Fatal("event recorded although the buyer email never went out")
+	}
+}
+
+// A failed owner email doesn't stop the buyer's confirmation.
+func TestCommerceEvents_FailedOwnerStillSendsBuyer(t *testing.T) {
+	h, repo, database, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	body := eventJSON("evt_own", "order.created", nil, orderJSON("en", "cod"))
+	fs.fail = func(to, _ string) bool { return to == "owner@example.com" }
+
+	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+	want := []string{"ana@example.com|Order #1002 confirmed"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	if eventStored(t, database, "evt_own") {
+		t.Fatal("event recorded although the owner email failed")
 	}
 }
 
@@ -264,9 +308,9 @@ func TestCommerceEvents_EmailLanguage(t *testing.T) {
 		want                   []string
 	}{
 		{"mk buyer, en shop", `[{"code":"en","default":true},{"code":"mk"}]`, "mk",
-			[]string{"ana@example.com|Нарачка #1002 е потврдена", "owner@example.com|New order #1002"}},
+			[]string{"owner@example.com|New order #1002", "ana@example.com|Нарачка #1002 е потврдена"}},
 		{"en buyer, mk shop", `[{"code":"en"},{"code":"mk","default":true}]`, "en",
-			[]string{"ana@example.com|Order #1002 confirmed", "owner@example.com|Нова нарачка #1002"}},
+			[]string{"owner@example.com|Нова нарачка #1002", "ana@example.com|Order #1002 confirmed"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -344,7 +388,7 @@ func TestCommerceEvents_EmailsPerEvent(t *testing.T) {
 	}{
 		{"created card", "order.created", nil, orderJSON("en", "card"), nil},
 		{"paid", "order.paid", &awaiting, orderJSON("en", "card"),
-			[]string{"ana@example.com|Order #1002 confirmed", "owner@example.com|New order #1002"}},
+			[]string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}},
 		{"shipped", "order.status_changed", &awaiting, withStatus(orderJSON("en", "cod"), shipped),
 			[]string{"ana@example.com|Your order #1002 has shipped"}},
 		{"status to cancelled", "order.status_changed", &awaiting, withStatus(orderJSON("en", "cod"), cancelled), nil},
@@ -378,7 +422,7 @@ func TestCommerceEvents_OwnerFallback(t *testing.T) {
 	h, repo, _, fs := newEventsTestHandler(t)
 	_ = repo.SetSetting(t.Context(), "site", `{"contactEmail":"contact@example.com"}`)
 	deliver(t, h, body, eventsNow.Unix(), eventsSecret)
-	if got := fs.subjects(); len(got) != 2 || got[1] != "contact@example.com|New order #1002" {
+	if got := fs.subjects(); len(got) != 2 || got[0] != "contact@example.com|New order #1002" {
 		t.Fatalf("site contact fallback: sent %v", got)
 	}
 
@@ -386,7 +430,7 @@ func TestCommerceEvents_OwnerFallback(t *testing.T) {
 	h, _, _, fs = newEventsTestHandler(t)
 	h.contactEmail = "config@example.com"
 	deliver(t, h, body, eventsNow.Unix(), eventsSecret)
-	if got := fs.subjects(); len(got) != 2 || got[1] != "config@example.com|New order #1002" {
+	if got := fs.subjects(); len(got) != 2 || got[0] != "config@example.com|New order #1002" {
 		t.Fatalf("config fallback: sent %v", got)
 	}
 

@@ -79,11 +79,12 @@ type outgoingEmail struct{ kind, to string }
 //   - a recorded id is acknowledged with {"duplicate":true} and sends nothing;
 //   - an id another request is still handling gets 409, so commerce retries
 //     later;
-//   - otherwise the emails are sent, each recorded as it goes out, and the id
-//     is recorded only once all of them were sent (or skipped as
-//     unconfigured). A send error returns 502 and records nothing for the
-//     event, so the retry sends the emails that had not gone out yet. A
-//     crash mid-send behaves the same way.
+//   - otherwise the emails are sent (the owner's first), each recorded as it
+//     goes out, and the id is recorded only once all of them were sent (or
+//     skipped as unconfigured). A failed send doesn't stop the others; it
+//     makes the response 502 and leaves the event unrecorded, so the retry
+//     sends only the emails that had not gone out yet. A crash mid-send
+//     behaves the same way.
 func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 	body, err := io.ReadAll(io.LimitReader(c.Request().Body, maxEventBody+1))
 	if err != nil {
@@ -121,11 +122,22 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]bool{"duplicate": true})
 	}
 
+	// Each email is attempted on its own: one that fails (say, a buyer
+	// address the provider rejects) doesn't hold back the others. The event
+	// is recorded only when every email was sent; otherwise the response is
+	// an error and commerce's retry sends just the ones still missing.
+	failStatus, failMsg := 0, ""
+	fail := func(code int, msg string) {
+		if failStatus == 0 {
+			failStatus, failMsg = code, msg
+		}
+	}
 	for _, m := range h.emailsFor(ctx, ev) {
 		sent, err := h.repo.CommerceEventEmailSent(ctx, ev.ID, m.kind)
 		if err != nil {
 			log.Printf("[commerce] event %s: look up %s email: %v", ev.ID, m.kind, err)
-			return respondError(c, http.StatusInternalServerError, "could not read events")
+			fail(http.StatusInternalServerError, "could not read events")
+			continue
 		}
 		if sent {
 			continue
@@ -133,15 +145,19 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		subject, html := shopmail.Render(m.kind, ev.Order, shopmail.Strings(h.emailLang(ctx, m.kind, ev.Order), h.uiStrings(ctx)))
 		if err := h.email.SendEmail(ctx, m.to, subject, html); err != nil {
 			log.Printf("[commerce] event %s (%s): %s email failed: %v", ev.ID, ev.Type, m.kind, err)
-			return respondError(c, http.StatusBadGateway, "could not send email")
+			fail(http.StatusBadGateway, "could not send email")
+			continue
 		}
 		// Bookkeeping gets its own short deadline: the send budget may be
 		// spent by now, and a failed mark would resend this email on retry.
 		if err := h.markEmailSent(ctx, ev.ID, m.kind); err != nil {
 			// The email went out; a retry would send it again.
 			log.Printf("[commerce] event %s: record %s email: %v", ev.ID, m.kind, err)
-			return respondError(c, http.StatusInternalServerError, "could not record email")
+			fail(http.StatusInternalServerError, "could not record email")
 		}
+	}
+	if failStatus != 0 {
+		return respondError(c, failStatus, failMsg)
 	}
 
 	if err := h.recordEvent(ctx, ev); err != nil {
@@ -188,8 +204,8 @@ func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
 }
 
 // emailsFor lists the emails an event sends:
-//   - order.created (cash on delivery) and order.paid: buyer confirmation and
-//     owner notification;
+//   - order.created (cash on delivery) and order.paid: owner notification
+//     and buyer confirmation;
 //   - order.status_changed to shipped: buyer "shipped";
 //   - order.cancelled: buyer "cancelled" (the order.status_changed to
 //     cancelled that comes with it sends nothing);
@@ -200,10 +216,12 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 	switch {
 	case ev.Type == commerce.EventOrderCreated && ev.Order.PaymentMethod == commerce.PaymentCOD,
 		ev.Type == commerce.EventOrderPaid:
-		out = append(out, outgoingEmail{shopmail.KindConfirmation, buyer})
+		// The owner's notification goes first, so it never waits on the
+		// buyer's address.
 		if owner := h.ownerEmail(ctx); owner != "" {
 			out = append(out, outgoingEmail{shopmail.KindOwner, owner})
 		}
+		out = append(out, outgoingEmail{shopmail.KindConfirmation, buyer})
 	case ev.Type == commerce.EventOrderStatusChanged && ev.Order.Status == commerce.StatusShipped:
 		out = append(out, outgoingEmail{shopmail.KindShipped, buyer})
 	case ev.Type == commerce.EventOrderCancelled:
