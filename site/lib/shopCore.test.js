@@ -6,6 +6,9 @@ import {
   optionStates,
   formatMoney,
   replaceNumber,
+  zoneFor,
+  checkoutTotals,
+  regionName,
 } from "../src/site-assets/shop-core.js";
 import { formatPrice } from "./price.js";
 
@@ -143,4 +146,55 @@ test("createSequencer: an applied write leaves nothing stale", () => {
   const w = seq.begin(true);
   assert.equal(seq.end(w, true), true);
   assert.equal(seq.stale(), false);
+});
+
+// Task 5's numbers: one line of 360000, a 15000 flat rate, free over 300000.
+const CART = { currency: "MKD", count: 2, subtotal_minor: 360000, items: [] };
+const ZONES = [
+  { id: 1, name: "North Macedonia", countries: ["MK"], rate_minor: 15000, free_over_minor: null },
+  { id: 2, name: "Region", countries: ["RS", "MK", "AL"], rate_minor: 40000, free_over_minor: 300000 },
+];
+
+test("zoneFor: the first zone that lists the country, or null", () => {
+  assert.equal(zoneFor(ZONES, "MK").id, 1);
+  assert.equal(zoneFor(ZONES, "AL").id, 2);
+  assert.equal(zoneFor(ZONES, "DE"), null);
+  assert.equal(zoneFor(null, "MK"), null);
+});
+
+test("checkoutTotals: flat rate is added to the subtotal", () => {
+  assert.deepEqual(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: null }), {
+    subtotal_minor: 360000,
+    shipping_minor: 15000,
+    total_minor: 375000,
+  });
+});
+
+test("checkoutTotals: free at or over the threshold", () => {
+  assert.deepEqual(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 300000 }), {
+    subtotal_minor: 360000,
+    shipping_minor: 0,
+    total_minor: 360000,
+  });
+  assert.equal(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 360000 }).shipping_minor, 0);
+  assert.equal(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 360001 }).shipping_minor, 15000);
+});
+
+test("checkoutTotals: no zone means no shipping figure and total = subtotal", () => {
+  assert.deepEqual(checkoutTotals(CART, null), {
+    subtotal_minor: 360000,
+    shipping_minor: null,
+    total_minor: 360000,
+  });
+  assert.deepEqual(checkoutTotals(null, null), {
+    subtotal_minor: 0,
+    shipping_minor: null,
+    total_minor: 0,
+  });
+});
+
+test("regionName: localised country name, code as fallback", () => {
+  assert.equal(regionName("MK", "en"), "North Macedonia");
+  assert.equal(regionName("DE", "de"), "Deutschland");
+  assert.equal(regionName("MK", "not a locale!"), "North Macedonia");
 });

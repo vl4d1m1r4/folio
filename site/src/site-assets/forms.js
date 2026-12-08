@@ -59,6 +59,9 @@ function turnstileFor(wrapper) {
   };
 }
 
+// For shop.js (the checkout form): the same widget handling.
+globalThis.folioForms = { turnstileFor };
+
 // Request headers for a form post, or null when no Turnstile token arrived
 // in time (the visitor must solve a challenge, or the script is blocked).
 async function formHeaders(ts) {

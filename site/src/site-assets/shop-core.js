@@ -124,3 +124,39 @@ export function createSequencer() {
     },
   };
 }
+
+/**
+ * The shipping zone for a country: the first zone that lists it (zones come
+ * in the commerce sort order), or null when nothing ships there.
+ */
+export function zoneFor(zones, country) {
+  if (!Array.isArray(zones)) return null;
+  return zones.find((z) => Array.isArray(z.countries) && z.countries.includes(country)) ?? null;
+}
+
+/**
+ * The checkout summary figures, as commerce computes them: shipping is the
+ * zone's flat rate, or 0 once the subtotal reaches its free_over_minor
+ * (inclusive). With no zone, shipping_minor is null and the total is the
+ * subtotal (checkout then fails with no_shipping).
+ */
+export function checkoutTotals(cart, zone) {
+  const subtotal = cart ? cart.subtotal_minor || 0 : 0;
+  if (!zone) return { subtotal_minor: subtotal, shipping_minor: null, total_minor: subtotal };
+  const free = zone.free_over_minor != null && subtotal >= zone.free_over_minor;
+  const shipping = free ? 0 : zone.rate_minor || 0;
+  return { subtotal_minor: subtotal, shipping_minor: shipping, total_minor: subtotal + shipping };
+}
+
+/** A country's name in `lang` (Intl.DisplayNames), else in English, else the code. */
+export function regionName(code, lang) {
+  for (const locale of [lang, "en"]) {
+    try {
+      const name = new Intl.DisplayNames([locale], { type: "region" }).of(code);
+      if (name) return name;
+    } catch {
+      // bad locale or code: try the next
+    }
+  }
+  return code;
+}

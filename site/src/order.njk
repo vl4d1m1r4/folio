@@ -1,0 +1,27 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+  addAllPagesToCollections: true
+---
+{#- The order page (order.html?t=<public token>): shop.js fetches the order
+    and renders it into [data-shop-order]. Emitted only with the catalog and
+    commerce on (order.11tydata.js). -#}
+{% extends "layouts/base.njk" %}
+
+{% set langCode = lang.code %}
+{% set dir = lang.dir %}
+{% set lang = langCode %}
+
+{% block title %}{{ i18n[lang].order_title }} · {{ site.name }}{% endblock %}
+{% block noindex %}<meta name="robots" content="noindex" />{% endblock %}
+
+{% block content %}
+<div class="folio-shop-page max-w-3xl mx-auto px-6 py-16">
+  <h1 class="text-4xl font-extrabold mb-8" style="color: var(--color-text);">{{ i18n[lang].order_title }}</h1>
+  <div data-shop-order class="folio-order" aria-live="polite">
+    <div class="folio-cart-loading" aria-hidden="true"></div>
+  </div>
+</div>
+{% endblock %}

@@ -1,15 +1,20 @@
 /**
- * shop.js — buy blocks, cart icons and the cart drawer.
+ * shop.js — buy blocks, cart icons, the cart drawer and the cart, checkout
+ * and order pages.
  * Loaded (as a module) only while the catalog and commerce are on; reads its
  * config and ui strings from <script id="folio-shop">. Talks to the commerce
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  checkoutTotals,
   createSequencer,
   findVariant,
   formatMoney,
   optionStates,
+  regionName,
+  replaceNumber,
   unitPrice,
+  zoneFor,
 } from "/site-assets/shop-core.js";
 
 const API = "/shop/api";
@@ -19,6 +24,10 @@ let cfg = null;
 let cart = null;
 let stockPromise = null;
 let drawer = null;
+/** The cart page's [data-shop-cart] container, when on that page. */
+let cartPage = null;
+/** Checkout page state, when on that page. */
+let checkout = null;
 let lastFocus = null;
 let cartMsg = "";
 /** Orders cart responses: a slow older one never overwrites a newer one. */
@@ -42,21 +51,21 @@ function errorText(code) {
   return t(`shop_error_${code}`) || t("shop_error_generic");
 }
 
-function money(minor) {
+function money(minor, currency = cfg.currency) {
   try {
-    return formatMoney(minor, cfg.currency, cfg.lang);
+    return formatMoney(minor, currency, cfg.lang);
   } catch {
-    return formatMoney(minor, cfg.currency || "MKD", "en");
+    return formatMoney(minor, currency || "MKD", "en");
   }
 }
 
 /** Calls the shop API; rejects with {code, status, data} on an error. */
-async function api(method, path, body) {
+async function api(method, path, body, extraHeaders) {
   const sep = path.includes("?") ? "&" : "?";
   const res = await fetch(`${API}${path}${sep}lang=${encodeURIComponent(cfg.lang)}`, {
     method,
     credentials: "same-origin",
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = null;
@@ -85,7 +94,14 @@ function setCart(next) {
     el.hidden = count === 0;
   });
   if (cart && cart.changed) cartMsg = t("cart_changed");
+  renderViews();
+}
+
+/** Re-renders every cart view on the page: drawer, cart page, checkout summary. */
+function renderViews() {
   if (drawer && !drawer.hidden) renderDrawer();
+  renderCartPage();
+  renderCheckoutSummary();
 }
 
 /**
@@ -116,13 +132,13 @@ async function loadCart() {
     setCart(next);
   } catch (err) {
     if (!cartSeq.end(ticket)) return;
-    // Keep the count as it is; an open drawer shows the error.
+    // Keep the count as it is; the open views show the error.
     cartMsg = errorText(err.code);
-    renderDrawer();
+    renderViews();
   }
 }
 
-// ── Cart lines (drawer; shared with the cart page later) ─────────────────────
+// ── Cart lines (drawer and cart page) ─────────────────────────────────────────
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -153,7 +169,7 @@ export function renderLines(list, c) {
         type: "button",
         "data-cart-action": "dec",
         "data-variant": line.variant_id,
-        "aria-label": "−",
+        "aria-label": t("cart_decrease") || "−",
         disabled: !line.available || line.qty <= 1,
         text: "−",
       }),
@@ -162,7 +178,7 @@ export function renderLines(list, c) {
         type: "button",
         "data-cart-action": "inc",
         "data-variant": line.variant_id,
-        "aria-label": "+",
+        "aria-label": t("cart_increase") || "+",
         disabled: !line.available || line.qty >= max,
         text: "+",
       }),
@@ -205,12 +221,13 @@ export function renderLines(list, c) {
   list.append(ul);
 }
 
-async function lineAction(action, variantId) {
+/** Runs a line button's change; `root` (drawer or cart page) keeps the focus. */
+async function lineAction(action, variantId, root) {
   const line = cart && cart.items.find((l) => String(l.variant_id) === String(variantId));
   if (!line) return;
   pending++;
   cartMsg = "";
-  renderDrawer();
+  renderViews();
   try {
     if (action === "remove") {
       await cartRequest("DELETE", `/cart/items/${line.variant_id}`);
@@ -223,12 +240,22 @@ async function lineAction(action, variantId) {
     cartMsg = errorText(err.code);
   } finally {
     pending--;
-    renderDrawer();
-    // Re-rendering replaced the clicked button: keep focus in the drawer.
-    const again = drawer.querySelector(
+    renderViews();
+    // Re-rendering replaced the clicked button: keep focus in its view.
+    const again = root.querySelector(
       `[data-cart-action="${action}"][data-variant="${CSS.escape(String(variantId))}"]:not(:disabled)`,
     );
-    (again || drawer.querySelector(".folio-drawer-close")).focus();
+    // The cart page container has tabindex="-1" for this fallback.
+    const fallback = root === drawer ? root.querySelector(".folio-drawer-close") : root;
+    (again || fallback).focus();
+  }
+}
+
+/** Disables every line button in `root` while a cart change is in flight. */
+function lockLines(root) {
+  root.toggleAttribute("aria-busy", pending > 0);
+  if (pending > 0) {
+    root.querySelectorAll("[data-cart-action]").forEach((b) => (b.disabled = true));
   }
 }
 
@@ -290,7 +317,7 @@ function buildDrawer() {
       return;
     }
     const btn = target.closest("[data-cart-action]");
-    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.variant);
+    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.variant, d);
   });
   // On the document, so Esc works even when focus has left the drawer.
   document.addEventListener("keydown", (e) => {
@@ -340,10 +367,7 @@ function renderDrawer() {
   }
   list.toggleAttribute("aria-busy", !cart && !cartMsg);
   // A re-render must not re-enable +/− while a change is in flight.
-  drawer.toggleAttribute("aria-busy", pending > 0);
-  if (pending > 0) {
-    drawer.querySelectorAll("[data-cart-action]").forEach((b) => (b.disabled = true));
-  }
+  lockLines(drawer);
   const empty = !cart || cart.items.length === 0;
   drawer.querySelector("[data-cart-foot]").hidden = empty;
   drawer.querySelector("[data-cart-subtotal]").textContent = money(cart ? cart.subtotal_minor : 0);
@@ -378,6 +402,304 @@ function closeDrawer() {
 async function onCartOpen(e) {
   await openDrawer(e.currentTarget);
   await loadCart();
+}
+
+// ── Cart page ─────────────────────────────────────────────────────────────────
+
+function initCartPage(root) {
+  cartPage = root;
+  root.tabIndex = -1;
+  root.replaceChildren(
+    el("p", { class: "folio-cart-notice", "data-cart-msg": true, hidden: true }),
+    el("div", { "data-cart-lines": true }),
+    el(
+      "div",
+      { class: "folio-cart-page-foot", "data-cart-foot": true, hidden: true },
+      el(
+        "p",
+        { class: "folio-cart-subtotal" },
+        el("span", { text: t("cart_subtotal") }),
+        el("span", { "data-cart-subtotal": true }),
+      ),
+      el("a", { class: "folio-btn folio-btn-primary", href: cfg.urls.checkout, text: t("cart_checkout") }),
+    ),
+  );
+  root.addEventListener("click", (e) => {
+    const btn = e.target instanceof Element ? e.target.closest("[data-cart-action]") : null;
+    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.variant, root);
+  });
+  renderCartPage();
+}
+
+function renderCartPage() {
+  if (!cartPage) return;
+  const list = cartPage.querySelector("[data-cart-lines]");
+  if (cart) renderLines(list, cart);
+  else list.replaceChildren(cartMsg ? "" : el("div", { class: "folio-cart-loading", "aria-hidden": "true" }));
+  lockLines(cartPage);
+  cartPage.querySelector("[data-cart-foot]").hidden = !cart || cart.items.length === 0;
+  cartPage.querySelector("[data-cart-subtotal]").textContent = money(cart ? cart.subtotal_minor : 0);
+  const msg = cartPage.querySelector("[data-cart-msg]");
+  msg.textContent = cartMsg;
+  msg.hidden = !cartMsg;
+}
+
+// ── Checkout page ─────────────────────────────────────────────────────────────
+
+/** Checkout field names (commerce's invalid_field values) that have an input. */
+const CHECKOUT_FIELDS = ["name", "email", "phone", "line1", "line2", "city", "postal_code", "country", "note"];
+
+async function initCheckout(form) {
+  checkout = {
+    form,
+    summary: form.querySelector("[data-checkout-summary]"),
+    country: form.querySelector("[data-checkout-country]"),
+    submit: form.querySelector("[data-checkout-submit]"),
+    msg: form.querySelector("[data-checkout-msg]"),
+    options: null,
+    submitting: false,
+  };
+  form.addEventListener("submit", onCheckoutSubmit);
+  form.addEventListener("input", (e) => {
+    if (e.target instanceof Element && e.target.getAttribute("aria-invalid") === "true") {
+      e.target.removeAttribute("aria-invalid");
+      e.target.removeAttribute("aria-describedby");
+    }
+  });
+  checkout.country.addEventListener("change", renderCheckoutSummary);
+  renderCheckoutSummary();
+  try {
+    checkout.options = await api("GET", "/checkout/options");
+  } catch (err) {
+    checkoutMessage(errorText(err.code));
+    checkout.summary.replaceChildren();
+    return;
+  }
+  const countries = checkout.options.countries || [];
+  checkout.country.replaceChildren(
+    ...countries.map((code) => el("option", { value: code, text: regionName(code, cfg.lang) })),
+  );
+  if (countries.length) checkout.country.value = countries[0];
+  const methods = checkout.options.payment_methods || [];
+  form.querySelectorAll('input[name="payment_method"]').forEach((r) => {
+    r.disabled = !methods.includes(r.value);
+  });
+  renderCheckoutSummary();
+}
+
+function checkoutMessage(text) {
+  checkout.msg.textContent = text;
+  checkout.msg.hidden = !text;
+}
+
+function summaryRow(cls, label, value) {
+  return el("p", { class: cls }, el("span", { text: label }), el("span", { text: value }));
+}
+
+function renderCheckoutSummary() {
+  if (!checkout) return;
+  const { summary, submit, options } = checkout;
+  let ready = false;
+  if (!options || (!cart && !cartMsg)) {
+    // Options or cart still loading (a failure shows the message instead).
+    if (!summary.querySelector(".folio-cart-loading") && !checkout.msg.textContent) {
+      summary.replaceChildren(el("div", { class: "folio-cart-loading", "aria-hidden": "true" }));
+    }
+  } else if (!cart) {
+    summary.replaceChildren(el("p", { class: "folio-cart-notice", text: cartMsg }));
+  } else if (cart.items.length === 0) {
+    summary.replaceChildren(el("p", { class: "folio-cart-empty", text: t("shop_error_cart_empty") }));
+  } else {
+    const zone = zoneFor(options.zones, checkout.country.value);
+    const totals = checkoutTotals(cart, zone);
+    const lines = el("ul", { class: "folio-summary-lines" });
+    for (const line of cart.items) {
+      lines.append(
+        el(
+          "li",
+          { class: "folio-summary-line" },
+          el("span", { text: `${line.title} × ${line.qty}` }),
+          el("span", {
+            text: line.available ? money(line.line_total_minor) : t("cart_unavailable"),
+          }),
+        ),
+      );
+    }
+    const shipping =
+      totals.shipping_minor == null
+        ? t("shop_error_no_shipping")
+        : totals.shipping_minor === 0
+          ? t("checkout_free")
+          : money(totals.shipping_minor);
+    summary.replaceChildren(
+      lines,
+      summaryRow("folio-summary-row", t("cart_subtotal"), money(totals.subtotal_minor)),
+      summaryRow("folio-summary-row", t("checkout_shipping"), shipping),
+      summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), money(totals.total_minor)),
+      el("p", { class: "folio-summary-row folio-summary-vat", text: t("checkout_vat_included") }),
+    );
+    ready = zone != null;
+  }
+  submit.disabled = checkout.submitting || !ready || pending > 0;
+  checkout.form.toggleAttribute("aria-busy", checkout.submitting);
+}
+
+function clearFieldErrors(form) {
+  form.querySelectorAll('[aria-invalid="true"]').forEach((f) => {
+    f.removeAttribute("aria-invalid");
+    f.removeAttribute("aria-describedby");
+  });
+}
+
+async function onCheckoutSubmit(e) {
+  e.preventDefault();
+  const { form, options } = checkout;
+  if (checkout.submitting || !options || !cart) return;
+  clearFieldErrors(form);
+  checkoutMessage("");
+  checkout.submitting = true;
+  renderCheckoutSummary();
+  // forms.js renders the Turnstile widget and exposes its helpers.
+  const ts = globalThis.folioForms?.turnstileFor(form) ?? null;
+  let placed = false;
+  try {
+    const headers = {};
+    if (ts) {
+      const token = await ts.waitToken();
+      if (!token) {
+        checkoutMessage(ts.errorText);
+        return;
+      }
+      headers["X-Turnstile-Token"] = token;
+    }
+    const f = (name) => String(form.elements[name]?.value ?? "");
+    const paid = form.querySelector('input[name="payment_method"]:checked');
+    const body = {
+      lang: cfg.lang,
+      buyer: { name: f("name"), email: f("email"), phone: f("phone") },
+      address: {
+        line1: f("line1"),
+        line2: f("line2"),
+        city: f("city"),
+        postal_code: f("postal_code"),
+        country: f("country"),
+      },
+      note: f("note"),
+      payment_method: paid ? paid.value : "",
+      expected_total_minor: checkoutTotals(cart, zoneFor(options.zones, f("country"))).total_minor,
+    };
+    // A checkout can return the cart (cart_changed): order it with the
+    // other cart responses.
+    const ticket = cartSeq.begin(true);
+    let res;
+    try {
+      res = await api("POST", "/checkout", body, headers);
+    } catch (err) {
+      const next = err.code === "cart_changed" && err.data ? err.data.cart : null;
+      if (cartSeq.end(ticket, true, !next)) {
+        cartMsg = "";
+        setCart(next);
+      } else if (cartSeq.stale()) {
+        loadCart();
+      }
+      throw err;
+    }
+    cartSeq.end(ticket, true, true);
+    placed = true;
+    location.assign(`${cfg.urls.order}?t=${encodeURIComponent(res.order.token)}`);
+  } catch (err) {
+    showCheckoutError(err, ts);
+  } finally {
+    if (!placed) {
+      ts?.reset();
+      checkout.submitting = false;
+      renderCheckoutSummary();
+    }
+  }
+}
+
+function showCheckoutError(err, ts) {
+  const { form } = checkout;
+  if (err.code === "invalid_field" && err.data && CHECKOUT_FIELDS.includes(err.data.field)) {
+    const field = form.elements[err.data.field];
+    checkoutMessage(t("shop_error_invalid_field"));
+    if (field) {
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", checkout.msg.id);
+      field.focus();
+    }
+    return;
+  }
+  if (err.status === 403 && ts) {
+    checkoutMessage(ts.errorText);
+    return;
+  }
+  // cart_changed → shop_error_cart_changed; the summary shows the new cart.
+  checkoutMessage(errorText(err.code));
+}
+
+// ── Order page ────────────────────────────────────────────────────────────────
+
+async function initOrder(root) {
+  const token = new URLSearchParams(location.search).get("t") || "";
+  // The language switcher links to /{lang}/order.html: keep the token.
+  if (token) {
+    document.querySelectorAll("a[href]").forEach((a) => {
+      const url = new URL(a.href, location.href);
+      if (url.origin === location.origin && /^\/[^/]+\/order\.html$/.test(url.pathname) && !url.search) {
+        url.search = `?t=${encodeURIComponent(token)}`;
+        a.href = url.pathname + url.search;
+      }
+    });
+  }
+  const notice = (text) => root.replaceChildren(el("p", { class: "folio-cart-notice", text }));
+  if (!token) {
+    notice(t("order_not_found"));
+    return;
+  }
+  let order;
+  try {
+    order = await api("GET", `/orders/${encodeURIComponent(token)}`);
+  } catch (err) {
+    notice(err.status === 404 ? t("order_not_found") : errorText(err.code));
+    return;
+  }
+  const m = (minor) => money(minor, order.currency);
+  const lines = el("ul", { class: "folio-summary-lines folio-cart-lines" });
+  for (const line of order.lines) {
+    lines.append(
+      el(
+        "li",
+        { class: "folio-summary-line" },
+        el("span", { text: `${line.title} × ${line.qty}` }),
+        el("span", { text: m(line.line_total_minor) }),
+      ),
+    );
+  }
+  root.replaceChildren(
+    el("p", { class: "folio-order-thanks", text: replaceNumber(t("order_thanks"), order.number) }),
+    el("p", {
+      class: "folio-order-status",
+      "data-order-status": order.status,
+      text: t(`order_status_${order.status}`) || order.status,
+    }),
+    lines,
+    el(
+      "div",
+      { class: "folio-order-totals" },
+      summaryRow("folio-summary-row", t("cart_subtotal"), m(order.subtotal_minor)),
+      summaryRow(
+        "folio-summary-row",
+        t("checkout_shipping"),
+        order.shipping_minor === 0 ? t("checkout_free") : m(order.shipping_minor),
+      ),
+      summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), m(order.total_minor)),
+      summaryRow("folio-summary-row folio-summary-vat", t("checkout_vat_included"), m(order.vat_total_minor)),
+      order.payment_method === "cod"
+        ? summaryRow("folio-summary-row", t("checkout_payment"), t("checkout_cod"))
+        : null,
+    ),
+  );
 }
 
 // ── Buy block ─────────────────────────────────────────────────────────────────
@@ -544,7 +866,13 @@ async function onRender() {
 
   if (!started) {
     started = true;
-    if (document.querySelector("[data-cart-count]")) loadCart();
+    const cartRoot = document.querySelector("[data-shop-cart]");
+    const checkoutForm = document.querySelector("[data-shop-checkout]");
+    const orderRoot = document.querySelector("[data-shop-order]");
+    if (cartRoot) initCartPage(cartRoot);
+    if (checkoutForm) initCheckout(checkoutForm);
+    if (orderRoot) initOrder(orderRoot);
+    if (document.querySelector("[data-cart-count]") || cartRoot || checkoutForm) loadCart();
   }
 
   if (blocks.length) {
@@ -565,5 +893,11 @@ async function onRender() {
 document.addEventListener("folio:render", onRender);
 // Back/forward cache: the cart may have changed on another page.
 window.addEventListener("pageshow", (e) => {
-  if (e.persisted && cfg) loadCart();
+  if (!e.persisted || !cfg) return;
+  // Back from the order page: the placed checkout must not stay locked.
+  if (checkout && checkout.submitting) {
+    checkout.submitting = false;
+    renderCheckoutSummary();
+  }
+  loadCart();
 });

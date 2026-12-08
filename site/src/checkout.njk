@@ -1,0 +1,74 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+  addAllPagesToCollections: true
+---
+{#- The checkout page. The form is server-rendered; shop.js fills the country
+    list and the order summary, and submits the order (cash on delivery).
+    Emitted only with the catalog and commerce on (checkout.11tydata.js). -#}
+{% extends "layouts/base.njk" %}
+
+{% set langCode = lang.code %}
+{% set dir = lang.dir %}
+{% set lang = langCode %}
+{% set s = i18n[lang] %}
+
+{% macro field(name, label, type="text", autocomplete="", required=true) %}
+<div class="folio-field">
+  <label for="checkout-{{ name }}">{{ label }}{% if required %} <span aria-hidden="true" style="color: var(--color-accent);">*</span>{% endif %}</label>
+  <input id="checkout-{{ name }}" name="{{ name }}" type="{{ type }}"{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if required %} required{% endif %} />
+</div>
+{% endmacro %}
+
+{% block title %}{{ s.checkout_title }} · {{ site.name }}{% endblock %}
+{% block noindex %}<meta name="robots" content="noindex" />{% endblock %}
+
+{% block content %}
+<div class="folio-shop-page max-w-5xl mx-auto px-6 py-16">
+  <h1 class="text-4xl font-extrabold mb-8" style="color: var(--color-text);">{{ s.checkout_title }}</h1>
+  <form data-shop-checkout class="folio-checkout" novalidate>
+    <div class="folio-checkout-main">
+      <fieldset>
+        <legend>{{ s.checkout_contact }}</legend>
+        {{ field("name", s.checkout_name, "text", "name") }}
+        {{ field("email", s.checkout_email, "email", "email") }}
+        {{ field("phone", s.checkout_phone, "tel", "tel") }}
+      </fieldset>
+      <fieldset>
+        <legend>{{ s.checkout_address }}</legend>
+        {{ field("line1", s.checkout_line1, "text", "address-line1") }}
+        {{ field("line2", s.checkout_line2, "text", "address-line2", false) }}
+        <div class="folio-field-row">
+          {{ field("city", s.checkout_city, "text", "address-level2") }}
+          {{ field("postal_code", s.checkout_postal, "text", "postal-code") }}
+        </div>
+        <div class="folio-field">
+          <label for="checkout-country">{{ s.checkout_country }} <span aria-hidden="true" style="color: var(--color-accent);">*</span></label>
+          <select id="checkout-country" name="country" autocomplete="country" required data-checkout-country></select>
+        </div>
+        <div class="folio-field">
+          <label for="checkout-note">{{ s.checkout_note }}</label>
+          <textarea id="checkout-note" name="note" rows="3" maxlength="1000"></textarea>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{{ s.checkout_payment }}</legend>
+        <label class="folio-radio">
+          <input type="radio" name="payment_method" value="cod" checked />
+          <span>{{ s.checkout_cod }}</span>
+        </label>
+      </fieldset>
+    </div>
+    <aside class="folio-checkout-side">
+      <div data-checkout-summary class="folio-checkout-summary" aria-live="polite">
+        <div class="folio-cart-loading" aria-hidden="true"></div>
+      </div>
+      {% include "partials/turnstile.njk" %}
+      <p class="folio-cart-notice" id="checkout-msg" data-checkout-msg role="alert" hidden></p>
+      <button type="submit" class="folio-btn folio-btn-primary folio-checkout-submit" data-checkout-submit disabled>{{ s.checkout_place_order }}</button>
+    </aside>
+  </form>
+</div>
+{% endblock %}

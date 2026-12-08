@@ -1008,3 +1008,178 @@ html.folio-drawer-open {
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
 }
+
+/* ── Shop: cart, checkout and order pages ────────────────────────────────── */
+
+.folio-shop-page {
+    color: var(--color-text);
+}
+
+.folio-shop-page .folio-cart-notice {
+    margin: 0 0 1rem;
+}
+
+.folio-cart-page .folio-cart-lines {
+    border-top: 1px solid var(--color-border);
+}
+
+.folio-cart-page-foot {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1rem;
+    margin-top: 1.5rem;
+}
+
+.folio-cart-page-foot .folio-cart-subtotal {
+    gap: 2rem;
+    margin: 0;
+    font-size: 1.125rem;
+}
+
+.folio-checkout {
+    display: grid;
+    gap: 2.5rem;
+}
+
+@media (min-width: 768px) {
+    .folio-checkout {
+        grid-template-columns: minmax(0, 1fr) 20rem;
+        align-items: start;
+    }
+}
+
+.folio-checkout fieldset {
+    border: 0;
+    margin: 0 0 2rem;
+    padding: 0;
+}
+
+.folio-checkout legend {
+    margin-bottom: 1rem;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.folio-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+}
+
+.folio-field label {
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.folio-field input,
+.folio-field select,
+.folio-field textarea {
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-input, 6px);
+    background: var(--color-bg-surface);
+    color: var(--color-text);
+    font-size: 0.875rem;
+}
+
+.folio-field input:focus-visible,
+.folio-field select:focus-visible,
+.folio-field textarea:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+}
+
+.folio-field [aria-invalid="true"] {
+    border-color: #b91c1c;
+    outline-color: #b91c1c;
+}
+
+.folio-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+}
+
+.folio-radio {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-input, 6px);
+    cursor: pointer;
+}
+
+.folio-checkout-side {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card, 8px);
+    background: var(--color-bg-surface);
+}
+
+.folio-checkout-side .folio-cart-notice {
+    margin: 0;
+}
+
+.folio-checkout-submit {
+    width: 100%;
+}
+
+.folio-summary-lines {
+    list-style: none;
+    margin-bottom: 1rem;
+}
+
+.folio-summary-line,
+.folio-summary-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.35rem 0;
+    font-size: 0.875rem;
+}
+
+.folio-summary-line span:last-child,
+.folio-summary-row span:last-child {
+    white-space: nowrap;
+}
+
+.folio-summary-total {
+    margin-top: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--color-border);
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.folio-summary-vat {
+    color: var(--color-muted);
+}
+
+.folio-order-thanks {
+    margin-bottom: 0.5rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+}
+
+.folio-order-status {
+    display: inline-block;
+    margin-bottom: 1.5rem;
+    padding: 0.2rem 0.7rem;
+    border: 1px solid var(--color-accent);
+    border-radius: 9999px;
+    color: var(--color-accent);
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.folio-order-totals {
+    max-width: 22rem;
+    margin-left: auto;
+}
