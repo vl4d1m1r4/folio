@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Run an isolated local Folio instance under .local/ (own DB, uploads, site build).
+# Never touches backend/blog.db or the default dev port 8080, and ignores .env.
+#
+# Usage: scripts/local-instance.sh start|stop|reset|rebuild
+#        scripts/local-instance.sh api <METHOD> <path> [json-body]
+#        scripts/local-instance.sh sql <statement>
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOCAL="$ROOT/.local"
+PORT="${FOLIO_LOCAL_PORT:-18080}"
+BASE="http://localhost:$PORT"
+ADMIN_USER="admin"
+ADMIN_PASS="local-admin"
+COOKIES="$LOCAL/cookies.txt"
+PIDFILE="$LOCAL/server.pid"
+
+login() {
+  curl -sS -f -c "$COOKIES" -X POST -H 'Content-Type: application/json' \
+    -d "{\"username\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASS\"}" \
+    "$BASE/api/v1/auth/login" >/dev/null
+}
+
+# api_call METHOD PATH [BODY]: prints body, then "HTTP <code>" on its own line.
+api_call() {
+  local method="$1" path="$2" body="${3:-}" out
+  local args=(-sS -b "$COOKIES" -c "$COOKIES" -X "$method" -H 'Content-Type: application/json'
+              -w '\nHTTP %{http_code}' "$BASE/api/v1$path")
+  [ -n "$body" ] && args+=(-d "$body")
+  out="$(curl "${args[@]}")"
+  printf '%s\n' "$out"
+}
+
+cmd_api() {
+  [ $# -ge 2 ] || { echo "usage: $0 api <METHOD> <path> [json-body]" >&2; exit 2; }
+  local out
+  out="$(api_call "$@")"
+  if [ "${out##*HTTP }" = "401" ]; then
+    login
+    out="$(api_call "$@")"
+  fi
+  printf '%s\n' "$out"
+}
+
+cmd_start() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "Already running (pid $(cat "$PIDFILE")) at $BASE"
+    return 0
+  fi
+  mkdir -p "$LOCAL/uploads" "$LOCAL/site-dist"
+  [ -f "$ROOT/admin/dist/index.html" ] || \
+    echo "WARNING: admin/dist/index.html is missing; /admin will not work (run: cd admin && npm run build)" >&2
+
+  (cd "$ROOT/backend" \
+    && go build -o "$LOCAL/folio-server" ./cmd/server \
+    && go build -o "$LOCAL/create-admin" ./cmd/create-admin)
+
+  if [ ! -s "$LOCAL/jwt_secret" ]; then
+    (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$LOCAL/jwt_secret")
+  fi
+
+  # Run from backend/ so ../config.yaml resolves. Every variable is set
+  # explicitly so nothing from the environment or a .env leaks in.
+  (
+    cd "$ROOT/backend"
+    PORT="$PORT" \
+    DB_PATH="$LOCAL/folio.db" \
+    UPLOAD_DIR="$LOCAL/uploads" \
+    SITE_DIST="$LOCAL/site-dist" \
+    ADMIN_DIST="$ROOT/admin/dist" \
+    SITE_BUILD_SCRIPT="$ROOT/site/build.sh" \
+    BACKEND_URL="$BASE" \
+    JWT_SECRET="$(cat "$LOCAL/jwt_secret")" \
+    EMAIL_PROVIDER="" MS_GRAPH_TENANT_ID="" MS_GRAPH_CLIENT_ID="" MS_GRAPH_CLIENT_SECRET="" \
+    MS_GRAPH_SENDER="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS="" SMTP_FROM="" \
+    TURNSTILE_SITE_KEY="" TURNSTILE_SECRET_KEY="" CONTACT_EMAIL="" \
+    nohup "$LOCAL/folio-server" >"$LOCAL/server.log" 2>&1 &
+    echo $! > "$PIDFILE"
+  )
+
+  local i ok=0
+  for i in $(seq 1 60); do
+    if curl -sf -o /dev/null "$BASE/up"; then ok=1; break; fi
+    if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then break; fi
+    sleep 0.5
+  done
+  if [ "$ok" != 1 ]; then
+    echo "Server did not become ready; see $LOCAL/server.log" >&2
+    tail -20 "$LOCAL/server.log" >&2 || true
+    cmd_stop
+    exit 1
+  fi
+
+  "$LOCAL/create-admin" -db "$LOCAL/folio.db" -user "$ADMIN_USER" -pass "$ADMIN_PASS"
+  login
+
+  echo "Building site ..."
+  SITE_DIST="$LOCAL/site-dist" BACKEND_URL="$BASE" bash "$ROOT/site/build.sh" >"$LOCAL/site-build.log" 2>&1 \
+    || { echo "Site build failed; see $LOCAL/site-build.log" >&2; exit 1; }
+
+  echo "Folio local instance running (pid $(cat "$PIDFILE"))"
+  echo "  Site:  $BASE/"
+  echo "  Admin: $BASE/admin/  ($ADMIN_USER / $ADMIN_PASS)"
+  echo "  Log:   $LOCAL/server.log"
+}
+
+cmd_stop() {
+  if [ -f "$PIDFILE" ]; then
+    local pid; pid="$(cat "$PIDFILE")"
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
+      kill -9 "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PIDFILE"
+  fi
+}
+
+cmd_reset() {
+  cmd_stop
+  rm -rf "$LOCAL"
+}
+
+cmd_rebuild() {
+  local out
+  out="$(cmd_api POST /admin/rebuild)"
+  printf '%s\n' "$out"
+}
+
+cmd_sql() {
+  [ $# -ge 1 ] || { echo "usage: $0 sql <statement>" >&2; exit 2; }
+  sqlite3 "$LOCAL/folio.db" "$1"
+}
+
+c="${1:-}"; [ $# -gt 0 ] && shift
+case "$c" in
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  reset) cmd_reset ;;
+  api) cmd_api "$@" ;;
+  rebuild) cmd_rebuild ;;
+  sql) cmd_sql "$@" ;;
+  *) echo "usage: $0 start|stop|reset|api|rebuild|sql" >&2; exit 2 ;;
+esac

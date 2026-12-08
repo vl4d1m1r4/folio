@@ -30,3 +30,6 @@ Thumbs.db
 .playwright/
 .playwright-test/
 .playwright-mcp/
+
+# Local isolated instance (scripts/local-instance.sh)
+.local/
