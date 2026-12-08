@@ -272,38 +272,62 @@ function CategoryRow({
   defaultLang: string;
   onChanged: () => void;
 }) {
+  const stored = (code: string) =>
+    category?.translations.find((t) => t.lang_code === code);
   const initial = () =>
     Object.fromEntries(
       languages.map((l) => [
         l.code,
-        category?.translations.find((t) => t.lang_code === l.code)?.name ?? "",
+        { name: stored(l.code)?.name ?? "", slug: stored(l.code)?.slug ?? "" },
       ]),
     );
-  const [names, setNames] = useState<Record<string, string>>(initial);
+  const [fields, setFields] =
+    useState<Record<string, { name: string; slug: string }>>(initial);
   const [error, setError] = useState<string | null>(null);
+  const field = (code: string) => fields[code] ?? { name: "", slug: "" };
+
+  function setName(code: string, name: string) {
+    const cur = field(code);
+    setFields({
+      ...fields,
+      [code]: {
+        name,
+        // auto-slug only while the slug is still derived from the name
+        slug: cur.slug === slugify(cur.name) ? slugify(name) : cur.slug,
+      },
+    });
+  }
+
+  function setSlug(code: string, slug: string) {
+    setFields({
+      ...fields,
+      [code]: {
+        ...field(code),
+        slug: slug.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
+      },
+    });
+  }
 
   const dirty =
     !category ||
     languages.some(
       (l) =>
-        (names[l.code] ?? "") !==
-        (category.translations.find((t) => t.lang_code === l.code)?.name ?? ""),
+        field(l.code).name !== (stored(l.code)?.name ?? "") ||
+        field(l.code).slug !== (stored(l.code)?.slug ?? ""),
     );
 
   const save = useMutation({
     mutationFn: async () => {
       const translations = languages
-        .filter((l) => (names[l.code] ?? "").trim())
+        .filter((l) => field(l.code).name.trim())
         .map((l) => {
-          const name = names[l.code].trim();
-          const prev = category?.translations.find(
-            (t) => t.lang_code === l.code,
-          );
+          const { name, slug } = field(l.code);
           return {
             lang_code: l.code,
-            name,
+            name: name.trim(),
+            // a name with no Latin letters and no slug typed still saves
             slug:
-              prev?.slug ||
+              slug.replace(/(^-+|-+$)/g, "") ||
               slugify(name) ||
               `cat-${crypto.randomUUID().slice(0, 8)}`,
           };
@@ -321,7 +345,11 @@ function CategoryRow({
     onSuccess: () => {
       setError(null);
       if (!category)
-        setNames(Object.fromEntries(languages.map((l) => [l.code, ""])));
+        setFields(
+          Object.fromEntries(
+            languages.map((l) => [l.code, { name: "", slug: "" }]),
+          ),
+        );
       onChanged();
     },
     onError: (e: Error) => setError(e.message),
@@ -333,23 +361,32 @@ function CategoryRow({
     onError: (e: Error) => setError(e.message),
   });
 
-  const hasDefault = !!(names[defaultLang] ?? "").trim();
+  const hasDefault = !!field(defaultLang).name.trim();
 
   return (
     <div className="px-4 py-3">
-      <div className="flex flex-wrap gap-2 items-center">
+      <div className="flex flex-wrap gap-2 items-start">
         {languages.map((l) => (
-          <input
-            key={l.code}
-            type="text"
-            value={names[l.code] ?? ""}
-            onChange={(e) => setNames({ ...names, [l.code]: e.target.value })}
-            placeholder={
-              category ? `Name (${l.code})` : `New category (${l.code})`
-            }
-            aria-label={`Category name ${l.code}`}
-            className="px-3 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
-          />
+          <div key={l.code} className="flex flex-col gap-1">
+            <input
+              type="text"
+              value={field(l.code).name}
+              onChange={(e) => setName(l.code, e.target.value)}
+              placeholder={
+                category ? `Name (${l.code})` : `New category (${l.code})`
+              }
+              aria-label={`Category name ${l.code}`}
+              className="px-3 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+            />
+            <input
+              type="text"
+              value={field(l.code).slug}
+              onChange={(e) => setSlug(l.code, e.target.value)}
+              placeholder={`slug (${l.code})`}
+              aria-label={`Category slug ${l.code}`}
+              className="px-3 py-1 border border-(--color-border) rounded text-xs font-mono text-(--color-muted) bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+            />
+          </div>
         ))}
         <button
           onClick={() => save.mutate()}
