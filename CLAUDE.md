@@ -6,11 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Folio is a self-hostable, multilingual blog platform made of four modules shipped as one Docker image:
 
-| Module    | Root       | Stack                                                   |
-| --------- | ---------- | ------------------------------------------------------- |
-| `backend` | `backend/` | Go 1.25, Echo v4, SQLite (`modernc.org/sqlite`, no CGO) |
-| `admin`   | `admin/`   | React 19, TypeScript, Vite, TanStack Query, Tailwind v4 |
-| `site`    | `site/`    | Eleventy 3, Nunjucks, **Tailwind v3** (`tailwind.config.js`) |
+| Module     | Root        | Stack                                                                             |
+| ---------- | ----------- | --------------------------------------------------------------------------------- |
+| `backend`  | `backend/`  | Go 1.25, Echo v4, SQLite (`modernc.org/sqlite`, no CGO)                           |
+| `admin`    | `admin/`    | React 19, TypeScript, Vite, TanStack Query, Tailwind v4                           |
+| `site`     | `site/`     | Eleventy 3, Nunjucks, **Tailwind v3** (`tailwind.config.js`)                      |
 | `commerce` | `commerce/` | Go 1.25 module `folio-commerce` (Echo v4, its own SQLite DB); opt-in shop service |
 
 ## Commands
@@ -32,7 +32,7 @@ go test ./internal/models -run TestName      # single test
 go run ./cmd/create-admin/main.go            # create an admin user
 ```
 
-Commerce: `cd commerce && go vet ./... && go test ./...` (a separate Go module; it must not import `folio/...`, and `backend/` must not import it).
+Commerce: `cd commerce && go vet ./... && go test -race ./...` (a separate Go module; it must not import `folio/...`, and `backend/` must not import it).
 
 `scripts/local-instance.sh start|stop|reset|rebuild|api|sql` runs an isolated instance on :18080 under `.local/` (own DB, uploads and site build; login `admin` / `local-admin`; `api <METHOD> <path> [json]` makes authenticated calls). It also starts commerce on :18090 (secret in `.local/commerce_secret`, log in `.local/commerce.log`) unless `FOLIO_LOCAL_COMMERCE=0`. It never touches `backend/blog.db` or :8080. Build `admin` first so `/admin` works.
 
@@ -64,7 +64,7 @@ CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test` for `bac
 2. The admin canvas preview: `admin/src/components/admin/wysiwyg/iframeRenderer.ts` turns blocks into HTML for the iframe, mirroring the Nunjucks output
 3. The public render: `site/src/_includes/partials/blocks/<type>.njk`, dispatched by type in `site/src/page.njk`, `index.njk` and related templates
 
-**Product blocks.** `product-grid`, `product-card` and the product family (`product-image`, `-title`, `-price`, `-excerpt`, `-category`, `-sku`, `-gallery`, `-description`) follow the same three-place rule. `product-grid` and `product-card` (palette group "Products", shown only when the catalog is on) are containers that set the product context for the family blocks placed inside them. The family also appears in the Product Layout builder (palette group "Product", product-only) and is absent from the other builders. Family partials read the product from `_productCtx` (set by `product.njk` and by grid/card) and in the canvas from `ProductCtx` in `iframeRenderer.ts`, which uses `MOCK_PRODUCTS` or the chosen sample, never the API. Bindings are by id: `product-grid` stores `category_id`, standalone `product-card` stores `productId` (slug lookups remain only as a fallback for old data). Escape product text in templates and mirror it in `iframeRenderer.ts`; format prices with `site/lib/price.js`.
+**Product blocks.** `product-grid`, `product-card` and the product family (`product-image`, `-title`, `-price`, `-excerpt`, `-category`, `-sku`, `-gallery`, `-description`) follow the same three-place rule. `product-grid` and `product-card` (palette group "Products", shown only when the catalog is on) are containers that set the product context for the family blocks placed inside them. The family also appears in the Product Layout builder (palette group "Product", product-only) and is absent from the other builders. Family partials read the product from `_productCtx` (set by `product.njk` and by grid/card) and in the canvas from `ProductCtx` in `iframeRenderer.ts`, which uses `MOCK_PRODUCTS` or the chosen sample, never the API. Bindings are by id: `product-grid` stores `category_id`, standalone `product-card` stores `productId` (slug lookups remain only as a fallback for old data). Escape product text in templates and mirror it in `iframeRenderer.ts`; format prices with `site/lib/price.js`. The shop blocks `product-buy` (options, quantity and Add to cart) and `cart-icon` (opens the cart drawer, with a count badge) follow the same three-place rule, and `shop.js` wires them on the site. `cart-icon` is in the palette group "Shop" (`commerceOnly`: shown when catalog and commerce are both on); `product-buy` is in the Product Layout's "Product" group, shown there only when catalog and commerce are both on.
 
 Block styling uses Tailwind classes that are built dynamically. The site keeps them through safelist patterns in `site/tailwind.config.js`, so a new dynamic class family needs a safelist entry there. The admin preview loads the site's built `tailwind.css`, `animations.js` and `slideshow.js` from `site/src/site-assets/`.
 
