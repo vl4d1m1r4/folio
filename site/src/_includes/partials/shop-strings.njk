@@ -1,0 +1,18 @@
+{#
+  shop-strings.njk — the browser shop config and shop.js. Included by base.njk
+  only while the catalog and commerce are both on.
+  The import map gives shop-core.js the same content-hash cache busting as
+  every other asset (shop.js imports it by its plain URL).
+#}
+<script type="application/json" id="folio-shop">{{ {
+  lang: lang,
+  currency: shop.currency,
+  urls: {
+    cart: "/" + lang + "/cart.html",
+    checkout: "/" + lang + "/checkout.html",
+    order: "/" + lang + "/order.html"
+  },
+  strings: i18n[lang] | shopStrings
+} | jsonScript | safe }}</script>
+<script type="importmap">{{ { imports: { "/site-assets/shop-core.js": "/site-assets/shop-core.js" | assetUrl } } | jsonScript | safe }}</script>
+<script type="module" src="{{ "/site-assets/shop.js" | assetUrl }}"></script>

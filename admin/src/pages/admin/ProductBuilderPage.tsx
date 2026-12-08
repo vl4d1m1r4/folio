@@ -84,6 +84,14 @@ function buildProductCtx(
     regular: !from && onSale ? fmt(regularMin) : null,
     from,
     fromLabel,
+    options: [...product.options]
+      .sort((a, b) => a.sort - b.sort)
+      .map((o) => ({
+        name: o.names[lang] || o.names[defaultLang] || o.key,
+        values: [...o.values]
+          .sort((a, b) => a.sort - b.sort)
+          .map((v) => v.labels[lang] || v.labels[defaultLang] || v.key),
+      })),
   };
 }
 

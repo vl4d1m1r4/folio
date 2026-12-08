@@ -32,6 +32,8 @@ interface LeftSidebarProps {
   pageSettingsNode?: ReactNode;
   /** Shows the Products palette group (product grid/card) */
   catalogEnabled?: boolean;
+  /** Shows the Shop palette group (cart icon); commerce needs the catalog */
+  commerceEnabled?: boolean;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
 }
@@ -46,6 +48,8 @@ const PALETTE: {
   productOnly?: boolean;
   /** Shown only when the shop catalog is enabled */
   catalogOnly?: boolean;
+  /** Shown only when the catalog and commerce are both enabled */
+  commerceOnly?: boolean;
 }[] = [
   {
     label: "Layout",
@@ -107,6 +111,12 @@ const PALETTE: {
     catalogOnly: true,
   },
   {
+    label: "Shop",
+    types: ["cart-icon"] as BlockType[],
+    icons: { "cart-icon": <CartIcon /> },
+    commerceOnly: true,
+  },
+  {
     label: "Navigation",
     types: [
       "nav-links",
@@ -162,6 +172,7 @@ const PALETTE: {
       "product-sku",
       "product-gallery",
       "product-description",
+      "product-buy",
     ] as BlockType[],
     icons: {
       "product-image": <ArticleImageIcon />,
@@ -172,6 +183,7 @@ const PALETTE: {
       "product-sku": <ProductSkuIcon />,
       "product-gallery": <GalleryIcon />,
       "product-description": <ArticleBodyIcon />,
+      "product-buy": <CartIcon />,
     },
     productOnly: true,
   },
@@ -198,6 +210,7 @@ export function LeftSidebar({
   onAddBlock,
   pageSettingsNode,
   catalogEnabled = false,
+  commerceEnabled = false,
   collapsedIds,
   onToggleCollapsed,
 }: LeftSidebarProps) {
@@ -271,6 +284,7 @@ export function LeftSidebar({
           <AddTab
             mode={mode}
             catalogEnabled={catalogEnabled}
+            commerceEnabled={commerceEnabled}
             onStartDrag={onStartDrag}
             onEndDrag={onEndDrag}
             onAddBlock={onAddBlock}
@@ -302,12 +316,14 @@ export function LeftSidebar({
 function AddTab({
   mode,
   catalogEnabled,
+  commerceEnabled,
   onStartDrag,
   onEndDrag,
   onAddBlock,
 }: {
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
+  commerceEnabled: boolean;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
@@ -317,9 +333,11 @@ function AddTab({
       ? mode === "article"
       : g.productOnly
         ? mode === "product"
-        : g.catalogOnly
-          ? catalogEnabled
-          : true,
+        : g.commerceOnly
+          ? catalogEnabled && commerceEnabled
+          : g.catalogOnly
+            ? catalogEnabled
+            : true,
   );
   return (
     <div className="p-3 space-y-5">
@@ -329,7 +347,13 @@ function AddTab({
             {group.label}
           </p>
           <div className="grid grid-cols-2 gap-2">
-            {group.types.map((type) => (
+            {group.types
+              .filter(
+                // The buy box needs a running shop, like the Shop group.
+                (type) =>
+                  type !== "product-buy" || (catalogEnabled && commerceEnabled),
+              )
+              .map((type) => (
               <PaletteItem
                 key={type}
                 type={type}
@@ -775,12 +799,33 @@ function BlockTypeIcon({
       return <GalleryIcon size={size} />;
     case "product-description":
       return <ArticleBodyIcon size={size} />;
+    case "product-buy":
+    case "cart-icon":
+      return <CartIcon size={size} />;
     default:
       return <ArticlesIcon size={size} />;
   }
 }
 
 // ── SVG Icons ─────────────────────────────────────────────────────────────────
+
+function CartIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 7h12l-1 13H7L6 7z" />
+      <path d="M9 7a3 3 0 0 1 6 0" />
+    </svg>
+  );
+}
 
 function SlideshowIcon({ size = 18 }: { size?: number }) {
   return (

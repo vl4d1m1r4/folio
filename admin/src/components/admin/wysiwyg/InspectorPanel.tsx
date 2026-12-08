@@ -26,6 +26,8 @@ import {
   ProductGridInspector,
   ProductCardInspector,
 } from "./ProductGridInspector";
+import { ProductBuyInspector } from "./ProductBuyInspector";
+import { CartIconInspector } from "./CartIconInspector";
 
 interface InspectorPanelProps {
   block: HomeBlock | PageBlock | null;
@@ -248,8 +250,25 @@ export function InspectorPanel({
           />
         )}
 
+        {block.type === "product-buy" && (
+          <ProductBuyInspector
+            config={block.config}
+            onConfigChange={cfgChange}
+          />
+        )}
+
+        {block.type === "cart-icon" && (
+          <CartIconInspector
+            config={block.config}
+            onConfigChange={cfgChange}
+            themeColors={themeColors}
+          />
+        )}
+
         {![
           ...PRODUCT_FIELD_TYPES,
+          "product-buy",
+          "cart-icon",
           "product-grid",
           "product-card",
           "container",

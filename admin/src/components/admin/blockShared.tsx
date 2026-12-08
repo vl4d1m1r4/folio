@@ -61,6 +61,8 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "product-sku": "Product SKU",
   "product-gallery": "Product Gallery",
   "product-description": "Product Description",
+  "product-buy": "Buy Box",
+  "cart-icon": "Cart Icon",
 };
 
 export function applyGalleryDefaults(config: Record<string, unknown>): void {
@@ -537,6 +539,22 @@ export function applyProductSkuDefaults(
 ): void {
   applyProductTextDefaults(config, "p");
   config.color = "var(--color-muted)";
+}
+
+/** product-buy: options, quantity and "Add to cart" (shop.js wires it). */
+export function applyProductBuyDefaults(config: Record<string, unknown>): void {
+  config.buttonStyle = "primary"; // "primary" | "outline"
+  config.showQuantity = true;
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** cart-icon: opens the cart drawer, with the item count badge. */
+export function applyCartIconDefaults(config: Record<string, unknown>): void {
+  config.size = "md"; // "sm" | "md" | "lg"
+  config.color = null; // null = inherit
+  config.elementId = "";
+  config.customClass = "";
 }
 
 export function applyProductGalleryDefaults(

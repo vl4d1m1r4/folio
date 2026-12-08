@@ -1,0 +1,38 @@
+{#
+  product-buy.njk — option buttons, quantity and "Add to cart" for _productCtx.
+  shop.js wires it (variant lookup, live stock, add to cart). Renders nothing
+  without a product, or unless both the catalog and commerce are on.
+  Config: buttonStyle (primary|outline), showQuantity, elementId, customClass.
+  Mirrored by productBuyHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
+#}
+{%- if _productCtx and shop.catalog and shop.commerce and _productCtx.variants and _productCtx.variants.length -%}
+{%- set _bc = b.config or {} -%}
+{%- set _bs = i18n[lang] -%}
+{%- set _pr = _productCtx | productPrice(shop.currency, lang) -%}
+{%- set _btn = "outline" if _bc.buttonStyle === "outline" else "primary" -%}
+<div{% if _bc.elementId %} id="{{ _bc.elementId | escape }}"{% endif %} class="folio-buy{% if _bc.customClass %} {{ _bc.customClass | escape }}{% endif %}" data-product-buy data-product-id="{{ _productCtx.id }}">
+  <script type="application/json" data-product-buy-data>{{ _productCtx | productBuyData | jsonScript | safe }}</script>
+  {%- for opt in _productCtx.options %}
+  <fieldset class="folio-buy-option">
+    <legend>{{ opt.name | escape }}</legend>
+    <div class="folio-buy-values">
+      {%- for v in opt.values %}
+      <label class="folio-buy-value"><input type="radio" name="opt-{{ opt.key | escape }}" value="{{ v.key | escape }}"{% if opt.values.length == 1 %} checked{% endif %} /><span>{{ v.label | escape }}</span></label>
+      {%- endfor %}
+    </div>
+  </fieldset>
+  {%- endfor %}
+  <p class="folio-buy-price" data-buy-price>
+    {%- if _pr.from %}<span class="folio-buy-from">{{ _bs.product_price_from }}</span> {% endif -%}
+    {%- if _pr.regular %}<s>{{ _pr.regular }}</s> {% endif -%}
+    {{- _pr.current -}}
+  </p>
+  <div class="folio-buy-row">
+    {%- if _bc.showQuantity !== false %}
+    <label class="folio-buy-qty"><span class="sr-only">{{ _bs.cart_qty }}</span><input type="number" name="qty" min="1" max="99" step="1" value="1" inputmode="numeric" data-buy-qty /></label>
+    {%- endif %}
+    <button type="button" class="folio-btn folio-btn-{{ _btn }}" data-buy-add>{{ _bs.cart_add }}</button>
+  </div>
+  <p class="folio-buy-msg" data-buy-msg aria-live="polite"></p>
+</div>
+{%- endif -%}

@@ -253,7 +253,9 @@ export type BlockType =
   | "product-category"
   | "product-sku"
   | "product-gallery"
-  | "product-description";
+  | "product-description"
+  | "product-buy"
+  | "cart-icon";
 
 export interface HomeBlock {
   id: string;
@@ -351,6 +353,13 @@ export interface ProductCategory {
   id: number;
   sort: number;
   translations: { lang_code: string; slug: string; name: string }[];
+}
+/** Public GET /config/shop. */
+export interface ShopConfig {
+  catalog: boolean;
+  commerce: boolean;
+  currency: string;
+  default_vat_rate_bp: number;
 }
 export interface ShopSettings {
   catalog_enabled: boolean;

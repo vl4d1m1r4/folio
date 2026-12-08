@@ -38,6 +38,8 @@ import {
   applyProductSkuDefaults,
   applyProductGalleryDefaults,
   applyProductDescriptionDefaults,
+  applyProductBuyDefaults,
+  applyCartIconDefaults,
 } from "../blockShared";
 
 // ── Shared structural interface ────────────────────────────────────────────────
@@ -243,6 +245,8 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "product-sku") applyProductSkuDefaults(config);
   if (type === "product-gallery") applyProductGalleryDefaults(config);
   if (type === "product-description") applyProductDescriptionDefaults(config);
+  if (type === "product-buy") applyProductBuyDefaults(config);
+  if (type === "cart-icon") applyCartIconDefaults(config);
   return config;
 }
 

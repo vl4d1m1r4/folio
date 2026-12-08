@@ -1880,6 +1880,35 @@ const UI_STRING_GROUPS: {
     ],
   },
   {
+    label: "Cart",
+    keys: [
+      { key: "cart_title", label: "Cart title (drawer, icon label)" },
+      { key: "cart_empty", label: "Empty cart" },
+      { key: "cart_add", label: "Add to cart (button)" },
+      { key: "cart_added", label: "Added to cart (message)" },
+      { key: "cart_view", label: "View cart (link)" },
+      { key: "cart_checkout", label: "Checkout (button)" },
+      { key: "cart_subtotal", label: "Subtotal" },
+      { key: "cart_remove", label: "Remove (line)" },
+      { key: "cart_qty", label: "Quantity" },
+      { key: "cart_close", label: "Close (drawer)" },
+      { key: "cart_changed", label: "Prices or availability changed" },
+      { key: "cart_unavailable", label: "Line no longer available" },
+      { key: "product_sold_out", label: "Sold out" },
+      { key: "product_choose_options", label: "Choose all options" },
+      {
+        key: "shop_error_insufficient_stock",
+        label: "Error: not enough stock",
+      },
+      { key: "shop_error_unavailable", label: "Error: item unavailable" },
+      {
+        key: "shop_error_invalid_quantity",
+        label: "Error: invalid quantity",
+      },
+      { key: "shop_error_generic", label: "Error: anything else" },
+    ],
+  },
+  {
     label: "Article page",
     keys: [
       { key: "article_home", label: "Breadcrumb: Home" },

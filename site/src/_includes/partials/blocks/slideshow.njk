@@ -88,6 +88,8 @@
       {%- elif child.type === "product-sku" %}{%- include "partials/blocks/product-sku.njk" %}
       {%- elif child.type === "product-gallery" %}{%- include "partials/blocks/product-gallery.njk" %}
       {%- elif child.type === "product-description" %}{%- include "partials/blocks/product-description.njk" %}
+      {%- elif child.type === "product-buy" %}{%- include "partials/blocks/product-buy.njk" %}
+      {%- elif child.type === "cart-icon" %}{%- include "partials/blocks/cart-icon.njk" %}
       {%- endif %}
     </div>
   {%- endfor %}

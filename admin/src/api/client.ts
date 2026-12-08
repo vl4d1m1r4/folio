@@ -12,6 +12,7 @@ import type {
   Product,
   PaginatedProducts,
   ProductCategory,
+  ShopConfig,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -50,6 +51,7 @@ async function request<T>(
 
 export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
+  getShopConfig: () => request<ShopConfig>("/config/shop"),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────

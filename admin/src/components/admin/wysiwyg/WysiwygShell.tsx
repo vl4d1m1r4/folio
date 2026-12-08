@@ -16,7 +16,7 @@ import type {
   SocialLink,
 } from "../../../api/types";
 import { useQuery } from "@tanstack/react-query";
-import { adminApi } from "../../../api/client";
+import { adminApi, api } from "../../../api/client";
 import { Canvas } from "./Canvas";
 import { LeftSidebar } from "./LeftSidebar";
 import { InspectorPanel } from "./InspectorPanel";
@@ -115,6 +115,13 @@ export function WysiwygShell({
     enabled: catalogEnabled,
     staleTime: 60_000,
   });
+  // Public /config/shop: the Shop palette (cart icon, buy box) needs commerce.
+  const { data: shopConfig } = useQuery({
+    queryKey: ["shopConfig"],
+    queryFn: api.getShopConfig,
+    staleTime: 60_000,
+  });
+  const commerceEnabled = !!shopConfig?.commerce;
   const categoryNames = useMemo(() => {
     const out: Record<number, string> = {};
     for (const cat of productCategories ?? []) {
@@ -292,7 +299,8 @@ export function WysiwygShell({
         (target?.type === "article-grid" && type === "article-card") ||
         (target?.type === "product-card" &&
           type !== "product-description" &&
-          type !== "product-gallery") ||
+          type !== "product-gallery" &&
+          type !== "product-buy") ||
         (target?.type === "product-grid" && type === "product-card");
       if (canReceive) {
         const childCount = target.children?.length ?? 0;
@@ -613,6 +621,7 @@ export function WysiwygShell({
             onAddBlock={(type) => addBlock(type, null)}
             pageSettingsNode={pageSettingsNode}
             catalogEnabled={catalogEnabled}
+            commerceEnabled={commerceEnabled}
             collapsedIds={collapsedIds}
             onToggleCollapsed={toggleCollapsed}
           />

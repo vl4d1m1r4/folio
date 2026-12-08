@@ -6,6 +6,8 @@ import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
 import { mediaImage } from "./lib/mediaImage.js";
 import { formatPrice, productPrice } from "./lib/price.js";
+import { jsonScript, productBuyData, shopStrings } from "./lib/shopData.js";
+import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -165,6 +167,21 @@ export default function (eleventyConfig) {
   // Prices: {{ 1999 | formatPrice("EUR", lang.code) }}, {{ p | productPrice("EUR", lang.code) }}
   eleventyConfig.addFilter("formatPrice", formatPrice);
   eleventyConfig.addFilter("productPrice", productPrice);
+
+  // ── Shop (buy block, #folio-shop config) ────────────────────────────────────
+  // Usage: {{ _productCtx | productBuyData | jsonScript | safe }}
+  eleventyConfig.addFilter("productBuyData", productBuyData);
+  eleventyConfig.addFilter("shopStrings", shopStrings);
+  eleventyConfig.addFilter("jsonScript", jsonScript);
+  // Blog-only and catalog-only sites ship no shop scripts: site-assets is
+  // copied whole, so drop them from the output while the shop is off.
+  eleventyConfig.on("eleventy.after", async ({ directories }) => {
+    const shop = await shopData();
+    if (shop.catalog && shop.commerce) return;
+    for (const f of ["shop.js", "shop-core.js"]) {
+      fs.rmSync(path.join(directories.output, "site-assets", f), { force: true });
+    }
+  });
 
   // ── Absolute URL filter — "" when the site URL is not configured ────────────
   eleventyConfig.addFilter("absoluteUrl", (path, base) => {

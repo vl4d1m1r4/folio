@@ -451,6 +451,10 @@ function blockToHtmlInner(
       return productGalleryHtml(block, productCtx);
     case "product-description":
       return productDescriptionHtml(block, productCtx);
+    case "product-buy":
+      return productBuyHtml(block, productCtx);
+    case "cart-icon":
+      return cartIconHtml(block);
     default:
       return templatePlaceholderHtml(block);
   }
@@ -1173,6 +1177,8 @@ export interface ProductCtx {
   /** Variant prices differ: show the "From" prefix */
   from: boolean;
   fromLabel: string;
+  /** Option names and value labels (buy box preview); none when absent. */
+  options?: { name: string; values: string[] }[];
 }
 
 /** Shop currency for the mock prices; set by renderBlocksHtml. */
@@ -1188,6 +1194,7 @@ const MOCK_PRODUCTS: {
   minor: number;
   regularMinor: number | null;
   from: boolean;
+  options?: { name: string; values: string[] }[];
 }[] = [
   {
     title: "Classic cotton tee",
@@ -1198,6 +1205,10 @@ const MOCK_PRODUCTS: {
     minor: 90000,
     regularMinor: 120000,
     from: false,
+    options: [
+      { name: "Size", values: ["S", "M", "L"] },
+      { name: "Colour", values: ["White", "Black"] },
+    ],
   },
   {
     title: "Canvas tote bag",
@@ -1241,6 +1252,7 @@ function mockProducts(lang: string): ProductCtx[] {
     regular: m.regularMinor !== null ? fmt(m.regularMinor) : null,
     from: m.from,
     fromLabel: "From",
+    options: m.options ?? [],
   }));
 }
 
@@ -1463,6 +1475,58 @@ function productDescriptionHtml(block: RenderBlock, ctx?: ProductCtx): string {
     ctx?.description ||
       `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Product description will appear here</p>`,
   );
+}
+
+/** English defaults of the ui_strings the buy box and cart icon show. */
+const SHOP_STRINGS = {
+  cartTitle: "Cart",
+  cartAdd: "Add to cart",
+  cartQty: "Quantity",
+};
+
+/**
+ * product-buy: mirrors product-buy.njk (same classes, from site/style.css),
+ * with the options as disabled buttons and a disabled "Add to cart". The
+ * site wires it with shop.js; the canvas never loads shop.js nor calls the
+ * shop API. Disabled controls get pointer-events:none so a click selects the
+ * block. elementId and customClass go on the root via withRootAttrs.
+ */
+function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const btn = c.buttonStyle === "outline" ? "outline" : "primary";
+  const off = ` disabled style="pointer-events:none"`;
+  const options = (p.options ?? [])
+    .map(
+      (o, oi) =>
+        `<fieldset class="folio-buy-option"><legend>${escHtml(o.name)}</legend><div class="folio-buy-values">${o.values
+          .map(
+            (v) =>
+              `<label class="folio-buy-value"><input type="radio" name="opt-${oi}-${escAttr(block.id)}"${off} /><span>${escHtml(v)}</span></label>`,
+          )
+          .join("")}</div></fieldset>`,
+    )
+    .join("");
+  const price =
+    (p.from
+      ? `<span class="folio-buy-from">${escHtml(p.fromLabel)}</span> `
+      : "") +
+    (p.regular ? `<s>${escHtml(p.regular)}</s> ` : "") +
+    escHtml(p.price);
+  const qty =
+    c.showQuantity !== false
+      ? `<label class="folio-buy-qty"><span class="sr-only">${escHtml(SHOP_STRINGS.cartQty)}</span><input type="number" value="1"${off} /></label>`
+      : "";
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span>${options}<p class="folio-buy-price">${price}</p><div class="folio-buy-row">${qty}<button type="button" class="folio-btn folio-btn-${btn}"${off}>${escHtml(SHOP_STRINGS.cartAdd)}</button></div><p class="folio-buy-msg"></p></div>`;
+}
+
+/** cart-icon: mirrors cart-icon.njk, with a 0 badge (no cart in the canvas). */
+function cartIconHtml(block: RenderBlock): string {
+  const c = block.config;
+  const size = c.size === "sm" || c.size === "lg" ? c.size : "md";
+  const color =
+    typeof c.color === "string" && c.color ? `color:${c.color};` : "";
+  return `<button type="button" data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="cart-icon" class="folio-cart-icon folio-cart-icon-${size}" style="position:relative;${escAttr(color)}" aria-label="${escAttr(SHOP_STRINGS.cartTitle)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg><span class="folio-cart-count">0</span><span class="wysiwyg-label">Cart Icon</span></button>`;
 }
 
 /**
