@@ -50,10 +50,12 @@ function buildProductCtx(
     if (i === 0 || v.price_minor < regularMin) regularMin = v.price_minor;
   });
   const fmt = (minor: number) => {
+    // formatPrice falls back to MKD for an invalid currency; this catch is
+    // for a language tag Intl rejects.
     try {
       return formatPrice(minor, currency, lang);
     } catch {
-      return formatPrice(minor, currency, "en");
+      return formatPrice(minor, "MKD", "en");
     }
   };
   const from = min !== max;

@@ -6,12 +6,20 @@ export function formatPrice(
   lang: string,
 ): string {
   const whole = minor % 100 === 0;
-  return new Intl.NumberFormat(lang, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: whole ? 0 : 2,
-    maximumFractionDigits: whole ? 0 : 2,
-  }).format(minor / 100);
+  const format = (code: string) =>
+    new Intl.NumberFormat(lang, {
+      style: "currency",
+      currency: code,
+      minimumFractionDigits: whole ? 0 : 2,
+      maximumFractionDigits: whole ? 0 : 2,
+    }).format(minor / 100);
+  try {
+    return format(currency);
+  } catch (e) {
+    // An invalid stored currency code; the site falls back to MKD too.
+    if (e instanceof RangeError && currency !== "MKD") return format("MKD");
+    throw e;
+  }
 }
 
 /**

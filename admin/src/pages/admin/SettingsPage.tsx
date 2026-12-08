@@ -391,8 +391,14 @@ export default function SettingsPage() {
     applyThemeToDocument(theme);
   }, [theme]);
 
+  const currencyValid = isValidCurrency(shop.currency);
+
   function handleSave() {
     setServerError(null);
+    if (!currencyValid) {
+      setServerError("Currency must be a 3-letter ISO code (General → Shop).");
+      return;
+    }
     saveMutation.mutate({
       site: site ?? undefined,
       theme: theme ?? undefined,
@@ -420,7 +426,12 @@ export default function SettingsPage() {
           )}
           <button
             onClick={handleSave}
-            disabled={saveMutation.isPending}
+            disabled={saveMutation.isPending || !currencyValid}
+            title={
+              currencyValid
+                ? undefined
+                : "Currency must be a 3-letter ISO code (General → Shop)"
+            }
             className="px-4 py-2 text-sm text-white rounded disabled:opacity-50"
             style={{ background: "var(--color-accent)" }}
           >
@@ -510,6 +521,11 @@ export default function SettingsPage() {
 }
 
 // ── General tab ───────────────────────────────────────────────────────────────
+
+/** Same rule as the backend: an uppercase 3-letter ISO 4217 code. */
+function isValidCurrency(code: string): boolean {
+  return /^[A-Z]{3}$/.test(code);
+}
 
 const DEFAULT_SHOP: ShopSettings = {
   catalog_enabled: false,
@@ -688,8 +704,18 @@ function GeneralTab({
                 })
               }
               placeholder="MKD"
-              className="w-full px-3 py-2 border border-(--color-border) rounded text-sm font-mono bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+              aria-invalid={!isValidCurrency(shop.currency)}
+              className={`w-full px-3 py-2 border rounded text-sm font-mono bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent) ${
+                isValidCurrency(shop.currency)
+                  ? "border-(--color-border)"
+                  : "border-(--color-destructive)"
+              }`}
             />
+            {!isValidCurrency(shop.currency) && (
+              <p className="mt-1 text-xs text-(--color-destructive)">
+                Enter a 3-letter ISO code, e.g. MKD or EUR.
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-sm font-medium mb-1">
