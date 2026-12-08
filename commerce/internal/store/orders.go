@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -194,6 +195,14 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 			VariantID: l.VariantID, ProductID: l.ProductID,
 		})
 	}
+	// Stock before the total: the cart response leaves a sold-out line out of
+	// its subtotal, so checking the total first would answer cart_changed to
+	// every retry and never say which line ran out.
+	for _, l := range cart {
+		if l.Tracked && int64(l.Qty) > l.Stock {
+			return Order{}, &InsufficientStockError{VariantID: l.VariantID, Available: l.Stock}
+		}
+	}
 	totals := ComputeTotals(lines, zone, set.ShippingVATRateBP)
 	if totals.Total != in.ExpectedTotalMinor {
 		return Order{}, ErrCartChanged
@@ -202,9 +211,6 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	for _, l := range cart {
 		if !l.Tracked {
 			continue
-		}
-		if int64(l.Qty) > l.Stock {
-			return Order{}, &InsufficientStockError{VariantID: l.VariantID, Available: l.Stock}
 		}
 		// Guarded so the reservation can never exceed what is on hand.
 		res, err := tx.ExecContext(ctx, `UPDATE stock SET reserved = reserved + ?
@@ -264,7 +270,7 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ?`, cartID); err != nil {
 		return Order{}, err
 	}
-	if err := touchCart(ctx, tx, cartID); err != nil {
+	if err := touchCart(ctx, tx, cartID, at); err != nil {
 		return Order{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -273,16 +279,22 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	return order, nil
 }
 
-// takeOrderNumber returns next_order_number and advances it. It never
-// returns a number at or below an existing order's.
+// takeOrderNumber returns next_order_number (1001 when unset) and advances
+// it. It never returns a number at or below an existing order's, and fails on
+// a value that does not parse.
 func takeOrderNumber(ctx context.Context, tx *sql.Tx) (int64, error) {
+	n := int64(1001)
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'next_order_number'`).Scan(&raw)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
 		return 0, err
+	default:
+		if n, err = strconv.ParseInt(raw, 10, 64); err != nil || n < 1 {
+			return 0, fmt.Errorf("invalid next_order_number setting %q", raw)
+		}
 	}
-	n, _ := strconv.ParseInt(raw, 10, 64)
-	n = max(n, 1001)
 	var maxNum int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(number), 0) FROM orders`).Scan(&maxNum); err != nil {
 		return 0, err

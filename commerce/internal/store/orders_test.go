@@ -247,3 +247,41 @@ func TestSettings_Defaults(t *testing.T) {
 		t.Fatalf("methods = %#v", m)
 	}
 }
+
+func TestPlaceOrder_BadOrderNumberSetting(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	seedShop(t, st, nil)
+	cart := newCart(t, st, map[int64]int{40: 1})
+	st.DB.Exec(`UPDATE settings SET value = 'abc' WHERE key = 'next_order_number'`)
+	if _, err := st.PlaceOrder(ctx, cart, input(135000)); err == nil {
+		t.Fatal("placed an order with an unparseable next_order_number")
+	}
+	var orders, items int
+	st.DB.QueryRow(`SELECT COUNT(*) FROM orders`).Scan(&orders)
+	st.DB.QueryRow(`SELECT COUNT(*) FROM cart_items`).Scan(&items)
+	if orders != 0 || items != 1 {
+		t.Fatalf("orders %d items %d", orders, items)
+	}
+}
+
+func TestCart_UpdatedAtUsesClock(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	seedShop(t, st, nil)
+	cart := newCart(t, st, map[int64]int{40: 1})
+	var at string
+	st.DB.QueryRow(`SELECT updated_at FROM carts WHERE id = ?`, cart).Scan(&at)
+	if at != "2026-12-08T12:00:00Z" {
+		t.Fatalf("after add: %s", at)
+	}
+	in := input(135000)
+	in.Now = clock.Add(time.Hour)
+	if _, err := st.PlaceOrder(ctx, cart, in); err != nil {
+		t.Fatal(err)
+	}
+	st.DB.QueryRow(`SELECT updated_at FROM carts WHERE id = ?`, cart).Scan(&at)
+	if at != "2026-12-08T13:00:00Z" {
+		t.Fatalf("after checkout: %s", at)
+	}
+}

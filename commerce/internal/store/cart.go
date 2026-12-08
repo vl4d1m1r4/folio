@@ -311,7 +311,7 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID); err != nil {
 			return err
 		}
-		return touchCart(ctx, tx, cartID)
+		return touchCart(ctx, tx, cartID, at)
 	}
 	if !exists && !create {
 		return ErrNotInCart
@@ -336,11 +336,11 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 	if err != nil {
 		return err
 	}
-	return touchCart(ctx, tx, cartID)
+	return touchCart(ctx, tx, cartID, at)
 }
 
-func touchCart(ctx context.Context, tx *sql.Tx, cartID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE carts SET updated_at = ? WHERE id = ?`, now(), cartID)
+func touchCart(ctx context.Context, tx *sql.Tx, cartID int64, at time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE carts SET updated_at = ? WHERE id = ?`, at.UTC().Format(time.RFC3339), cartID)
 	return err
 }
 

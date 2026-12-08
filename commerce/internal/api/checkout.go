@@ -5,10 +5,18 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"folio-commerce/internal/store"
 
 	"github.com/labstack/echo/v4"
+)
+
+// Field length caps, in characters.
+const (
+	maxShortField = 200
+	maxLangField  = 10
+	maxNoteField  = 1000
 )
 
 var (
@@ -123,23 +131,28 @@ func (r *checkoutRequest) validate() string {
 		&r.Address.Line2, &r.Address.City, &r.Address.PostalCode, &r.Address.Country, &r.Note, &r.PaymentMethod} {
 		*p = strings.TrimSpace(*p)
 	}
+	short := func(v string) bool { return utf8.RuneCountInString(v) <= maxShortField }
 	switch {
-	case r.Buyer.Name == "":
+	case r.Buyer.Name == "" || !short(r.Buyer.Name):
 		return "name"
-	case !emailRe.MatchString(r.Buyer.Email):
+	case !emailRe.MatchString(r.Buyer.Email) || !short(r.Buyer.Email):
 		return "email"
-	case r.Buyer.Phone == "":
+	case r.Buyer.Phone == "" || !short(r.Buyer.Phone):
 		return "phone"
-	case r.Address.Line1 == "":
+	case r.Address.Line1 == "" || !short(r.Address.Line1):
 		return "line1"
-	case r.Address.City == "":
+	case !short(r.Address.Line2):
+		return "line2"
+	case r.Address.City == "" || !short(r.Address.City):
 		return "city"
-	case r.Address.PostalCode == "":
+	case r.Address.PostalCode == "" || !short(r.Address.PostalCode):
 		return "postal_code"
 	case !countryRe.MatchString(r.Address.Country):
 		return "country"
-	case r.Lang == "":
+	case r.Lang == "" || utf8.RuneCountInString(r.Lang) > maxLangField:
 		return "lang"
+	case utf8.RuneCountInString(r.Note) > maxNoteField:
+		return "note"
 	}
 	return ""
 }

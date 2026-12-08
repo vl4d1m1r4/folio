@@ -284,6 +284,9 @@ func TestCheckout_InvalidFields(t *testing.T) {
 		{"country", func(b map[string]any) { b["address"].(map[string]any)["country"] = "mk" }},
 		{"country", func(b map[string]any) { b["address"].(map[string]any)["country"] = "MKD" }},
 		{"lang", func(b map[string]any) { b["lang"] = "" }},
+		{"lang", func(b map[string]any) { b["lang"] = strings.Repeat("x", 11) }},
+		{"name", func(b map[string]any) { b["buyer"].(map[string]any)["name"] = strings.Repeat("x", 201) }},
+		{"note", func(b map[string]any) { b["note"] = strings.Repeat("x", 1001) }},
 	}
 	for _, tc := range cases {
 		b := checkoutBody(135000)
@@ -382,4 +385,38 @@ func TestOrderByToken(t *testing.T) {
 		}
 	}
 	expectError(t, shop(t, e, http.MethodGet, "/shop/api/orders/nope", nil, nil), 404, "not_found")
+}
+
+func TestCheckout_InvalidFields_AtCapsPass(t *testing.T) {
+	e, _ := checkoutApp(t)
+	ck := fillCart(t, e, 40, 1)
+	b := checkoutBody(135000)
+	b["note"] = strings.Repeat("ж", 1000) // characters, not bytes
+	b["buyer"].(map[string]any)["name"] = strings.Repeat("x", 200)
+	if rec := checkout(t, e, b, ck); rec.Code != 201 {
+		t.Fatalf("at caps: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A sold-out tracked line: the cart leaves it out of its subtotal, so a buyer
+// who checks out with the cart's total must get insufficient_stock, not an
+// endless cart_changed.
+func TestCheckout_SoldOutLineReportsStock(t *testing.T) {
+	e, st := checkoutApp(t)
+	internal(t, e, http.MethodPut, "/internal/admin/stock/40", map[string]any{"track_stock": true, "on_hand": 1})
+	first, second := fillCart(t, e, 40, 1), fillCart(t, e, 40, 1)
+	if rec := checkout(t, e, checkoutBody(135000), first); rec.Code != 201 {
+		t.Fatalf("first: %d %s", rec.Code, rec.Body.String())
+	}
+	r := decodeCart(t, shop(t, e, http.MethodGet, "/shop/api/cart", nil, second))
+	m := expectError(t, checkout(t, e, checkoutBody(r.Subtotal+15000), second), 409, "insufficient_stock")
+	if m["variant_id"] != float64(40) || m["available"] != float64(0) {
+		t.Fatalf("body = %v", m)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM orders`); n != 1 {
+		t.Fatalf("orders = %d", n)
+	}
+	if n := count(t, st, `SELECT reserved FROM stock WHERE variant_id = 40`); n != 1 {
+		t.Fatalf("reserved = %d", n)
+	}
 }
