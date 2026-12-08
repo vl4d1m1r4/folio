@@ -26,8 +26,17 @@ function combinations(options: ProductOption[]): string[][] {
 }
 
 /**
- * Rebuilds the variant rows for the given options: one row per combination,
- * reusing existing rows (and their ids) whose value keys still match.
+ * Rebuilds the variant rows for the given options: one row per combination.
+ * Existing rows (id, SKU, prices, VAT, enabled) are carried over so their ids
+ * survive structure changes (stage 2 keys stock and carts by variant id):
+ *  1. a row whose keys equal a combination keeps it;
+ *  2. an option was added: a row moves to the first free combination that
+ *     contains all its keys;
+ *  3. an option was removed: a row moves to the first free combination whose
+ *     keys are all among its keys (with no options left, the first row by
+ *     sort becomes the single variant).
+ * Rows are matched in sort order, so the first wins. Combinations left over
+ * are new rows: disabled, no SKU, no price, so they can't go live at 0.
  */
 export function syncVariants(
   options: ProductOption[],
@@ -35,18 +44,30 @@ export function syncVariants(
   defaultVatBp: number,
 ): ProductVariant[] {
   const combos = combinations(options);
+  const contains = (outer: string[], inner: string[]) =>
+    inner.every((k) => outer.includes(k));
   const sameSet = (a: string[], b: string[]) =>
-    a.length === b.length && a.every((k) => b.includes(k));
+    a.length === b.length && contains(a, b);
+
+  const rows = [...existing].sort((a, b) => a.sort - b.sort || a.id - b.id);
+  const assigned: (ProductVariant | undefined)[] = combos.map(() => undefined);
+  const used = new Set<ProductVariant>();
+  const place = (match: (v: ProductVariant, keys: string[]) => boolean) => {
+    for (const v of rows) {
+      if (used.has(v)) continue;
+      const i = combos.findIndex((keys, j) => !assigned[j] && match(v, keys));
+      if (i >= 0) {
+        assigned[i] = v;
+        used.add(v);
+      }
+    }
+  };
+  place((v, keys) => sameSet(v.value_keys, keys));
+  place((v, keys) => contains(keys, v.value_keys));
+  place((v, keys) => contains(v.value_keys, keys));
+
   return combos.map((keys, i) => {
-    const found =
-      existing.find((v) => sameSet(v.value_keys, keys)) ??
-      // a simple product that just gained its first option keeps its row
-      (keys.length > 0 &&
-      i === 0 &&
-      existing.length === 1 &&
-      existing[0].value_keys.length === 0
-        ? existing[0]
-        : undefined);
+    const found = assigned[i];
     return found
       ? { ...found, value_keys: keys, sort: i }
       : {
@@ -55,7 +76,7 @@ export function syncVariants(
           price_minor: 0,
           sale_price_minor: null,
           vat_rate_bp: defaultVatBp,
-          enabled: true,
+          enabled: false,
           sort: i,
           value_keys: keys,
         };
@@ -305,7 +326,10 @@ export function ProductVariantsEditor({
                         `${v.value_keys.join("|")}|price`,
                         `Invalid price for variant "${v.sku || (v.value_keys.length ? v.value_keys.map(valueLabel).join(" / ") : "Default")}"`,
                       )}
-                      value={v.price_minor}
+                      // A new row shows an empty price (placeholder 0) until set.
+                      value={
+                        v.id === 0 && v.price_minor === 0 ? null : v.price_minor
+                      }
                       onChange={(m) =>
                         updateVariant(i, { price_minor: m ?? 0 })
                       }
