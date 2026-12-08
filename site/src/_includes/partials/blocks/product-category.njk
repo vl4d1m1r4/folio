@@ -1,10 +1,20 @@
 {#
   product-category.njk — first category name of _productCtx, linked to its listing page,
   delegating to text.njk. Renders nothing when the product has no category.
+  The category is resolved by id in the current language: a product shown here
+  through the default-language fallback carries that language's slug and name.
 #}
 {%- if _productCtx and _productCtx.categories and _productCtx.categories.length -%}
 {%- set _cat = _productCtx.categories[0] -%}
-{%- set _catContent %}<a href="/{{ lang }}/products/category/{{ _cat.slug }}/" style="color:inherit;text-decoration:none;">{{ _cat.name }}</a>{%- endset -%}
+{%- set _catSlug = _cat.slug -%}
+{%- set _catName = _cat.name -%}
+{%- for _lc in (product_categories.byLang[lang] if product_categories and product_categories.byLang and product_categories.byLang[lang] else []) -%}
+  {%- if _lc.id == _cat.id -%}
+    {%- set _catSlug = _lc.slug -%}
+    {%- set _catName = _lc.name -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- set _catContent %}<a href="/{{ lang }}/products/category/{{ _catSlug }}/" style="color:inherit;text-decoration:none;">{{ _catName }}</a>{%- endset -%}
 {%- set b = b | merge({config: b.config | merge({content: _catContent, tag: b.config.tag if b.config.tag else "p"})}) -%}
 {%- include "partials/blocks/text.njk" -%}
 {%- endif -%}
