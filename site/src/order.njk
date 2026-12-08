@@ -15,7 +15,11 @@ pagination:
 {% set lang = langCode %}
 
 {% block title %}{{ i18n[lang].order_title }} · {{ site.name }}{% endblock %}
-{% block noindex %}<meta name="robots" content="noindex" />{% endblock %}
+{#- The ?t= token opens the order: keep it out of referrers, and give
+    analytics (GoatCounter counts the canonical path) a URL without it. -#}
+{% block noindex %}<meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="canonical" href="/{{ lang }}/order.html" />{% endblock %}
 
 {% block content %}
 <div class="folio-shop-page max-w-3xl mx-auto px-6 py-16">
