@@ -207,9 +207,9 @@ test("checkoutTotals: refreshed zones change the expected total", () => {
   assert.equal(checkoutTotals(CART, zoneFor(freeGone, "MK")).total_minor, 375000);
 });
 
-test("keepCountry: the current country while still offered, else the first", () => {
+test("keepCountry: the current country while still offered; none once it is gone", () => {
   assert.equal(keepCountry(["MK", "AL"], "AL"), "AL");
-  assert.equal(keepCountry(["MK", "AL"], "RS"), "MK");
+  assert.equal(keepCountry(["MK", "AL"], "RS"), "");
   assert.equal(keepCountry(["MK"], ""), "MK");
   assert.equal(keepCountry([], "MK"), "");
   assert.equal(keepCountry(null, "MK"), "");

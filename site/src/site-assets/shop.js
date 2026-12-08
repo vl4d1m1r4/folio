@@ -487,7 +487,13 @@ function applyCheckoutOptions() {
   checkout.country.replaceChildren(
     ...countries.map((code) => el("option", { value: code, text: regionName(code, cfg.lang) })),
   );
-  checkout.country.value = keepCountry(countries, current);
+  const next = keepCountry(countries, current);
+  if (next === "" && countries.length > 0) {
+    // The chosen country is gone: show an empty choice so the order can't go
+    // to a country the buyer did not pick (commerce rejects an empty one).
+    checkout.country.prepend(el("option", { value: "", text: "—" }));
+  }
+  checkout.country.value = next;
   const methods = checkout.options.payment_methods || [];
   checkout.form.querySelectorAll('input[name="payment_method"]').forEach((r) => {
     r.disabled = !methods.includes(r.value);

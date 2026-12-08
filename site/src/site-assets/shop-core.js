@@ -154,7 +154,10 @@ export function checkoutTotals(cart, zone) {
  */
 export function keepCountry(countries, current) {
   if (!Array.isArray(countries) || countries.length === 0) return "";
-  return countries.includes(current) ? current : countries[0];
+  if (!current) return countries[0];
+  // A country the buyer chose that is no longer offered is not swapped for
+  // another one: the buyer has to pick again.
+  return countries.includes(current) ? current : "";
 }
 
 /** A country's name in `lang` (Intl.DisplayNames), else in English, else the code. */
