@@ -357,7 +357,7 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `COMMERCE_PORT` | `8090` | Port the shop service listens on (always `127.0.0.1`) |
 | `COMMERCE_DB_PATH` | `./commerce.db` (Docker: `/storage/commerce.db`) | Shop service database |
 | `COMMERCE_SECURE_COOKIES` | `true` | Mark the cart cookie `Secure`; set `false` only for plain-http testing |
-| `FOLIO_URL` | `http://127.0.0.1:8080` | Where the shop service sends order events (Folio's own address) |
+| `FOLIO_URL` | `http://127.0.0.1:$PORT` (Docker), else `http://127.0.0.1:8080` | Where the shop service sends order events (Folio's own address) |
 
 ### Enabling the shop
 
@@ -375,6 +375,10 @@ shipping zones in **Shop settings**. The shop service listens only on
 `127.0.0.1`; Folio proxies `/shop/*` to it, so nothing else needs exposing. Its
 database lives at `/storage/commerce.db`, next to `blog.db`, so ONCE backups
 cover it. Leave `COMMERCE_ENABLED` unset for a blog or catalog-only site.
+
+The shop service is supported in the Docker image only. The bare-server deploy
+(`deploy/deploy.sh`) doesn't build or run it, so a site deployed that way can
+have the catalog but no cart or checkout.
 
 ---
 
