@@ -139,7 +139,9 @@ function ProductForm({
   const [variants, setVariants] = useState<ProductVariant[]>(() =>
     existing?.variants?.length
       ? existing.variants
-      : syncVariants([], [], defaultVatBp),
+      : // A new product's single variant starts enabled; only rows that
+        // option changes add start disabled.
+        syncVariants([], [], defaultVatBp).map((v) => ({ ...v, enabled: true })),
   );
   // Stamp captured together with the form state it belongs to.
   const [knownUpdatedAt] = useState(existing?.updated_at);
