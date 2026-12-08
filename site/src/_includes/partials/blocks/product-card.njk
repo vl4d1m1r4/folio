@@ -1,0 +1,22 @@
+{#
+  product-card.njk
+  Renders a product-card block.
+
+  When inside a product-grid loop, _productCtx is already set by the grid.
+  When standalone, looks up the product by config.productSlug from products.byLang[lang].
+
+  After resolving _productCtx, the block renders exactly like a container —
+  all layout config applies the same way, and children (product-image, product-title,
+  product-price, product-excerpt, product-category, product-sku) are dispatched via
+  the same include chain as container.njk.
+#}
+{%- set _pcc = b.config -%}
+{#- Cards always render card images, even on a product page. -#}
+{%- set _productHero = false -%}
+
+{# Resolve product context for standalone use #}
+{%- if not _productCtx and _pcc.productSlug -%}
+  {%- set _productCtx = products.byLang[lang] | selectattr("slug", "equalto", _pcc.productSlug) | first -%}
+{%- endif -%}
+
+{%- include "partials/blocks/container.njk" -%}

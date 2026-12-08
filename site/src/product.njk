@@ -44,6 +44,7 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
 {% set _productSections = product_layout.byLang[lang] %}
 {% if _productSections | length %}
   {%- set _productCtx = product -%}
+  {%- set _productHero = true -%}
   {% for block in _productSections %}
     {% if block.type === "hero" %}
       {% set b = block %}
@@ -114,6 +115,36 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
     {% elif block.type === "article-body" %}
       {% set b = block %}
       {% include "partials/blocks/article-body.njk" %}
+    {% elif block.type === "product-grid" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-grid.njk" %}
+    {% elif block.type === "product-card" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-card.njk" %}
+    {% elif block.type === "product-image" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-image.njk" %}
+    {% elif block.type === "product-title" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-title.njk" %}
+    {% elif block.type === "product-price" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-price.njk" %}
+    {% elif block.type === "product-excerpt" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-excerpt.njk" %}
+    {% elif block.type === "product-category" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-category.njk" %}
+    {% elif block.type === "product-sku" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-sku.njk" %}
+    {% elif block.type === "product-gallery" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-gallery.njk" %}
+    {% elif block.type === "product-description" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-description.njk" %}
     {% elif block.type === "slideshow" %}
       {% set b = block %}
       {% include "partials/blocks/slideshow.njk" %}

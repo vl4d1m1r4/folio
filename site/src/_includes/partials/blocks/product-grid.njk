@@ -1,0 +1,60 @@
+{#
+  product-grid.njk
+  b.children contains one product-card block (type === "product-card") used as the card template.
+  _productCtx is set for each product iteration; nested includes inherit scope.
+#}
+{%- set _gc = b.config -%}
+{%- set _gSource = _gc.source if _gc.source else "latest" -%}
+{%- set _gMax = _gc.max_count if _gc.max_count else 6 -%}
+{%- set _gCols = _gc.grid_cols if _gc.grid_cols else 3 -%}
+{%- set _gGap = _gc.gap if _gc.gap else 6 -%}
+{%- set _gPt = _gc.padding_top if _gc.padding_top is not none else 10 -%}
+{%- set _gPb = _gc.padding_bottom if _gc.padding_bottom is not none else 10 -%}
+{%- set _gShowViewAll = _gc.show_view_all if _gc.show_view_all is not none else true -%}
+{%- set _gCategorySlug = _gc.category_slug if _gc.category_slug else "" -%}
+
+{# Build the product list based on source #}
+{%- set _allProducts = products.byLang[lang] if products.byLang and products.byLang[lang] else [] -%}
+{%- if _gSource === "featured" -%}
+  {%- set _gridProducts = _allProducts | selectattr("is_featured") | list -%}
+{%- elif _gSource === "category" and _gCategorySlug -%}
+  {%- set _gridProducts = [] -%}
+  {%- for _p in _allProducts -%}
+    {%- for _c in _p.categories -%}
+      {%- if _c.slug === _gCategorySlug -%}{%- set _gridProducts = (_gridProducts.push(_p), _gridProducts) -%}{%- endif -%}
+    {%- endfor -%}
+  {%- endfor -%}
+{%- else -%}
+  {%- set _gridProducts = _allProducts -%}
+{%- endif -%}
+{%- set _gridProducts = _gridProducts | limit(_gMax) -%}
+
+{# Find the product-card child that defines the card layout #}
+{%- set _cardTpl = null -%}
+{%- for _child in b.children | sort(attribute="order") -%}
+  {%- if _child.type === "product-card" -%}
+    {%- set _cardTpl = _child -%}
+  {%- endif -%}
+{%- endfor -%}
+
+<section class="pt-{{ _gPt }} pb-{{ _gPb }}">
+  <div class="max-w-5xl mx-auto px-6">
+    {%- if _gShowViewAll and _gridProducts | length -%}
+    <div class="flex justify-end mb-{{ _gGap }}">
+      <a href="/{{ lang }}/products/" class="text-sm" style="color:var(--color-accent);">View all →</a>
+    </div>
+    {%- endif -%}
+    <div class="grid grid-cols-1 md:grid-cols-{{ _gCols }} gap-{{ _gGap }}">
+      {%- for _product in _gridProducts -%}
+        {%- set _productCtx = _product -%}
+        {%- set _productHero = false -%}
+        {%- if _cardTpl -%}
+          {%- set b = _cardTpl -%}
+          {%- include "partials/blocks/product-card.njk" -%}
+        {%- endif -%}
+      {%- else -%}
+        <p class="text-sm col-span-{{ _gCols }}" style="color:var(--color-muted);">No products found.</p>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>

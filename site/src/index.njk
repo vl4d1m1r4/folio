@@ -69,6 +69,12 @@ permalink: "/{{ lang.code }}/index.html"
   {% elif block.type === "article-card" %}
     {% set b = block %}
     {% include "partials/blocks/article-card.njk" %}
+  {% elif block.type === "product-grid" %}
+    {% set b = block %}
+    {% include "partials/blocks/product-grid.njk" %}
+  {% elif block.type === "product-card" %}
+    {% set b = block %}
+    {% include "partials/blocks/product-card.njk" %}
   {% elif block.type === "slideshow" %}
     {% set b = block %}
     {% include "partials/blocks/slideshow.njk" %}

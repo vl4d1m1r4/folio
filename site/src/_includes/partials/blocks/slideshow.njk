@@ -78,6 +78,16 @@
       {%- elif child.type === "article-excerpt" %}{%- include "partials/blocks/article-excerpt.njk" %}
       {%- elif child.type === "article-date" %}{%- include "partials/blocks/article-date.njk" %}
       {%- elif child.type === "article-tag" %}{%- include "partials/blocks/article-tag.njk" %}
+      {%- elif child.type === "product-grid" %}{%- include "partials/blocks/product-grid.njk" %}
+      {%- elif child.type === "product-card" %}{%- include "partials/blocks/product-card.njk" %}
+      {%- elif child.type === "product-image" %}{%- include "partials/blocks/product-image.njk" %}
+      {%- elif child.type === "product-title" %}{%- include "partials/blocks/product-title.njk" %}
+      {%- elif child.type === "product-price" %}{%- include "partials/blocks/product-price.njk" %}
+      {%- elif child.type === "product-excerpt" %}{%- include "partials/blocks/product-excerpt.njk" %}
+      {%- elif child.type === "product-category" %}{%- include "partials/blocks/product-category.njk" %}
+      {%- elif child.type === "product-sku" %}{%- include "partials/blocks/product-sku.njk" %}
+      {%- elif child.type === "product-gallery" %}{%- include "partials/blocks/product-gallery.njk" %}
+      {%- elif child.type === "product-description" %}{%- include "partials/blocks/product-description.njk" %}
       {%- endif %}
     </div>
   {%- endfor %}

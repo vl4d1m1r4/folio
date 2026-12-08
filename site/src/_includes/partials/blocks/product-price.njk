@@ -1,0 +1,10 @@
+{#
+  product-price.njk — current price, struck-through regular price when on sale, and the
+  "From" prefix when variant prices differ. Delegates to text.njk (all text config applies).
+#}
+{%- if _productCtx and _productCtx.price_min_minor is not none -%}
+{%- set _pr = _productCtx | productPrice(shop.currency, lang) -%}
+{%- set _priceContent %}{% if _pr.from %}<span style="color:var(--color-muted);">{{ i18n[lang].product_price_from }}</span> {% endif %}{% if _pr.regular %}<s style="color:var(--color-muted);">{{ _pr.regular }}</s> {% endif %}{{ _pr.current }}{%- endset -%}
+{%- set b = b | merge({config: b.config | merge({content: _priceContent, tag: b.config.tag if b.config.tag else "p"})}) -%}
+{%- include "partials/blocks/text.njk" -%}
+{%- endif -%}

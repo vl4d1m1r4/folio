@@ -105,6 +105,12 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
     {% elif block.type === "article-card" %}
       {% set b = block %}
       {% include "partials/blocks/article-card.njk" %}
+    {% elif block.type === "product-grid" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-grid.njk" %}
+    {% elif block.type === "product-card" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-card.njk" %}
     {% elif block.type === "article-image" %}
       {% set b = block %}
       {% include "partials/blocks/article-image.njk" %}
