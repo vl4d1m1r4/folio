@@ -1,0 +1,308 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// MaxLineQty is the largest quantity of one variant in a cart.
+const MaxLineQty = 99
+
+var (
+	// ErrUnavailable means the variant is missing, disabled or unpublished.
+	ErrUnavailable = errors.New("variant unavailable")
+	// ErrInvalidQuantity means a quantity outside 1..MaxLineQty.
+	ErrInvalidQuantity = errors.New("invalid quantity")
+	// ErrNotInCart means the cart has no line for the variant.
+	ErrNotInCart = errors.New("not in cart")
+)
+
+// InsufficientStockError reports a tracked variant that cannot cover the
+// requested quantity.
+type InsufficientStockError struct{ Available int64 }
+
+func (e *InsufficientStockError) Error() string {
+	return fmt.Sprintf("insufficient stock: %d available", e.Available)
+}
+
+// HashToken is the SHA-256 hex of a cart token; only this is stored.
+func HashToken(token string) string {
+	h := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(h[:])
+}
+
+// NewCartToken returns 32 random bytes, base64url without padding.
+func NewCartToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// CartByToken returns the id of the cart for a cookie token, or ErrNotFound.
+func (s *Store) CartByToken(ctx context.Context, token string) (int64, error) {
+	if token == "" {
+		return 0, ErrNotFound
+	}
+	var id int64
+	err := s.DB.QueryRowContext(ctx, `SELECT id FROM carts WHERE token_hash = ?`, HashToken(token)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
+
+// CreateCart creates an empty cart and returns its id and new token.
+func (s *Store) CreateCart(ctx context.Context) (int64, string, error) {
+	token, err := NewCartToken()
+	if err != nil {
+		return 0, "", err
+	}
+	at := now()
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO carts (token_hash, created_at, updated_at) VALUES (?, ?, ?)`,
+		HashToken(token), at, at)
+	if err != nil {
+		return 0, "", err
+	}
+	id, err := res.LastInsertId()
+	return id, token, err
+}
+
+// Currency returns the shop currency (the schema seeds MKD).
+func (s *Store) Currency(ctx context.Context) (string, error) {
+	var c string
+	err := s.DB.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'currency'`).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && c == "") {
+		return "MKD", nil
+	}
+	return c, err
+}
+
+// VariantState is a variant's live price and availability.
+type VariantState struct {
+	InCatalog      bool
+	ProductID      int64
+	SKU            string
+	Titles         map[string]string
+	PriceMinor     int64 // regular price
+	UnitPriceMinor int64 // sale price when set, else regular
+	Sellable       bool  // enabled and published at the clock time
+	Tracked        bool
+	Stock          int64 // on_hand - reserved, never negative; meaningful when Tracked
+}
+
+// Available reports whether the variant can be bought right now: sellable
+// and, when tracked, in stock.
+func (v VariantState) Available() bool {
+	return v.InCatalog && v.Sellable && (!v.Tracked || v.Stock > 0)
+}
+
+// MaxQty is the most that can be bought, or nil when stock is not tracked.
+func (v VariantState) MaxQty() *int64 {
+	if !v.Tracked {
+		return nil
+	}
+	n := v.Stock
+	return &n
+}
+
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+const variantStateSQL = `SELECT cv.product_id, cv.sku, cv.titles, cv.price_minor, cv.sale_price_minor,
+	cv.vat_rate_bp, cv.enabled, cv.published_at,
+	COALESCE(st.track_stock, 0), COALESCE(st.on_hand, 0), COALESCE(st.reserved, 0)
+	FROM catalog_variants cv LEFT JOIN stock st ON st.variant_id = cv.variant_id
+	WHERE cv.variant_id = ?`
+
+// VariantStateByID returns the live state of a variant; a variant missing
+// from the catalog has InCatalog false.
+func (s *Store) VariantStateByID(ctx context.Context, id int64, at time.Time) (VariantState, error) {
+	return variantState(ctx, s.DB, id, at)
+}
+
+func variantState(ctx context.Context, q queryer, id int64, at time.Time) (VariantState, error) {
+	var vs VariantState
+	var v CatalogVariant
+	var titles string
+	var sale sql.NullInt64
+	var onHand, reserved int64
+	err := q.QueryRowContext(ctx, variantStateSQL, id).Scan(&vs.ProductID, &vs.SKU, &titles, &v.PriceMinor,
+		&sale, &v.VATRateBP, &v.Enabled, &v.PublishedAt, &vs.Tracked, &onHand, &reserved)
+	if errors.Is(err, sql.ErrNoRows) {
+		return VariantState{}, nil
+	}
+	if err != nil {
+		return VariantState{}, err
+	}
+	if err := json.Unmarshal([]byte(titles), &vs.Titles); err != nil {
+		return VariantState{}, err
+	}
+	vs.InCatalog = true
+	vs.PriceMinor = v.PriceMinor
+	vs.UnitPriceMinor = v.PriceMinor
+	if sale.Valid {
+		vs.UnitPriceMinor = sale.Int64
+	}
+	vs.Sellable = Sellable(v, at)
+	vs.Stock = max(onHand-reserved, 0)
+	return vs, nil
+}
+
+// CartLine is one cart row joined with the variant's live state.
+type CartLine struct {
+	VariantID      int64
+	Qty            int
+	SeenPriceMinor int64
+	SeenAvailable  bool
+	VariantState
+}
+
+// CartLines returns the cart's lines in the order they were added.
+func (s *Store) CartLines(ctx context.Context, cartID int64, at time.Time) ([]CartLine, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT variant_id, qty, seen_price_minor, seen_available
+		FROM cart_items WHERE cart_id = ? ORDER BY added_at, rowid`, cartID)
+	if err != nil {
+		return nil, err
+	}
+	var lines []CartLine
+	for rows.Next() {
+		var l CartLine
+		if err := rows.Scan(&l.VariantID, &l.Qty, &l.SeenPriceMinor, &l.SeenAvailable); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		lines = append(lines, l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range lines {
+		if lines[i].VariantState, err = s.VariantStateByID(ctx, lines[i].VariantID, at); err != nil {
+			return nil, err
+		}
+	}
+	return lines, nil
+}
+
+// checkQty validates a wanted quantity against the variant state.
+func checkQty(vs VariantState, qty int) error {
+	if !vs.InCatalog || !vs.Sellable {
+		return ErrUnavailable
+	}
+	if vs.Tracked && int64(qty) > vs.Stock {
+		return &InsufficientStockError{Available: vs.Stock}
+	}
+	return nil
+}
+
+// AddToCart adds qty to the line (creating it) after checking sellability and
+// stock for the resulting quantity.
+func (s *Store) AddToCart(ctx context.Context, cartID, variantID int64, qty int, at time.Time) error {
+	if qty < 1 || qty > MaxLineQty {
+		return ErrInvalidQuantity
+	}
+	return s.changeLine(ctx, cartID, variantID, at, func(cur int) (int, bool) { return cur + qty, true })
+}
+
+// SetCartQty sets the line's quantity; 0 removes it. A line that is not in
+// the cart returns ErrNotInCart.
+func (s *Store) SetCartQty(ctx context.Context, cartID, variantID int64, qty int, at time.Time) error {
+	if qty < 0 || qty > MaxLineQty {
+		return ErrInvalidQuantity
+	}
+	return s.changeLine(ctx, cartID, variantID, at, func(int) (int, bool) { return qty, false })
+}
+
+func (s *Store) changeLine(ctx context.Context, cartID, variantID int64, at time.Time, next func(cur int) (qty int, create bool)) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	cur := 0
+	err = tx.QueryRowContext(ctx, `SELECT qty FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID).Scan(&cur)
+	exists := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	qty, create := next(cur)
+	if qty > MaxLineQty {
+		return ErrInvalidQuantity
+	}
+	if qty == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID); err != nil {
+			return err
+		}
+		return s.touchCart(ctx, tx, cartID)
+	}
+	if !exists && !create {
+		return ErrNotInCart
+	}
+	vs, err := variantState(ctx, tx, variantID, at)
+	if err != nil {
+		return err
+	}
+	if err := checkQty(vs, qty); err != nil {
+		return err
+	}
+	if exists {
+		_, err = tx.ExecContext(ctx, `UPDATE cart_items SET qty = ? WHERE cart_id = ? AND variant_id = ?`, qty, cartID, variantID)
+	} else {
+		_, err = tx.ExecContext(ctx, `INSERT INTO cart_items (cart_id, variant_id, qty, seen_price_minor, seen_available, added_at)
+			VALUES (?, ?, ?, ?, 1, ?)`, cartID, variantID, qty, vs.UnitPriceMinor, now())
+	}
+	if err != nil {
+		return err
+	}
+	return s.touchCart(ctx, tx, cartID)
+}
+
+func (s *Store) touchCart(ctx context.Context, tx *sql.Tx, cartID int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE carts SET updated_at = ? WHERE id = ?`, now(), cartID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// MarkCartSeen records each line's current price and availability as seen, so
+// a change is reported only once. Lines missing from the catalog keep their
+// seen price.
+func (s *Store) MarkCartSeen(ctx context.Context, cartID int64, lines []CartLine) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	n := 0
+	for _, l := range lines {
+		price := l.SeenPriceMinor
+		if l.InCatalog {
+			price = l.UnitPriceMinor
+		}
+		if price == l.SeenPriceMinor && l.Available() == l.SeenAvailable {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE cart_items SET seen_price_minor = ?, seen_available = ?
+			WHERE cart_id = ? AND variant_id = ?`, price, l.Available(), cartID, l.VariantID); err != nil {
+			return err
+		}
+		n++
+	}
+	if n == 0 {
+		return nil
+	}
+	return tx.Commit()
+}

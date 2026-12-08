@@ -3,6 +3,7 @@ package api
 
 import (
 	"net/http"
+	"time"
 
 	"folio-commerce/internal/store"
 
@@ -12,6 +13,9 @@ import (
 type Config struct {
 	Secret        string
 	SecureCookies bool
+	// Now is the clock; nil means time.Now. Tests inject one to control
+	// scheduled publishing.
+	Now func() time.Time
 }
 
 // New builds the Echo app. All routes are registered here.
@@ -24,6 +28,8 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 	shop.GET("/health", func(c echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
 	})
+
+	registerCart(shop, st, cfg)
 
 	internal := e.Group("/internal", RequireInternal(cfg.Secret))
 	registerCatalog(internal, st)
