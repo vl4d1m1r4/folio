@@ -333,3 +333,48 @@ func TestStock_Endpoint(t *testing.T) {
 }
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
+
+func TestStock_TrailingCommaDoesNotCount(t *testing.T) {
+	e, _ := cartApp(t)
+	ids := ""
+	for i := 1; i <= 100; i++ {
+		ids += itoa(i) + ","
+	}
+	if rec := shop(t, e, http.MethodGet, "/shop/api/stock?variants="+ids+",,", nil, nil); rec.Code != 200 {
+		t.Fatalf("100 ids + trailing commas: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCart_FailedFirstAddLeavesNoCart(t *testing.T) {
+	e, st := cartApp(t)
+	internal(t, e, http.MethodPut, "/internal/admin/stock/40", map[string]any{"track_stock": true, "on_hand": 1})
+	for _, tc := range []struct {
+		vid  int
+		code int
+	}{{40, 409}, {999, 422}} {
+		rec := shop(t, e, http.MethodPost, "/shop/api/cart/items", map[string]any{"variant_id": tc.vid, "qty": 2}, nil)
+		if rec.Code != tc.code || cartCookie(rec) != nil {
+			t.Fatalf("add %d: %d %s cookie=%v", tc.vid, rec.Code, rec.Body.String(), cartCookie(rec))
+		}
+	}
+	var n int
+	st.DB.QueryRow(`SELECT COUNT(*) FROM carts`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("carts after failed adds = %d", n)
+	}
+}
+
+func TestCart_CookieExpiresUsesClock(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	clock := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	e := api.New(store.New(d), api.Config{Secret: secret, Now: func() time.Time { return clock }})
+	putProduct(t, e, variant(40, "M"))
+	ck := cartCookie(shop(t, e, http.MethodPost, "/shop/api/cart/items", map[string]any{"variant_id": 40, "qty": 1}, nil))
+	if ck == nil || !ck.Expires.Equal(clock.Add(30*24*time.Hour)) {
+		t.Fatalf("cookie = %+v", ck)
+	}
+}

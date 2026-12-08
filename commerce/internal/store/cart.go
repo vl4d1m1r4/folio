@@ -61,14 +61,18 @@ func (s *Store) CartByToken(ctx context.Context, token string) (int64, error) {
 	return id, err
 }
 
-// CreateCart creates an empty cart and returns its id and new token.
-func (s *Store) CreateCart(ctx context.Context) (int64, string, error) {
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// createCart inserts an empty cart and returns its id and new token.
+func createCart(ctx context.Context, x execer) (int64, string, error) {
 	token, err := NewCartToken()
 	if err != nil {
 		return 0, "", err
 	}
 	at := now()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO carts (token_hash, created_at, updated_at) VALUES (?, ?, ?)`,
+	res, err := x.ExecContext(ctx, `INSERT INTO carts (token_hash, created_at, updated_at) VALUES (?, ?, ?)`,
 		HashToken(token), at, at)
 	if err != nil {
 		return 0, "", err
@@ -213,7 +217,35 @@ func (s *Store) AddToCart(ctx context.Context, cartID, variantID int64, qty int,
 	if qty < 1 || qty > MaxLineQty {
 		return ErrInvalidQuantity
 	}
-	return s.changeLine(ctx, cartID, variantID, at, func(cur int) (int, bool) { return cur + qty, true })
+	return s.changeLine(ctx, cartID, variantID, at, addQty(qty))
+}
+
+// AddToNewCart creates a cart holding the first line, in one transaction, so a
+// rejected add leaves no empty cart behind. It returns the cart id and token.
+func (s *Store) AddToNewCart(ctx context.Context, variantID int64, qty int, at time.Time) (int64, string, error) {
+	if qty < 1 || qty > MaxLineQty {
+		return 0, "", ErrInvalidQuantity
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	defer tx.Rollback()
+	id, token, err := createCart(ctx, tx)
+	if err != nil {
+		return 0, "", err
+	}
+	if err := changeLineTx(ctx, tx, id, variantID, at, addQty(qty)); err != nil {
+		return 0, "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, "", err
+	}
+	return id, token, nil
+}
+
+func addQty(qty int) func(int) (int, bool) {
+	return func(cur int) (int, bool) { return cur + qty, true }
 }
 
 // SetCartQty sets the line's quantity; 0 removes it. A line that is not in
@@ -231,8 +263,15 @@ func (s *Store) changeLine(ctx context.Context, cartID, variantID int64, at time
 		return err
 	}
 	defer tx.Rollback()
+	if err := changeLineTx(ctx, tx, cartID, variantID, at, next); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at time.Time, next func(cur int) (qty int, create bool)) error {
 	cur := 0
-	err = tx.QueryRowContext(ctx, `SELECT qty FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID).Scan(&cur)
+	err := tx.QueryRowContext(ctx, `SELECT qty FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID).Scan(&cur)
 	exists := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -245,7 +284,7 @@ func (s *Store) changeLine(ctx context.Context, cartID, variantID int64, at time
 		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID); err != nil {
 			return err
 		}
-		return s.touchCart(ctx, tx, cartID)
+		return touchCart(ctx, tx, cartID)
 	}
 	if !exists && !create {
 		return ErrNotInCart
@@ -266,15 +305,12 @@ func (s *Store) changeLine(ctx context.Context, cartID, variantID int64, at time
 	if err != nil {
 		return err
 	}
-	return s.touchCart(ctx, tx, cartID)
+	return touchCart(ctx, tx, cartID)
 }
 
-func (s *Store) touchCart(ctx context.Context, tx *sql.Tx, cartID int64) error {
+func touchCart(ctx context.Context, tx *sql.Tx, cartID int64) error {
 	_, err := tx.ExecContext(ctx, `UPDATE carts SET updated_at = ? WHERE id = ?`, now(), cartID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 // MarkCartSeen records each line's current price and availability as seen, so

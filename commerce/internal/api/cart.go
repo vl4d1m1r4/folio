@@ -139,7 +139,7 @@ func CartFromRequest(c echo.Context, st *store.Store) (int64, string, error) {
 func (h cartHandler) setCookie(c echo.Context, token string) {
 	c.SetCookie(&http.Cookie{
 		Name: cartCookieName, Value: token, Path: "/shop", MaxAge: cartCookieAge,
-		Expires:  time.Now().Add(cartCookieAge * time.Second),
+		Expires:  h.clock().Add(cartCookieAge * time.Second),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.cfg.SecureCookies,
 	})
 }
@@ -201,20 +201,12 @@ func (h cartHandler) add(c echo.Context) error {
 	if err != nil {
 		return cartError(c, err)
 	}
-	// Reject unavailable items before creating a cart for them.
 	if id == 0 {
-		vs, err := h.st.VariantStateByID(ctx, body.VariantID, h.clock())
-		if err != nil {
+		// The cart is created with its first line, so a rejected add leaves none.
+		if id, token, err = h.st.AddToNewCart(ctx, body.VariantID, body.Qty, h.clock()); err != nil {
 			return cartError(c, err)
 		}
-		if !vs.InCatalog || !vs.Sellable {
-			return cartError(c, store.ErrUnavailable)
-		}
-		if id, token, err = h.st.CreateCart(ctx); err != nil {
-			return cartError(c, err)
-		}
-	}
-	if err := h.st.AddToCart(ctx, id, body.VariantID, body.Qty, h.clock()); err != nil {
+	} else if err := h.st.AddToCart(ctx, id, body.VariantID, body.Qty, h.clock()); err != nil {
 		return cartError(c, err)
 	}
 	return h.respond(c, id, token)
@@ -274,16 +266,17 @@ type stockEntry struct {
 
 // stock — GET /shop/api/stock?variants=40,41
 func (h cartHandler) stock(c echo.Context) error {
-	raw := strings.Split(c.QueryParam("variants"), ",")
-	if len(raw) > maxStockIDs {
+	var ids []string
+	for _, s := range strings.Split(c.QueryParam("variants"), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			ids = append(ids, s)
+		}
+	}
+	if len(ids) > maxStockIDs {
 		return respondError(c, http.StatusUnprocessableEntity, "at most 100 variants per request", "too_many_variants")
 	}
 	out := map[string]stockEntry{}
-	for _, s := range raw {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
-		}
+	for _, s := range ids {
 		id, err := strconv.ParseInt(s, 10, 64)
 		if err != nil || id <= 0 {
 			return respondError(c, http.StatusUnprocessableEntity, "invalid variant id", "invalid_id")
