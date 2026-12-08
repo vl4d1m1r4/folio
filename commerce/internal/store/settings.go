@@ -65,3 +65,27 @@ func readSettings(ctx context.Context, q rowsQueryer) (ShopSettings, error) {
 	}
 	return out, rows.Err()
 }
+
+// UpdateSettings writes the shipping VAT rate and the COD switch. The
+// currency is not written here: it follows the catalog.
+func (s *Store) UpdateSettings(ctx context.Context, shippingVATRateBP int, codEnabled bool) (ShopSettings, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return ShopSettings{}, err
+	}
+	defer tx.Rollback()
+	for k, v := range map[string]string{
+		"shipping_vat_rate_bp": strconv.Itoa(shippingVATRateBP),
+		"cod_enabled":          strconv.FormatBool(codEnabled),
+	} {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+			return ShopSettings{}, err
+		}
+	}
+	out, err := readSettings(ctx, tx)
+	if err != nil {
+		return ShopSettings{}, err
+	}
+	return out, tx.Commit()
+}

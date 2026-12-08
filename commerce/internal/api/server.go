@@ -41,6 +41,6 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 
 	internal := e.Group("/internal", RequireInternal(cfg.Secret))
 	registerCatalog(internal, st)
-	registerAdmin(internal, st)
+	registerAdmin(internal, st, cfg)
 	return e
 }

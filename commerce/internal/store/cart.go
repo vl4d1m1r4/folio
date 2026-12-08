@@ -69,14 +69,14 @@ type execer interface {
 }
 
 // createCart inserts an empty cart and returns its id and new token.
-func createCart(ctx context.Context, x execer) (int64, string, error) {
+func createCart(ctx context.Context, x execer, at time.Time) (int64, string, error) {
 	token, err := NewCartToken()
 	if err != nil {
 		return 0, "", err
 	}
-	at := now()
+	ts := at.UTC().Format(time.RFC3339)
 	res, err := x.ExecContext(ctx, `INSERT INTO carts (token_hash, created_at, updated_at) VALUES (?, ?, ?)`,
-		HashToken(token), at, at)
+		HashToken(token), ts, ts)
 	if err != nil {
 		return 0, "", err
 	}
@@ -258,7 +258,7 @@ func (s *Store) AddToNewCart(ctx context.Context, variantID int64, qty int, at t
 		return 0, "", err
 	}
 	defer tx.Rollback()
-	id, token, err := createCart(ctx, tx)
+	id, token, err := createCart(ctx, tx, at)
 	if err != nil {
 		return 0, "", err
 	}
@@ -331,7 +331,7 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		_, err = tx.ExecContext(ctx, `UPDATE cart_items SET qty = ? WHERE cart_id = ? AND variant_id = ?`, qty, cartID, variantID)
 	} else {
 		_, err = tx.ExecContext(ctx, `INSERT INTO cart_items (cart_id, variant_id, qty, seen_price_minor, seen_available, added_at)
-			VALUES (?, ?, ?, ?, 1, ?)`, cartID, variantID, qty, vs.UnitPriceMinor, now())
+			VALUES (?, ?, ?, ?, 1, ?)`, cartID, variantID, qty, vs.UnitPriceMinor, at.UTC().Format(time.RFC3339))
 	}
 	if err != nil {
 		return err

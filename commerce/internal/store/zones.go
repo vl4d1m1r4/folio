@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -72,4 +74,64 @@ func (z Zone) ShippingMinor(subtotal int64) int64 {
 		return 0
 	}
 	return z.RateMinor
+}
+
+// CreateZone inserts a zone (its ID is ignored) and returns it with its id.
+func (s *Store) CreateZone(ctx context.Context, z Zone) (Zone, error) {
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO shipping_zones (name, countries, rate_minor, free_over_minor, sort)
+		VALUES (?, ?, ?, ?, ?)`, z.Name, strings.Join(z.Countries, ","), z.RateMinor, z.FreeOverMinor, z.Sort)
+	if err != nil {
+		return Zone{}, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Zone{}, err
+	}
+	return s.zone(ctx, id)
+}
+
+// UpdateZone replaces zone z.ID, or returns ErrNotFound.
+func (s *Store) UpdateZone(ctx context.Context, z Zone) (Zone, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE shipping_zones SET name = ?, countries = ?, rate_minor = ?,
+		free_over_minor = ?, sort = ? WHERE id = ?`,
+		z.Name, strings.Join(z.Countries, ","), z.RateMinor, z.FreeOverMinor, z.Sort, z.ID)
+	if err != nil {
+		return Zone{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return Zone{}, err
+	} else if n == 0 {
+		return Zone{}, ErrNotFound
+	}
+	return s.zone(ctx, z.ID)
+}
+
+// DeleteZone removes the zone, or returns ErrNotFound. Orders keep the zone
+// name they were placed with.
+func (s *Store) DeleteZone(ctx context.Context, id int64) error {
+	res, err := s.DB.ExecContext(ctx, `DELETE FROM shipping_zones WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) zone(ctx context.Context, id int64) (Zone, error) {
+	var z Zone
+	var countries string
+	err := s.DB.QueryRowContext(ctx, `SELECT id, name, countries, rate_minor, free_over_minor, sort
+		FROM shipping_zones WHERE id = ?`, id).Scan(&z.ID, &z.Name, &countries, &z.RateMinor, &z.FreeOverMinor, &z.Sort)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Zone{}, ErrNotFound
+	}
+	if err != nil {
+		return Zone{}, err
+	}
+	z.Countries = splitCountries(countries)
+	return z, nil
 }

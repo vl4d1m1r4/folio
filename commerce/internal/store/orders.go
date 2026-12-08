@@ -70,6 +70,9 @@ type OrderLine struct {
 	VATMinor       int64  `json:"vat_minor"`
 	VariantID      int64  `json:"variant_id"`
 	ProductID      int64  `json:"product_id"`
+	// ReservedQty is what checkout reserved (Qty when tracked, else 0);
+	// shipping commits it and cancelling releases it.
+	ReservedQty int `json:"-"`
 }
 
 // Order is a stored order. Its JSON is the admin order (also the outbox
@@ -188,11 +191,15 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	lines := make([]OrderLine, 0, len(cart))
 	for _, l := range cart {
 		total := l.UnitPriceMinor * int64(l.Qty)
+		reserved := 0
+		if l.Tracked {
+			reserved = l.Qty
+		}
 		lines = append(lines, OrderLine{
 			Title: PickTitle(l.Titles, in.Lang), SKU: l.SKU, Qty: l.Qty,
 			UnitPriceMinor: l.UnitPriceMinor, LineTotalMinor: total,
 			VATRateBP: l.VATRateBP, VATMinor: money.VATFromGross(total, l.VATRateBP),
-			VariantID: l.VariantID, ProductID: l.ProductID,
+			VariantID: l.VariantID, ProductID: l.ProductID, ReservedQty: reserved,
 		})
 	}
 	// Stock before the total: the cart response leaves a sold-out line out of
@@ -250,9 +257,10 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	}
 	for _, l := range lines {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO order_lines (order_id, variant_id, product_id, sku, title,
-			qty, unit_price_minor, line_total_minor, vat_rate_bp, vat_minor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			qty, unit_price_minor, line_total_minor, vat_rate_bp, vat_minor, reserved_qty)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			orderID, l.VariantID, l.ProductID, l.SKU, l.Title, l.Qty, l.UnitPriceMinor, l.LineTotalMinor,
-			l.VATRateBP, l.VATMinor); err != nil {
+			l.VATRateBP, l.VATMinor, l.ReservedQty); err != nil {
 			return Order{}, err
 		}
 	}
@@ -264,7 +272,7 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	if err != nil {
 		return Order{}, err
 	}
-	if err := EnqueueEvent(ctx, tx, "order.created", order, at); err != nil {
+	if err := EnqueueEvent(ctx, tx, "order.created", order, "", at); err != nil {
 		return Order{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ?`, cartID); err != nil {
@@ -340,7 +348,7 @@ func loadOrder(ctx context.Context, q rowsQueryer, where string, arg any) (Order
 		return Order{}, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT title, sku, qty, unit_price_minor, line_total_minor, vat_rate_bp,
-		vat_minor, COALESCE(variant_id, 0), COALESCE(product_id, 0) FROM order_lines WHERE order_id = ? ORDER BY id`, o.ID)
+		vat_minor, COALESCE(variant_id, 0), COALESCE(product_id, 0), reserved_qty FROM order_lines WHERE order_id = ? ORDER BY id`, o.ID)
 	if err != nil {
 		return Order{}, err
 	}
@@ -349,7 +357,7 @@ func loadOrder(ctx context.Context, q rowsQueryer, where string, arg any) (Order
 	for rows.Next() {
 		var l OrderLine
 		if err := rows.Scan(&l.Title, &l.SKU, &l.Qty, &l.UnitPriceMinor, &l.LineTotalMinor, &l.VATRateBP,
-			&l.VATMinor, &l.VariantID, &l.ProductID); err != nil {
+			&l.VATMinor, &l.VariantID, &l.ProductID, &l.ReservedQty); err != nil {
 			return Order{}, err
 		}
 		o.Lines = append(o.Lines, l)

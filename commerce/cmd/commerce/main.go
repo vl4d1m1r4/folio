@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"folio-commerce/internal/api"
 	"folio-commerce/internal/db"
+	"folio-commerce/internal/outbox"
 	"folio-commerce/internal/store"
 )
 
@@ -27,6 +31,7 @@ func main() {
 	port := env("COMMERCE_PORT", "8090")
 	dbPath := env("COMMERCE_DB_PATH", "./commerce.db")
 	secure := strings.ToLower(env("COMMERCE_SECURE_COOKIES", "true")) != "false"
+	folioURL := env("FOLIO_URL", "http://127.0.0.1:8080")
 
 	d, err := db.Open(dbPath)
 	if err != nil {
@@ -34,7 +39,12 @@ func main() {
 	}
 	defer d.Close()
 
-	e := api.New(store.New(d), api.Config{Secret: secret, SecureCookies: secure})
+	st := store.New(d)
+	w := &outbox.Worker{Store: st, URL: folioURL, Secret: secret, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	go w.Run(context.Background())
+	log.Printf("delivering order events to %s%s", folioURL, outbox.EventsPath)
+
+	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure})
 	addr := net.JoinHostPort("127.0.0.1", port)
 	log.Printf("commerce listening on %s", addr)
 	e.Logger.Fatal(e.Start(addr))
