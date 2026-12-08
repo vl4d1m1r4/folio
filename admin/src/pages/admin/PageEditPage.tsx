@@ -33,7 +33,7 @@ function slugify(s: string) {
 }
 
 /** Built-in site pages; keep in sync with backend reserved_slugs.go. */
-const BUILT_IN_PAGE_SLUGS = ["articles", "contact", "unsubscribe", "products"];
+const BUILT_IN_PAGE_SLUGS = ["articles", "contact", "unsubscribe", "products", "search"];
 
 export default function PageEditPage() {
   const { id } = useParams<{ id: string }>();

@@ -103,10 +103,11 @@ const PALETTE: {
   },
   {
     label: "Products",
-    types: ["product-grid", "product-card"] as BlockType[],
+    types: ["product-grid", "product-card", "search"] as BlockType[],
     icons: {
       "product-grid": <ArticleGridIcon />,
       "product-card": <ProductCardIcon />,
+      search: <SearchIcon />,
     },
     catalogOnly: true,
   },
@@ -802,12 +803,32 @@ function BlockTypeIcon({
     case "product-buy":
     case "cart-icon":
       return <CartIcon size={size} />;
+    case "search":
+      return <SearchIcon size={size} />;
     default:
       return <ArticlesIcon size={size} />;
   }
 }
 
 // ── SVG Icons ─────────────────────────────────────────────────────────────────
+
+function SearchIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
 
 function CartIcon({ size = 18 }: { size?: number }) {
   return (

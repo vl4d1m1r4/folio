@@ -118,6 +118,9 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
     {% elif block.type === "cart-icon" %}
       {% set b = block %}
       {% include "partials/blocks/cart-icon.njk" %}
+    {% elif block.type === "search" %}
+      {% set b = block %}
+      {% include "partials/blocks/search.njk" %}
     {% elif block.type === "article-image" %}
       {% set b = block %}
       {% include "partials/blocks/article-image.njk" %}

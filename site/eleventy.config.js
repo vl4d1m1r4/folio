@@ -7,6 +7,7 @@ import { assetUrl } from "./lib/assetUrl.js";
 import { mediaImage } from "./lib/mediaImage.js";
 import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
 import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
+import { searchIndex, searchStrings } from "./lib/searchIndex.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -175,6 +176,16 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("moneyFormat", moneyFormat);
   eleventyConfig.addFilter("regionNames", regionNames);
   eleventyConfig.addFilter("jsonScript", jsonScript);
+  eleventyConfig.addFilter("searchIndex", searchIndex);
+  eleventyConfig.addFilter("searchStrings", searchStrings);
+  // The import map of base.njk: module scripts import these plain URLs.
+  eleventyConfig.addFilter("siteImportMap", (selling) => {
+    const files = ["/site-assets/search-core.js"];
+    if (selling) files.push("/site-assets/shop-core.js");
+    return { imports: Object.fromEntries(files.map((f) => [f, assetUrl(f, assetsDir)])) };
+  });
+  // Changes on every build: cache busting for generated files (search.json).
+  eleventyConfig.addGlobalData("buildId", Date.now().toString(36));
   // Blog-only and catalog-only sites ship no shop scripts: site-assets is
   // copied whole, so drop them from the output while the shop is off.
   eleventyConfig.on("eleventy.after", async ({ directories }) => {

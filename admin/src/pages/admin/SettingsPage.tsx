@@ -827,8 +827,12 @@ const BUILTIN_OPTIONS = [
   { label: "Unsubscribe", url: "/unsubscribe/" },
 ];
 
-/** The shop's product listing; offered while the catalog is on. */
-const PRODUCTS_OPTION = { label: "Products", url: "/products/" };
+/** The shop's pages; offered while the catalog is on. */
+const CATALOG_OPTIONS = [
+  { label: "Products", url: "/products/" },
+  { label: "Search", url: "/search/" },
+  { label: "On sale", url: "/search/?sale=1" },
+];
 
 function LinkTargetFields({
   link,
@@ -847,10 +851,11 @@ function LinkTargetFields({
     queryKey: ["admin", "settings"],
     queryFn: adminApi.getSettings,
   });
-  // Keep Products listed for a link that already points at it.
+  // Keep the shop's pages listed for a link that already points at one.
   const builtinOptions =
-    settings?.shop?.catalog_enabled || link.url === PRODUCTS_OPTION.url
-      ? [...BUILTIN_OPTIONS, PRODUCTS_OPTION]
+    settings?.shop?.catalog_enabled ||
+    CATALOG_OPTIONS.some((o) => o.url === link.url)
+      ? [...BUILTIN_OPTIONS, ...CATALOG_OPTIONS]
       : BUILTIN_OPTIONS;
   return (
     <>
@@ -1917,6 +1922,23 @@ const UI_STRING_GROUPS: {
       { key: "product_back", label: "Back to Products (link)" },
       { key: "products_view_all", label: 'Product grid: "View all" link' },
       { key: "products_none_found", label: "Product grid: no products" },
+    ],
+  },
+  {
+    label: "Product search",
+    keys: [
+      { key: "search_title", label: "Page title, box label" },
+      { key: "search_placeholder", label: "Search box placeholder" },
+      { key: "search_see_all", label: "Dropdown: see all results" },
+      { key: "search_no_results", label: "No results" },
+      { key: "search_count", label: "Result count ({count} = number)" },
+      { key: "search_loading", label: "Loading" },
+      { key: "search_all_categories", label: "Category filter: all" },
+      { key: "search_sale_filter", label: "On sale filter" },
+      { key: "search_sale_title", label: "Page title when listing products on sale" },
+      { key: "search_more", label: "Show more results (button)" },
+      { key: "search_no_js", label: "Without JavaScript" },
+      { key: "search_error", label: "Index failed to load" },
     ],
   },
   {

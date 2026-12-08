@@ -1183,3 +1183,206 @@ html.folio-drawer-open {
     max-width: 22rem;
     margin-left: auto;
 }
+
+/* ── Product search (search block, search page; search.js) ─────────────── */
+
+.folio-search {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    width: 16rem;
+    max-width: 100%;
+}
+
+.folio-search-sm { width: 11rem; }
+.folio-search-lg { width: 22rem; }
+
+.folio-search > svg {
+    position: absolute;
+    left: 0.6rem;
+    width: 18px;
+    height: 18px;
+    color: var(--color-muted);
+    pointer-events: none;
+}
+
+.folio-search input[type="search"],
+.folio-search-query {
+    width: 100%;
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-input, 6px);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.folio-search input[type="search"] {
+    padding-left: 2.1rem;
+}
+
+.folio-search input[type="search"]:focus-visible,
+.folio-search-query:focus-visible,
+.folio-search-filters select:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+}
+
+.folio-search-menu {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    z-index: 60;
+    width: max(100%, 20rem);
+    max-width: calc(100vw - 1rem);
+    max-height: min(70vh, 32rem);
+    overflow-y: auto;
+    padding: 0.35rem;
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card, 8px);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
+    text-align: left;
+}
+
+[dir="rtl"] .folio-search-menu {
+    left: auto;
+    right: 0;
+    text-align: right;
+}
+
+.folio-search-option,
+.folio-search-all {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: calc(var(--radius-card, 8px) - 2px);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.folio-search-option:hover,
+.folio-search-all:hover,
+.folio-search-option[aria-selected="true"],
+.folio-search-all[aria-selected="true"] {
+    background: var(--color-bg-surface);
+}
+
+.folio-search-option img,
+.folio-search-noimg {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    object-fit: cover;
+    border-radius: 4px;
+    background: var(--color-bg-surface);
+}
+
+.folio-search-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.folio-search-name {
+    font-size: 0.9rem;
+    font-weight: 500;
+    line-height: 1.3;
+}
+
+.folio-search-price {
+    font-size: 0.8rem;
+    color: var(--color-muted);
+}
+
+.folio-search-price s {
+    opacity: 0.75;
+}
+
+.folio-search-all {
+    justify-content: center;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--color-border);
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--color-accent);
+}
+
+.folio-search-empty {
+    padding: 0.6rem 0.5rem;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+}
+
+.folio-search-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.folio-search-filters .folio-search-query {
+    flex: 1 1 16rem;
+    width: auto;
+}
+
+.folio-search-filters select {
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-input, 6px);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.9rem;
+    max-width: 100%;
+}
+
+.folio-search-sale {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.9rem;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.folio-search-sale input {
+    accent-color: var(--color-accent);
+}
+
+.folio-search-submit,
+.folio-search-more {
+    padding: 0.45rem 1.1rem;
+    border: 0;
+    border-radius: var(--radius-button, 6px);
+    background: var(--color-accent);
+    color: #fff;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* With JavaScript the results follow the typing; the button is for no-JS. */
+.folio-search-page[data-search-ready] .folio-search-submit {
+    display: none;
+}
+
+.folio-search-status {
+    margin-bottom: 1.5rem;
+    font-size: 0.9rem;
+    color: var(--color-muted);
+}
+
+.folio-search-more-wrap {
+    display: flex;
+    justify-content: center;
+    margin-top: 2rem;
+}
+
+.folio-search-more[hidden] {
+    display: none;
+}

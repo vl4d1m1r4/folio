@@ -13,6 +13,7 @@ var builtInPageSlugs = map[string]bool{
 	"contact":     true,
 	"unsubscribe": true,
 	"products":    true,
+	"search":      true,
 }
 
 func normalizeSlug(slug string) string {

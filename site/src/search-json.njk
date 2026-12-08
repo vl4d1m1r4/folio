@@ -1,0 +1,11 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+permalink: false
+eleventyExcludeFromCollections: true
+---
+{#- The product search index of one language, read by site-assets/search.js.
+    Emitted only while the catalog is on (search-json.11tydata.js). -#}
+{{ products.byLang[lang.code] | searchIndex(lang.code, shop.currency) | dump | safe }}

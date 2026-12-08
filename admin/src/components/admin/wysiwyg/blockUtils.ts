@@ -40,6 +40,7 @@ import {
   applyProductDescriptionDefaults,
   applyProductBuyDefaults,
   applyCartIconDefaults,
+  applySearchDefaults,
 } from "../blockShared";
 
 // ── Shared structural interface ────────────────────────────────────────────────
@@ -247,6 +248,7 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "product-description") applyProductDescriptionDefaults(config);
   if (type === "product-buy") applyProductBuyDefaults(config);
   if (type === "cart-icon") applyCartIconDefaults(config);
+  if (type === "search") applySearchDefaults(config);
   return config;
 }
 

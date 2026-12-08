@@ -28,6 +28,7 @@ import {
 } from "./ProductGridInspector";
 import { ProductBuyInspector } from "./ProductBuyInspector";
 import { CartIconInspector } from "./CartIconInspector";
+import { SearchInspector } from "./SearchInspector";
 
 interface InspectorPanelProps {
   block: HomeBlock | PageBlock | null;
@@ -265,10 +266,15 @@ export function InspectorPanel({
           />
         )}
 
+        {block.type === "search" && (
+          <SearchInspector config={block.config} onConfigChange={cfgChange} />
+        )}
+
         {![
           ...PRODUCT_FIELD_TYPES,
           "product-buy",
           "cart-icon",
+          "search",
           "product-grid",
           "product-card",
           "container",

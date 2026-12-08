@@ -255,7 +255,8 @@ export type BlockType =
   | "product-gallery"
   | "product-description"
   | "product-buy"
-  | "cart-icon";
+  | "cart-icon"
+  | "search";
 
 export interface HomeBlock {
   id: string;

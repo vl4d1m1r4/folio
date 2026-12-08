@@ -4,7 +4,7 @@
 // them so content saved before that check cannot break the site.
 
 // Built-in pages at /<lang>/<slug>/index.html.
-export const BUILT_IN_PAGE_SLUGS = ["articles", "contact", "unsubscribe", "products"];
+export const BUILT_IN_PAGE_SLUGS = ["articles", "contact", "unsubscribe", "products", "search"];
 
 const normalize = (slug) =>
   String(slug ?? "").trim().replace(/^\/+|\/+$/g, "").toLowerCase();

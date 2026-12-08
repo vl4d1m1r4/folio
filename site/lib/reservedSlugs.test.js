@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { isReservedPageSlug, isReservedItemSlug, dropReserved } from "./reservedSlugs.js";
 
 test("built-in page addresses are reserved for custom pages", () => {
-  for (const s of ["articles", "contact", "unsubscribe", "products", "Products", "/products/", "", "index"])
+  for (const s of ["articles", "contact", "unsubscribe", "products", "search", "Products", "/products/", "", "index"])
     assert.equal(isReservedPageSlug(s), true, s);
   for (const s of ["shop", "about", "products-sale"])
     assert.equal(isReservedPageSlug(s), false, s);

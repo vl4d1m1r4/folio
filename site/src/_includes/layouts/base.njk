@@ -40,6 +40,10 @@
     <script src="{{ "/site-assets/animations.js" | assetUrl }}" defer></script>
     <script src="{{ "/site-assets/slideshow.js" | assetUrl }}" defer></script>
     <script src="{{ "/site-assets/gallery.js" | assetUrl }}" defer></script>
+    {#- One import map for every module script: the plain URLs they import
+        map to the content-hashed ones. -#}
+    {% if shop.catalog %}<script type="importmap">{{ shop.selling | siteImportMap | jsonScript | safe }}</script>
+    {% include "partials/search-config.njk" %}{% endif %}
     {% if shop.selling %}{% include "partials/shop-strings.njk" %}{% endif %}
     {# Settings → Custom Code: site-only HTML, global JS, then one folio:render #}
     {% if customCode.site_html %}{{ customCode.site_html | safe }}{% endif %}

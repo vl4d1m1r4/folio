@@ -63,6 +63,7 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "product-description": "Product Description",
   "product-buy": "Buy Box",
   "cart-icon": "Cart Icon",
+  search: "Search",
 };
 
 export function applyGalleryDefaults(config: Record<string, unknown>): void {
@@ -553,6 +554,13 @@ export function applyProductBuyDefaults(config: Record<string, unknown>): void {
 export function applyCartIconDefaults(config: Record<string, unknown>): void {
   config.size = "md"; // "sm" | "md" | "lg"
   config.color = null; // null = inherit
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** search: a product search box with a dropdown of matches (search.js). */
+export function applySearchDefaults(config: Record<string, unknown>): void {
+  config.size = "md"; // "sm" | "md" | "lg": the box's width
   config.elementId = "";
   config.customClass = "";
 }

@@ -455,6 +455,8 @@ function blockToHtmlInner(
       return productBuyHtml(block, productCtx);
     case "cart-icon":
       return cartIconHtml(block);
+    case "search":
+      return searchHtml(block);
     default:
       return templatePlaceholderHtml(block);
   }
@@ -1482,6 +1484,8 @@ const SHOP_STRINGS = {
   cartTitle: "Cart",
   cartAdd: "Add to cart",
   cartQty: "Quantity",
+  searchTitle: "Search",
+  searchPlaceholder: "Search products…",
 };
 
 /**
@@ -1518,6 +1522,24 @@ function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
       ? `<label class="folio-buy-qty"><span class="sr-only">${escHtml(SHOP_STRINGS.cartQty)}</span><input type="number" value="1"${off} /></label>`
       : "";
   return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span>${options}<p class="folio-buy-price">${price}</p><div class="folio-buy-row">${qty}<button type="button" class="folio-btn folio-btn-${btn}"${off}>${escHtml(SHOP_STRINGS.cartAdd)}</button></div><p class="folio-buy-msg"></p></div>`;
+}
+
+/**
+ * search: mirrors search.njk. The canvas never loads search.js, so the box
+ * stays an inert input.
+ */
+function searchHtml(block: RenderBlock): string {
+  const c = block.config;
+  const size = c.size === "sm" || c.size === "lg" ? c.size : "md";
+  const id =
+    typeof c.elementId === "string" && c.elementId
+      ? ` id="${escAttr(c.elementId)}"`
+      : "";
+  const cls =
+    typeof c.customClass === "string" && c.customClass
+      ? ` ${escAttr(c.customClass)}`
+      : "";
+  return `<form role="search"${id} data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="search" class="folio-search folio-search-${size}${cls}" onsubmit="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" name="q" placeholder="${escAttr(SHOP_STRINGS.searchPlaceholder)}" aria-label="${escAttr(SHOP_STRINGS.searchTitle)}" tabindex="-1" readonly /><span class="wysiwyg-label">Search</span></form>`;
 }
 
 /** cart-icon: mirrors cart-icon.njk, with a 0 badge (no cart in the canvas). */

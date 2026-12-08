@@ -31,7 +31,7 @@ func pageWithSlug(slug string) models.Page {
 // write /<lang>/<slug>/index.html and the site build would fail.
 func TestCreatePage_RejectsBuiltInSlugs(t *testing.T) {
 	h := NewPagesHandler(newReservedSlugRepo(t), &config.Config{})
-	for _, slug := range []string{"articles", "contact", "unsubscribe", "products", "Products", "/products/"} {
+	for _, slug := range []string{"articles", "contact", "unsubscribe", "products", "Products", "/products/", "search"} {
 		rec := call(t, h.CreatePage, http.MethodPost, "/", pageWithSlug(slug), nil)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("slug %q: got %d, want 422", slug, rec.Code)
