@@ -136,6 +136,9 @@ func (h *AdminHandler) CreateArticle(c echo.Context) error {
 			return respondError(c, http.StatusUnprocessableEntity,
 				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
 		}
+		if msg := reservedItemSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
+		}
 		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
@@ -197,6 +200,9 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 		if t.Slug == "" || t.Title == "" {
 			return respondError(c, http.StatusUnprocessableEntity,
 				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
+		}
+		if msg := reservedItemSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
 		}
 		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
 		if err != nil {

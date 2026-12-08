@@ -89,6 +89,9 @@ func validateProduct(p models.Product) error {
 		if t.Slug == "" || t.Title == "" {
 			return validationError(fmt.Sprintf("translation %q requires slug and title", t.LangCode))
 		}
+		if msg := reservedItemSlugError(t.Slug); msg != "" {
+			return validationError(msg)
+		}
 	}
 	if len(p.Variants) == 0 {
 		return validationError("at least one variant is required")

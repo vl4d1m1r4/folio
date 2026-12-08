@@ -5,6 +5,8 @@
  *   articles.byLang  — { [langCode]: PublicArticle[] }
  *   articles.pages   — Array<{ lang: Language, article: PublicArticle }>  (for article.njk pagination)
  */
+import { dropReserved, isReservedItemSlug } from "../../lib/reservedSlugs.js";
+
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 const LIMIT = 200;
 
@@ -40,6 +42,12 @@ export default async function () {
       console.warn(`[folio] Could not fetch articles for lang: ${lang.code}`);
     }
 
+    // "index" would overwrite the listing page and fail the whole build.
+    items = dropReserved(items, isReservedItemSlug, (x) =>
+      console.warn(
+        `[folio] Skipping article "${x.slug}" (${lang.code}): its slug is reserved for the listing page`,
+      ),
+    );
     byLang[lang.code] = items;
     for (const article of items) {
       pages.push({ lang, article });

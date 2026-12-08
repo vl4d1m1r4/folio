@@ -9,6 +9,8 @@
  */
 import shopData from "./shop.js";
 
+import { dropReserved, isReservedItemSlug } from "../../lib/reservedSlugs.js";
+
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 const LIMIT = 200;
 
@@ -57,6 +59,12 @@ async function load() {
       console.warn(`[folio] Could not fetch products for lang: ${lang.code}`);
     }
 
+    // "index" would overwrite the listing page and fail the whole build.
+    items = dropReserved(items, isReservedItemSlug, (x) =>
+      console.warn(
+        `[folio] Skipping product "${x.slug}" (${lang.code}): its slug is reserved for the listing page`,
+      ),
+    );
     byLang[lang.code] = items;
     for (const product of items) {
       pages.push({ lang, product });
