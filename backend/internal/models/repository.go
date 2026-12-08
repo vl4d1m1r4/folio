@@ -1069,3 +1069,45 @@ func (r *Repository) PageSlugConflictExists(ctx context.Context, slug, langCode 
 	).Scan(&count)
 	return count > 0, err
 }
+
+// ── Commerce events ───────────────────────────────────────────────────────────
+
+// ClaimCommerceEvent records a received commerce event id; inserted is false
+// when the id was already recorded.
+func (r *Repository) ClaimCommerceEvent(ctx context.Context, id, typ string, at time.Time) (inserted bool, err error) {
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO commerce_events (id, type, received_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		id, typ, at.UTC().Format(time.RFC3339))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ReleaseCommerceEvent forgets a commerce event id so a redelivery is handled.
+func (r *Repository) ReleaseCommerceEvent(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM commerce_events WHERE id = ?`, id)
+	return err
+}
+
+// CommerceEventEmailSent reports whether the email kind was sent for the event.
+func (r *Repository) CommerceEventEmailSent(ctx context.Context, eventID, kind string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM commerce_event_emails WHERE event_id = ? AND kind = ?`, eventID, kind).Scan(&n)
+	return n > 0, err
+}
+
+// MarkCommerceEventEmailSent records that the email kind was sent for the event.
+func (r *Repository) MarkCommerceEventEmailSent(ctx context.Context, eventID, kind string) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO commerce_event_emails (event_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING`, eventID, kind)
+	return err
+}
+
+// ClearCommerceEventEmails drops the per-email records of a handled event.
+func (r *Repository) ClearCommerceEventEmails(ctx context.Context, eventID string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM commerce_event_emails WHERE event_id = ?`, eventID)
+	return err
+}

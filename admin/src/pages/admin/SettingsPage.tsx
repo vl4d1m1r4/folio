@@ -1856,6 +1856,30 @@ const UI_STRING_GROUPS: {
     ],
   },
   {
+    label: "Order emails",
+    keys: [
+      {
+        key: "email_order_confirmed_subject",
+        label: "Confirmation: subject ({number} = order number)",
+      },
+      { key: "email_order_confirmed_intro", label: "Confirmation: intro" },
+      {
+        key: "email_owner_new_order_subject",
+        label: "Owner notification: subject",
+      },
+      { key: "email_order_shipped_subject", label: "Shipped: subject" },
+      { key: "email_order_shipped_intro", label: "Shipped: intro" },
+      { key: "email_order_cancelled_subject", label: "Cancelled: subject" },
+      { key: "email_order_cancelled_intro", label: "Cancelled: intro" },
+      { key: "email_items", label: "Items heading" },
+      { key: "email_shipping", label: "Shipping row" },
+      { key: "email_total", label: "Total row" },
+      { key: "email_vat_included", label: "VAT included row" },
+      { key: "email_shipping_address", label: "Shipping address heading" },
+      { key: "email_payment_cod", label: "Cash on delivery note" },
+    ],
+  },
+  {
     label: "Article page",
     keys: [
       { key: "article_home", label: "Breadcrumb: Home" },

@@ -21,6 +21,12 @@ type EmailSender interface {
 	SendEmail(ctx context.Context, to, subject, htmlBody string) error
 }
 
+// logSkipped records a send skipped because the provider has no credentials.
+// The body is never logged: order emails hold the buyer's address.
+func logSkipped(to, subject string) {
+	log.Printf("[email skipped] to=%s subject=%s", to, subject)
+}
+
 // ── MS Graph ──────────────────────────────────────────────────────────────────
 
 // MSGraphEmailService sends transactional email via Microsoft Graph (client-credentials flow).
@@ -93,7 +99,7 @@ func (s *MSGraphEmailService) getToken(ctx context.Context) (string, error) {
 // Returns nil immediately if no credentials are configured.
 func (s *MSGraphEmailService) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
 	if s.tenantID == "" && s.clientID == "" {
-		log.Println("[email] not configured — skipping send")
+		logSkipped(to, subject)
 		return nil
 	}
 
@@ -172,7 +178,7 @@ func NewSMTPEmailService(host, port, user, pass, sender string) EmailSender {
 // Returns nil immediately if no host is configured.
 func (s *SMTPEmailService) SendEmail(_ context.Context, to, subject, htmlBody string) error {
 	if s.host == "" {
-		log.Println("[email] SMTP not configured — skipping send")
+		logSkipped(to, subject)
 		return nil
 	}
 

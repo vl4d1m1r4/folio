@@ -48,12 +48,21 @@ type shopSettings struct {
 	CatalogEnabled   bool   `json:"catalog_enabled"`
 	Currency         string `json:"currency"`
 	DefaultVATRateBP int    `json:"default_vat_rate_bp"`
+	// OwnerEmail receives new-order emails; empty falls back to the site's
+	// contact email. Never exposed by /config/shop.
+	OwnerEmail string `json:"owner_email,omitempty"`
 }
 
 // loadShop returns the shop setting, with defaults when absent or invalid.
 func (h *ProductsHandler) loadShop(ctx context.Context) shopSettings {
+	return loadShopSettings(ctx, h.repo)
+}
+
+// loadShopSettings returns the shop setting, with defaults when absent or
+// invalid.
+func loadShopSettings(ctx context.Context, repo *models.Repository) shopSettings {
 	s := shopSettings{Currency: "MKD", DefaultVATRateBP: 1800}
-	raw, err := h.repo.GetSetting(ctx, "shop")
+	raw, err := repo.GetSetting(ctx, "shop")
 	if err != nil || raw == "" {
 		return s
 	}

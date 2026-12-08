@@ -42,6 +42,21 @@ const EN_DEFAULTS = {
   product_back: "Back to Products",
   products_view_all: "View all →",
   products_none_found: "No products found.",
+  email_order_confirmed_subject: "Order #{number} confirmed",
+  email_order_confirmed_intro:
+    "Thank you for your order. We will contact you when it ships.",
+  email_owner_new_order_subject: "New order #{number}",
+  email_order_shipped_subject: "Your order #{number} has shipped",
+  email_order_shipped_intro: "Your order is on its way.",
+  email_order_cancelled_subject: "Order #{number} cancelled",
+  email_order_cancelled_intro:
+    "Your order has been cancelled. If you have questions, reply to this email.",
+  email_items: "Items",
+  email_shipping: "Shipping",
+  email_total: "Total",
+  email_vat_included: "incl. VAT",
+  email_shipping_address: "Shipping address",
+  email_payment_cod: "Payment: cash on delivery",
 };
 
 export default async function () {

@@ -112,13 +112,17 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 	// Validate before writing anything so a rejected request stores nothing.
 	if v, ok := raw["shop"]; ok && string(v) != "null" {
 		var shop struct {
-			Currency string `json:"currency"`
+			Currency   string `json:"currency"`
+			OwnerEmail string `json:"owner_email"`
 		}
 		if err := json.Unmarshal(v, &shop); err != nil {
 			return respondError(c, http.StatusUnprocessableEntity, "invalid shop settings")
 		}
 		if !validCurrency(shop.Currency) {
 			return respondError(c, http.StatusUnprocessableEntity, "currency must be a 3-letter ISO code")
+		}
+		if shop.OwnerEmail != "" && !validEmailAddress(shop.OwnerEmail) {
+			return respondError(c, http.StatusUnprocessableEntity, "owner email is not a valid address")
 		}
 	}
 
