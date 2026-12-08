@@ -148,6 +148,15 @@ export function checkoutTotals(cart, zone) {
   return { subtotal_minor: subtotal, shipping_minor: shipping, total_minor: subtotal + shipping };
 }
 
+/**
+ * The country to select after the checkout options are (re)loaded: the
+ * current one while it is still offered, else the first, else "".
+ */
+export function keepCountry(countries, current) {
+  if (!Array.isArray(countries) || countries.length === 0) return "";
+  return countries.includes(current) ? current : countries[0];
+}
+
 /** A country's name in `lang` (Intl.DisplayNames), else in English, else the code. */
 export function regionName(code, lang) {
   for (const locale of [lang, "en"]) {

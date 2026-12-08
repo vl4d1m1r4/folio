@@ -9,6 +9,7 @@ import {
   zoneFor,
   checkoutTotals,
   regionName,
+  keepCountry,
 } from "../src/site-assets/shop-core.js";
 import { formatPrice } from "./price.js";
 
@@ -191,6 +192,27 @@ test("checkoutTotals: no zone means no shipping figure and total = subtotal", ()
     shipping_minor: null,
     total_minor: 0,
   });
+});
+
+// After cart_changed the checkout re-fetches the zones: the expected total
+// must follow the new rate / threshold, not the ones loaded with the page.
+test("checkoutTotals: refreshed zones change the expected total", () => {
+  const before = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: null }];
+  const rateUp = [{ id: 1, countries: ["MK"], rate_minor: 25000, free_over_minor: null }];
+  const freeNow = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: 300000 }];
+  const freeGone = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: 400000 }];
+  assert.equal(checkoutTotals(CART, zoneFor(before, "MK")).total_minor, 375000);
+  assert.equal(checkoutTotals(CART, zoneFor(rateUp, "MK")).total_minor, 385000);
+  assert.equal(checkoutTotals(CART, zoneFor(freeNow, "MK")).total_minor, 360000);
+  assert.equal(checkoutTotals(CART, zoneFor(freeGone, "MK")).total_minor, 375000);
+});
+
+test("keepCountry: the current country while still offered, else the first", () => {
+  assert.equal(keepCountry(["MK", "AL"], "AL"), "AL");
+  assert.equal(keepCountry(["MK", "AL"], "RS"), "MK");
+  assert.equal(keepCountry(["MK"], ""), "MK");
+  assert.equal(keepCountry([], "MK"), "");
+  assert.equal(keepCountry(null, "MK"), "");
 });
 
 test("regionName: localised country name, code as fallback", () => {

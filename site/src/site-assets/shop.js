@@ -10,6 +10,7 @@ import {
   createSequencer,
   findVariant,
   formatMoney,
+  keepCountry,
   optionStates,
   regionName,
   replaceNumber,
@@ -475,16 +476,37 @@ async function initCheckout(form) {
     checkout.summary.replaceChildren();
     return;
   }
+  applyCheckoutOptions();
+  renderCheckoutSummary();
+}
+
+/** Fills the country list and payment methods from checkout.options. */
+function applyCheckoutOptions() {
   const countries = checkout.options.countries || [];
+  const current = checkout.country.value;
   checkout.country.replaceChildren(
     ...countries.map((code) => el("option", { value: code, text: regionName(code, cfg.lang) })),
   );
-  if (countries.length) checkout.country.value = countries[0];
+  checkout.country.value = keepCountry(countries, current);
   const methods = checkout.options.payment_methods || [];
-  form.querySelectorAll('input[name="payment_method"]').forEach((r) => {
+  checkout.form.querySelectorAll('input[name="payment_method"]').forEach((r) => {
     r.disabled = !methods.includes(r.value);
   });
-  renderCheckoutSummary();
+}
+
+/**
+ * Re-fetches the checkout options. The expected total is computed from the
+ * zones, so after cart_changed (which may be a shipping change, not a cart
+ * change) the page must use the current ones or every retry fails the same
+ * way. A failed refresh keeps the old options.
+ */
+async function refreshCheckoutOptions() {
+  try {
+    checkout.options = await api("GET", "/checkout/options");
+  } catch {
+    return;
+  }
+  applyCheckoutOptions();
 }
 
 function checkoutMessage(text) {
@@ -602,6 +624,9 @@ async function onCheckoutSubmit(e) {
       } else if (cartSeq.stale()) {
         loadCart();
       }
+      // Shipping may have changed too: the summary and the next expected
+      // total must use the current zones.
+      if (err.code === "cart_changed") await refreshCheckoutOptions();
       throw err;
     }
     cartSeq.end(ticket, true, true);
