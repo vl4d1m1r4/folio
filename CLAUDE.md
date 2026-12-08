@@ -31,6 +31,8 @@ go test ./internal/models -run TestName      # single test
 go run ./cmd/create-admin/main.go            # create an admin user
 ```
 
+`scripts/local-instance.sh start|stop|reset|rebuild|api|sql` runs an isolated instance on :18080 under `.local/` (own DB, uploads and site build; login `admin` / `local-admin`; `api <METHOD> <path> [json]` makes authenticated calls). It never touches `backend/blog.db` or :8080. Build `admin` first so `/admin` works.
+
 Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no admin tests. Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
 
 Site: `npm run build` builds Tailwind CSS and then Eleventy. The build fetches all its data from a running backend (`BACKEND_URL`, default `http://localhost:8080`), so start the backend first.
@@ -45,14 +47,18 @@ CI (`.github/workflows/ci.yml`) runs `go vet`, `go build` and `go test`, then th
 - `/uploads`: the media files
 - `/`: the static Eleventy output (`SITE_DIST`), registered last as the catch-all
 
-**Content → static site.** The public site is fully static. Saving content in the admin calls `triggerSiteRebuild()` (`backend/internal/api/handlers/admin.go`), which runs `site/build.sh` in a goroutine. That script builds into a temp dir and swaps it atomically into `$SITE_DIST`; keep the swap logic intact if you change it. Never block the HTTP response on the rebuild. The Eleventy data files in `site/src/_data/*.js` each fetch one backend endpoint at build time. To expose new data to the site, add an API endpoint and a matching `_data` file.
+**Content → static site.** The public site is fully static. Saving content in the admin calls `triggerSiteRebuild()` (`backend/internal/api/handlers/admin.go`), which runs `site/build.sh` in a goroutine. That script builds into a temp dir and swaps it atomically into `$SITE_DIST`; keep the swap logic intact if you change it. Never block the HTTP response on the rebuild. The Eleventy data files in `site/src/_data/*.js` each fetch one backend endpoint at build time. To expose new data to the site, add an API endpoint and a matching `_data` file. Catalog data comes from `shop.js`, `products.js`, `product_categories.js` and `product_layout.js`; the product pages (`product.njk`, `products.njk`, `product-category.njk`) paginate over them and emit nothing while the catalog is off.
 
 **Config seeding.** `config.yaml` and `theme.json` (repo root) are read **only on first boot**. `seedSettings()` in `main.go` copies them, along with the default `nav_links`, `header_sections`, `home_sections`, `ui_strings` and so on, into the `site_settings` key-value table. After that the DB is the source of truth. `themes/*.json` holds the four bundled presets.
+
+**Product catalog (opt-in).** The `shop` setting (`{catalog_enabled, currency, default_vat_rate_bp}`, served by `/config/shop`) is a catalog switch that defaults to off. While it is off, the public product endpoints and the site's `/products` pages are absent (no `products` directory in the build), and the admin hides the Shop nav (Products, Product Layout), so a blog-only install is unchanged. Products, variants and categories live in their own tables (migration `006_products.sql`). Prices are integer minor units, VAT is in basis points, and the product page layout is the `product_sections` setting (`/config/product-layout`).
 
 **Block system (the cross-module part).** The home page, header, footer and custom pages are trees of blocks (`{id, type, visible, order, config, translations, children}`) stored as JSON in settings or the pages table. One block type is implemented in three places, and all three must stay in sync:
 1. Admin definitions and defaults: `admin/src/components/admin/blockShared.tsx`, with an inspector in `admin/src/components/admin/wysiwyg/*Inspector.tsx`
 2. The admin canvas preview: `admin/src/components/admin/wysiwyg/iframeRenderer.ts` turns blocks into HTML for the iframe, mirroring the Nunjucks output
 3. The public render: `site/src/_includes/partials/blocks/<type>.njk`, dispatched by type in `site/src/page.njk`, `index.njk` and related templates
+
+**Product blocks.** `product-grid`, `product-card` and the product family (`product-image`, `-title`, `-price`, `-excerpt`, `-category`, `-sku`, `-gallery`, `-description`) follow the same three-place rule. `product-grid` and `product-card` (palette group "Products", shown only when the catalog is on) are containers that set the product context for the family blocks placed inside them. The family also appears in the Product Layout builder (palette group "Product", product-only) and is absent from the other builders. Family partials read the product from `_productCtx` (set by `product.njk` and by grid/card) and in the canvas from `ProductCtx` in `iframeRenderer.ts`, which uses `MOCK_PRODUCTS` or the chosen sample, never the API. Bindings are by id: `product-grid` stores `category_id`, standalone `product-card` stores `productId` (slug lookups remain only as a fallback for old data). Escape product text in templates and mirror it in `iframeRenderer.ts`; format prices with `site/lib/price.js`.
 
 Block styling uses Tailwind classes that are built dynamically. The site keeps them through safelist patterns in `site/tailwind.config.js`, so a new dynamic class family needs a safelist entry there. The admin preview loads the site's built `tailwind.css`, `animations.js` and `slideshow.js` from `site/src/site-assets/`.
 

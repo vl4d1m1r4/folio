@@ -10,6 +10,7 @@ A self-hostable, multilingual blog platform you can deploy in minutes.
 - **Media library** — upload images and files; JPEG and PNG uploads are resized and converted to WebP when `cwebp` is available, and every image gets a card thumbnail and a 1200×630 social preview image (removed together with the image on delete)
 - **Tags** — manage content tags in Settings → General; reflected live in the article editor and public tag filter
 - **Contact submissions** — view and manage enquiries submitted through the public contact form
+- **Product catalog (optional)** — enable in Settings → General → Shop to manage products with variants and options, sale prices, VAT, image galleries and categories, with static product, listing and category pages and a visual Product Layout builder. Off by default; a blog-only site is unaffected
 - **Newsletter** — view and export the subscriber list; subscribers opt in via the public unsubscribe page
 
 ### Visual page builder
@@ -19,6 +20,7 @@ A self-hostable, multilingual blog platform you can deploy in minutes.
   - *Content:* Text, Image, Button
   - *Templates:* Hero, Gallery, CTA Band, Rich Text, Image + Text, Testimonials, Newsletter Subscribe, Featured Articles, Latest Articles
 - **Article blocks** — Article Grid and Article Card blocks with configurable field slots (image, title, excerpt, date, tag) for embedding article lists anywhere on a page
+- **Product blocks** — Product Grid and Product Card for pages and the home layout, plus image, gallery, title, price, excerpt, category, SKU and description blocks for the product page layout (when the catalog is enabled)
 - **Header & footer builders** — dedicated builders with Nav Links, Sub-navigation, Social Links, and preset blocks; live preview with your active theme applied
 - **Layers panel** — tree view of all blocks with reorder (drag or arrow buttons), hide/show toggle, and delete
 - **Per-language content** — every block's text fields are independently translated; copy all translations from another language in one click
