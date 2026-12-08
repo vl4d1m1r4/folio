@@ -27,6 +27,16 @@
 - URLs: product `/{lang}/products/{slug}.html`, listing `/{lang}/products/`, category `/{lang}/products/category/{slug}/`.
 - Commits: Conventional Commits with scopes `backend`, `admin`, `site`; end each message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
+## Local Instance Testing
+
+Every task that changes behaviour a user can see is verified on a **local Folio instance** built from the working tree, not only by unit tests. Task 0 adds `scripts/local-instance.sh` for this. Rules:
+
+- The instance is isolated: its own port (`FOLIO_LOCAL_PORT`, default `18080`), DB, uploads and site dist under `.local/` (gitignored). It never touches the developer's `.env`, `backend/blog.db` or port 8080.
+- It serves everything from one origin like production: API, the **built** admin (`admin/dist`) at `/admin/`, and the built site. After admin changes, run `cd admin && npm run build` before checking the UI.
+- API checks use `scripts/local-instance.sh api <METHOD> <path> [json]` (logged-in curl). Site checks read the generated HTML in `.local/site-dist` or fetch it from the instance.
+- Admin UI checks are throwaway Playwright scripts kept in the session scratchpad, **not** committed, run with `npx -y -p playwright node <script>.mjs` (browsers are already in `~/.cache/ms-playwright`). Another agent is building the committed e2e suite; do not add e2e tests to the repo.
+- Each "Local check" step lists what to do and what to see. Report the actual output. If a check cannot be run, the task is not done: say why.
+
 ## Review Focus
 
 1. **Missing translation in a non-default language** — the product (and its category) still gets a page in every language using the default-language content, as articles do; option labels fall back to the default language. Pinned in Task 2 (`TestPublicProduct_OptionLabelFallback`) and Task 5 (fallback in `products.js`, checked in the build step).
@@ -69,6 +79,38 @@ Admin
 
 Docs
 - Modify `CLAUDE.md` (product block family, `shop` setting), `README.md` feature list.
+
+---
+
+### Task 0: Local instance script
+
+**Files:**
+- Create: `scripts/local-instance.sh` (executable)
+- Modify: `.gitignore` (add `.local/`)
+
+**Interfaces:**
+- Produces: `scripts/local-instance.sh <command>`, run from any directory (resolves the repo root from its own path):
+  - `start` — creates `.local/{uploads,site-dist}`; builds `.local/folio-server` and `.local/create-admin` from `backend/`; starts the server from `backend/` (so `../config.yaml` and `../site/build.sh` resolve) in the background with `PORT=$FOLIO_LOCAL_PORT` (default 18080), `DB_PATH=.local/folio.db`, `UPLOAD_DIR=.local/uploads`, `SITE_DIST=.local/site-dist`, `ADMIN_DIST=admin/dist`, `JWT_SECRET` = a random value saved in `.local/jwt_secret` (reused on restart), and every email/Turnstile variable empty; writes the PID to `.local/server.pid` and logs to `.local/server.log`; waits for `GET /up` (30 s max); creates or updates the admin user `admin` / `local-admin`; logs in and stores the cookie in `.local/cookies.txt`; runs an initial site build (`SITE_DIST=.local/site-dist BACKEND_URL=http://localhost:$PORT bash site/build.sh`). Prints the URLs. Does not use `.env`.
+  - `stop` — kills the PID, removes the pid file.
+  - `reset` — `stop`, then deletes `.local/` (fresh DB).
+  - `api <METHOD> <path> [json-body]` — `curl -sS -b/-c .local/cookies.txt -X METHOD http://localhost:$PORT/api/v1<path>` with `Content-Type: application/json`, printing the body and then `HTTP <code>` on its own line; logs in again once on 401.
+  - `rebuild` — `POST /admin/rebuild` and waits for it to finish.
+  - `sql <statement>` — `sqlite3 .local/folio.db "<statement>"`.
+  The server serves the built admin from `admin/dist`, so `start` warns when `admin/dist/index.html` is missing.
+
+- [ ] **Step 1: Write the script and the `.gitignore` entry**
+
+- [ ] **Step 2: Local check**
+
+Run: `scripts/local-instance.sh reset && scripts/local-instance.sh start && scripts/local-instance.sh api GET /admin/articles && curl -s -o /dev/null -w '%{http_code}\n' http://localhost:18080/en/ && scripts/local-instance.sh stop`
+Expected: the article list JSON then `HTTP 200`; the home page returns `200`; nothing written to `backend/blog.db` (check its mtime is unchanged) and port 8080 not used.
+
+- [ ] **Step 3: Commit**
+
+```bash
+git add scripts/local-instance.sh .gitignore
+git commit -m "chore: add a script to run an isolated local instance"
+```
 
 ---
 
@@ -359,7 +401,17 @@ Expected: FAIL (undefined `NewProductsHandler`).
 Run: `cd backend && go vet ./... && go build ./... && go test ./...`
 Expected: all PASS.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 5: Local check (API on a real instance)**
+
+`scripts/local-instance.sh reset && scripts/local-instance.sh start`, then with `api`:
+1. `GET /config/shop` → `catalog:false`. `POST /admin/products` with a published product (en, option Size S/M, two variants) → `HTTP 201`, `rebuild_warning` absent. `GET /products?lang=en` → `total 0` (catalog off).
+2. `PUT /admin/settings` `{"shop":{"catalog_enabled":true,"currency":"MKD","default_vat_rate_bp":1800}}` → 200. `GET /products?lang=en` → 1 item with `price_min_minor`/`price_max_minor` as sent; `GET /products/<slug>?lang=en` → 200.
+3. `POST /admin/product-categories`, then `PUT /admin/products/<id>` with that `category_ids` and the returned `updated_at` → 200; `GET /products?lang=en&category=<slug>` → 1 item. Repeat the same PUT with the old `updated_at` → `HTTP 409`.
+4. `POST` a second product reusing an SKU → `HTTP 409` "SKU already used by another product".
+5. `.local/server.log` shows a `[site rebuild] OK` after the publish.
+`scripts/local-instance.sh stop`.
+
+- [ ] **Step 6: Commit**
 
 ```bash
 git add backend
@@ -456,16 +508,19 @@ Pages:
 
 - [ ] **Step 2: Write the three page templates**
 
-- [ ] **Step 3: Build with catalog off and verify no product pages**
+- [ ] **Step 3: Local check — catalog off**
 
-Run (backend running from `backend/`, fresh DB): `cd site && npm run build && test ! -e dist/en/products`
-Expected: build succeeds, no `dist/en/products`.
+`scripts/local-instance.sh reset && scripts/local-instance.sh start` (fresh DB, catalog off). Create a published product via `api`, then `scripts/local-instance.sh rebuild`.
+Expected: rebuild succeeds; `test ! -e .local/site-dist/en/products` passes; `curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/en/products/` → `404`.
 
-- [ ] **Step 4: Build with catalog on and verify pages and fallback**
+- [ ] **Step 4: Local check — catalog on, fallback, language switch**
 
-Enable via `PUT /api/v1/admin/settings` (`{"shop":{"catalog_enabled":true,"currency":"MKD","default_vat_rate_bp":1800}}`) or `sqlite3`, create one published product with only an `en` translation and one category, with `config.yaml` declaring `en` and one more language. Then:
-Run: `cd site && npm run build && ls dist/en/products/ dist/*/products/*.html dist/en/products/category/*/index.html`
-Expected: product page exists for **every** language (fallback), listing page per language, category page. Open `dist/en/products/<slug>.html` and confirm title, price and OG price tags.
+Add a second language through `PUT /admin/settings` (`languages`), enable the catalog, create one category (en only) and one published product with only an `en` translation, rebuild.
+Expected, fetched from the instance with `curl`:
+- `/en/products/<slug>.html` and `/<lang2>/products/<slug>.html` both `200` (fallback); title, formatted price and `product:price:amount` / `product:price:currency` meta present.
+- `/en/products/` lists the product with its price; `/en/products/category/<cat-slug>/` lists it too.
+- The language switcher link on the `en` product page points to the `<lang2>` product URL, not the home page.
+Then turn the catalog off, rebuild: those URLs return `404` again.
 
 - [ ] **Step 5: Commit**
 
@@ -498,9 +553,15 @@ git commit -m "feat(site): add product, listing and category pages"
 
 - [ ] **Step 2: Add `product-*` cases to every dispatcher listed above** (all ten types in `product.njk`; `product-grid` and `product-card` in `index.njk`, `page.njk`, `article.njk`, `container.njk`, `slideshow.njk`; the field types in `container.njk` and `slideshow.njk` too, since cards render their children through `container.njk`).
 
-- [ ] **Step 3: Verify with a hand-made layout**
+- [ ] **Step 3: Local check with a hand-made layout**
 
-Store a `product_sections` setting containing a container with `product-gallery`, `product-title`, `product-price`, `product-description`, and a `home_sections` entry with a `product-grid` (card children: `product-image`, `product-title`, `product-price`). Run `cd site && npm run build:css && npx @11ty/eleventy` and check `dist/en/products/<slug>.html` and `dist/en/index.html` contain the title, formatted price, gallery anchors and grid cards. Check that no Tailwind class used by the new partials is missing from `src/site-assets/tailwind.css`; add safelist patterns only for new dynamic families.
+On the local instance (catalog on, a product with two images, a sale variant, and a second product with differing variant prices), `PUT /admin/settings` a `product_sections` value with a container holding `product-gallery`, `product-title`, `product-price`, `product-description`, and add to `home_sections` a `product-grid` (card children: `product-image`, `product-title`, `product-price`). Rebuild.
+Expected, from the instance:
+- product page: title, gallery with two `#pg-…` anchors that scroll to their image (check with a Playwright script: click the second thumbnail, the second image is in view), sale price with the regular price struck through, description HTML.
+- the multi-price product shows the `From` prefix and no struck price.
+- home page: grid cards with image, title, price, linking to the product pages.
+- a screenshot of the product page and the home grid (Playwright, saved to the scratchpad) to look at layout and theme colours.
+- every Tailwind class in the new partials is present in `site/src/site-assets/tailwind.css`; add safelist patterns only for new dynamic families.
 
 - [ ] **Step 4: Run site tests**
 
@@ -571,9 +632,17 @@ UI:
 Run: `cd admin && npm run build`
 Expected: succeeds with no TypeScript errors.
 
-- [ ] **Step 6: Manual check in the running app**
+- [ ] **Step 6: Local check — admin flows in a real browser**
 
-With backend and `npm run dev`: enable the catalog in Settings → Shop nav appears; create a category (en + second language); create a product with option Size (S, M), confirm two variant rows, set prices "1.200" and "1.300" with sale "1.100" on M, publish → product page appears after rebuild at `/en/products/<slug>.html`. Remove value M while keeping its row → server 422 message shown. Disable the catalog → Shop nav hidden, product pages gone after rebuild.
+`cd admin && npm run build`, `scripts/local-instance.sh reset && scripts/local-instance.sh start`. A Playwright script (scratchpad) logs in at `http://localhost:18080/admin/login` as `admin` / `local-admin` and:
+1. Settings → General → Shop: enable the catalog, save → the "Shop" nav section with Products and Product Layout appears.
+2. Products → Categories: add "Shirts" (en) with a translation in a second language.
+3. New product: title (slug auto-fills), two images from the media picker (upload two small images first through Media), category Shirts, option Size with values S and M → exactly two variant rows; prices `1.200` and `1.300`, sale `1.100` on M; Publish → saved without error; reload the page → all values round-trip (prices, sale, VAT, value labels, image order).
+4. Edit: add value L → a third row appears and the S/M rows keep their prices; save → `GET /admin/products/<id>` (via `api`) shows the S and M variant IDs unchanged.
+5. Open the same product in two tabs, save in one, then save in the other → the 409 message is shown.
+6. `curl` `/en/products/<slug>.html` after the rebuild → `200` with "From" and the min price.
+7. Disable the catalog → Shop nav hidden; after rebuild the product URL is `404`.
+Screenshots of the product editor and products list go to the scratchpad for a visual check. Report each numbered result.
 
 - [ ] **Step 7: Commit**
 
@@ -619,9 +688,15 @@ git commit -m "feat(admin): add products, categories and catalog setting"
 Run: `cd admin && npm run build`
 Expected: succeeds.
 
-- [ ] **Step 6: Manual parity check**
+- [ ] **Step 6: Local check — canvas/site parity in a real browser**
 
-In Product Layout, build: container(row) → [product-gallery] + container(column) → [product-title (h1), product-price, product-excerpt], then product-description. Save; after rebuild compare the canvas with `/en/products/<slug>.html` side by side — same structure, spacing classes, sale price strike-through, "From" prefix on a multi-price product. Add a product-grid to the home page and compare likewise. Confirm the canvas makes no requests to `/api` (browser devtools, iframe network).
+`cd admin && npm run build`, start the local instance with the catalog on and the two products from Task 6's check. A Playwright script (scratchpad):
+1. Opens Product Layout, drags in container(row) → [product-gallery] + container(column) → [product-title (h1), product-price, product-excerpt], then product-description; picks the sale product as the sample; saves.
+2. Screenshots the canvas iframe, then (after the rebuild) the real `/en/products/<slug>.html` at the same viewport width; both go to the scratchpad and are compared by eye: same structure, spacing, strike-through sale price. Switching the sample to the multi-price product shows "From" in both.
+3. Adds a product-grid to the Home layout, saves, and compares canvas vs `/en/` the same way.
+4. Records the iframe's network requests while editing: none go to `/api/` or `/shop/`.
+5. Confirms the Product palette group is absent in the Home builder and the Products group (grid/card) is present.
+Report each numbered result with the screenshot paths.
 
 - [ ] **Step 7: Commit**
 
@@ -644,8 +719,8 @@ Run:
 ```bash
 cd backend && go vet ./... && go build ./... && go test ./... && cd ../admin && npm run build && cd ../site && npm test
 ```
-Then start the backend and run `cd site && npm run build`.
-Expected: all green; site build succeeds with the catalog both off and on.
+Then `scripts/local-instance.sh reset && scripts/local-instance.sh start` and rerun the local checks of Tasks 5, 7 and 8 end to end on the fresh instance (one combined Playwright script is fine). Finally confirm a blog-only instance is unaffected: on a fresh instance with the catalog off, the home page, an article page and the admin Articles page look and behave as on `main` (screenshots of both), and no `products` directory exists in `.local/site-dist`.
+Expected: all green, every local check passes. `scripts/local-instance.sh stop`.
 
 - [ ] **Step 3: Commit**
 
