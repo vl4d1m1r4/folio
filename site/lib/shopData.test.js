@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jsonScript, productBuyData, shopStrings } from "./shopData.js";
+import { jsonScript, productBuyData, regionNames, shopStrings } from "./shopData.js";
 
 test("shopStrings keeps only the shop keys", () => {
   assert.deepEqual(
@@ -45,4 +45,13 @@ test("productBuyData keeps options and variant prices only", () => {
     options: [{ key: "size", name: "Size", values: [{ key: "s", label: "S" }] }],
     variants: [{ id: 4, value_keys: ["s"], price_minor: 1000, sale_price_minor: null }],
   });
+});
+
+test("regionNames: country names by code in the build's language", () => {
+  const mk = regionNames("mk");
+  assert.equal(mk.MK, "Северна Македонија");
+  assert.equal(mk.DE, "Германија");
+  assert.ok(Object.keys(mk).length > 200);
+  assert.ok(!("ZZ" in mk) && !("AA" in mk));
+  assert.deepEqual(regionNames("not a locale!"), {});
 });

@@ -54,7 +54,8 @@ function errorText(code) {
 
 function money(minor, currency = cfg.currency) {
   try {
-    return formatMoney(minor, currency, cfg.lang);
+    const fmt = currency === cfg.currency ? cfg.money : null;
+    return formatMoney(minor, currency, cfg.lang, fmt);
   } catch {
     return formatMoney(minor, currency || "MKD", "en");
   }
@@ -485,7 +486,7 @@ function applyCheckoutOptions() {
   const countries = checkout.options.countries || [];
   const current = checkout.country.value;
   checkout.country.replaceChildren(
-    ...countries.map((code) => el("option", { value: code, text: regionName(code, cfg.lang) })),
+    ...countries.map((code) => el("option", { value: code, text: (cfg.regions && cfg.regions[code]) || regionName(code, cfg.lang) })),
   );
   const next = keepCountry(countries, current);
   if (next === "" && countries.length > 0) {

@@ -5,8 +5,8 @@ import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
 import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
 import { mediaImage } from "./lib/mediaImage.js";
-import { formatPrice, productPrice } from "./lib/price.js";
-import { jsonScript, productBuyData, shopStrings } from "./lib/shopData.js";
+import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
+import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -172,6 +172,8 @@ export default function (eleventyConfig) {
   // Usage: {{ _productCtx | productBuyData | jsonScript | safe }}
   eleventyConfig.addFilter("productBuyData", productBuyData);
   eleventyConfig.addFilter("shopStrings", shopStrings);
+  eleventyConfig.addFilter("moneyFormat", moneyFormat);
+  eleventyConfig.addFilter("regionNames", regionNames);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   // Blog-only and catalog-only sites ship no shop scripts: site-assets is
   // copied whole, so drop them from the output while the shop is off.

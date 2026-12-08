@@ -30,6 +30,34 @@ export function jsonScript(value) {
     .replace(/\u2029/g, "\\u2029");
 }
 
+/**
+ * Country names in lang by ISO code, from this (build) process's Intl, for
+ * the checkout's country list: browsers may lack a locale's names (Chrome
+ * has none for "mk").
+ */
+export function regionNames(lang) {
+  let names;
+  try {
+    names = new Intl.DisplayNames([lang], { type: "region", fallback: "none" });
+  } catch {
+    return {};
+  }
+  const out = {};
+  for (let a = 65; a <= 90; a++) {
+    for (let b = 65; b <= 90; b++) {
+      const code = String.fromCharCode(a, b);
+      let name;
+      try {
+        name = names.of(code);
+      } catch {
+        continue;
+      }
+      if (name && name !== code && code !== "ZZ") out[code] = name; // ZZ: "Unknown region"
+    }
+  }
+  return out;
+}
+
 /** The buy block's data for a public product: options and enabled variants. */
 export function productBuyData(product) {
   return {

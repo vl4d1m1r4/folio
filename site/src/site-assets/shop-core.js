@@ -65,9 +65,23 @@ export function optionStates(options, variants, selected, stock) {
   return out;
 }
 
-/** Same rules as site/lib/price.js formatPrice: whole amounts drop decimals. */
-export function formatMoney(minor, currency, locale) {
+/**
+ * Same rules as site/lib/price.js formatPrice: whole amounts drop decimals.
+ * With fmt (moneyFormat from the build) the browser's Intl is not used, so a
+ * locale the browser lacks still formats like the built pages.
+ */
+export function formatMoney(minor, currency, locale, fmt) {
   const whole = minor % 100 === 0;
+  if (fmt && fmt.tpl && fmt.tpl.includes("{n}")) {
+    const abs = Math.abs(minor);
+    const digits = String(Math.floor(abs / 100));
+    const units =
+      digits.length < 5 && fmt.group4 === false
+        ? digits
+        : digits.replace(/\B(?=(\d{3})+(?!\d))/g, fmt.group);
+    const num = whole ? units : units + fmt.decimal + String(abs % 100).padStart(2, "0");
+    return (minor < 0 ? "-" : "") + fmt.tpl.replace("{n}", num);
+  }
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency,

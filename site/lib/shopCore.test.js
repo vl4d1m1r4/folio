@@ -11,7 +11,7 @@ import {
   regionName,
   keepCountry,
 } from "../src/site-assets/shop-core.js";
-import { formatPrice } from "./price.js";
+import { formatPrice, moneyFormat } from "./price.js";
 
 const OPTIONS = [
   {
@@ -94,6 +94,25 @@ test("formatMoney matches formatPrice", () => {
   ]) {
     assert.equal(formatMoney(minor, cur, lang), formatPrice(minor, cur, lang));
   }
+});
+
+test("formatMoney with the build's moneyFormat matches formatPrice", () => {
+  for (const lang of ["mk", "en", "de", "sq", "sr"]) {
+    for (const cur of ["MKD", "EUR"]) {
+      const fmt = moneyFormat(cur, lang);
+      for (const minor of [0, 5, 120000, 2151000, 123456789, 1999]) {
+        assert.equal(
+          formatMoney(minor, cur, "xx-no-such-locale", fmt),
+          formatPrice(minor, cur, lang),
+          `${lang} ${cur} ${minor}`,
+        );
+      }
+    }
+  }
+});
+
+test("moneyFormat for mk is 21.510 ден.", () => {
+  assert.equal(formatMoney(2151000, "MKD", "en", moneyFormat("MKD", "mk")), "21.510\u00a0ден.");
 });
 
 test("replaceNumber fills {number}", () => {

@@ -7,6 +7,8 @@
 <script type="application/json" id="folio-shop">{{ {
   lang: lang,
   currency: shop.currency,
+  money: shop.currency | moneyFormat(lang),
+  regions: lang | regionNames,
   urls: {
     cart: "/" + lang + "/cart.html",
     checkout: "/" + lang + "/checkout.html",
