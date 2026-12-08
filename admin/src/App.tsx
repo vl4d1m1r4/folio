@@ -29,6 +29,9 @@ const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
 const ArticleBuilderPage = lazy(
   () => import("./pages/admin/ArticleBuilderPage"),
 );
+const ProductBuilderPage = lazy(
+  () => import("./pages/admin/ProductBuilderPage"),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 60_000 } },
@@ -194,6 +197,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <ArticleBuilderPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "product-builder",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductBuilderPage />
           </Suspense>
         ),
       },

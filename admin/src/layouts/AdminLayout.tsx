@@ -47,6 +47,7 @@ const links: readonly NavItem[] = [
 const shopLinks: readonly NavItem[] = [
   { label: "Shop", to: null, section: true },
   { label: "Products", to: "/admin/products", section: false },
+  { label: "Product Layout", to: "/admin/product-builder", section: false },
 ];
 
 /** Nav entries: the Shop section goes before Customization when the catalog is on. */

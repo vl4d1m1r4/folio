@@ -6,6 +6,7 @@ import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
 import { translatedField } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
+import { formatPrice } from "../../../utils/price";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -51,10 +52,12 @@ export function buildSrcdoc(
   blocks: RenderBlock[],
   themeVars: Record<string, string>,
   activeLang = "en",
-  mode: "home" | "page" | "article" = "page",
+  mode: "home" | "page" | "article" | "product" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
   customCode?: CustomCode,
+  productCtx?: ProductCtx,
+  shopCurrency?: string,
 ): string {
   const themeStyle = canvasThemeCss(themeVars);
   const customCss = escapeStyleContent(customCode?.css ?? "");
@@ -67,6 +70,8 @@ export function buildSrcdoc(
     mode,
     navSnapshot,
     articleCtx,
+    productCtx,
+    shopCurrency,
   );
 
   return `<!DOCTYPE html>
@@ -169,14 +174,20 @@ export function buildSrcdoc(
 export function renderBlocksHtml(
   blocks: RenderBlock[],
   activeLang = "en",
-  mode: "home" | "page" | "article" = "page",
+  mode: "home" | "page" | "article" | "product" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
+  productCtx?: ProductCtx,
+  shopCurrency?: string,
 ): string {
+  // Rendering is synchronous, so the mock product prices can read this.
+  renderCurrency = shopCurrency || "MKD";
   return [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((b) => blockToHtml(b, activeLang, mode, navSnapshot, articleCtx))
+    .map((b) =>
+      blockToHtml(b, activeLang, mode, navSnapshot, articleCtx, productCtx),
+    )
     .join("\n");
 }
 
@@ -261,9 +272,10 @@ function animAttrs(c: Record<string, unknown>): {
 function blockToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle | ArticleCtx,
+  productCtx?: ProductCtx,
 ): string {
   if (block.visible === false) return "";
   const html = blockToHtmlInner(
@@ -272,6 +284,7 @@ function blockToHtml(
     mode,
     navSnapshot,
     articleCtx,
+    productCtx,
   );
   // Text-like blocks, buttons and images put elementId/customClass on their
   // inner element themselves (where the site puts them); everything else on
@@ -304,6 +317,13 @@ const INNER_CLASS_TYPES = new Set<string>([
   "single-social-link",
   "article-grid",
   "article-card",
+  "product-title",
+  "product-price",
+  "product-excerpt",
+  "product-category",
+  "product-sku",
+  "product-image",
+  "product-grid",
 ]);
 
 /** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
@@ -339,15 +359,30 @@ function withRootAttrs(html: string, id: string, cls: string): string {
 function blockToHtmlInner(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
   articleCtx?: MockArticle | ArticleCtx,
+  productCtx?: ProductCtx,
 ): string {
   switch (block.type) {
     case "container":
-      return containerToHtml(block, activeLang, mode, navSnapshot, articleCtx);
+      return containerToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        articleCtx,
+        productCtx,
+      );
     case "slideshow":
-      return slideshowToHtml(block, activeLang, mode, navSnapshot, articleCtx);
+      return slideshowToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        articleCtx,
+        productCtx,
+      );
     case "gallery":
       return galleryToHtml(block);
     case "text":
@@ -390,6 +425,28 @@ function blockToHtmlInner(
       return articleTagHtml(block, articleCtx);
     case "article-body":
       return articleBodyHtml(block, articleCtx);
+    case "product-grid":
+      return productGridToHtml(block, activeLang, mode, navSnapshot);
+    case "product-card":
+      return productCardToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        productCtx,
+      );
+    case "product-image":
+      return productImageHtml(block, productCtx);
+    case "product-title":
+    case "product-price":
+    case "product-excerpt":
+    case "product-category":
+    case "product-sku":
+      return productTextHtml(block, productCtx);
+    case "product-gallery":
+      return productGalleryHtml(block, productCtx);
+    case "product-description":
+      return productDescriptionHtml(block, productCtx);
     default:
       return templatePlaceholderHtml(block);
   }
@@ -398,7 +455,7 @@ function blockToHtmlInner(
 function videoToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const title =
@@ -475,9 +532,10 @@ function galleryToHtml(block: RenderBlock): string {
 function containerToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle,
+  productCtx?: ProductCtx,
 ): string {
   const c = block.config;
   const baseCls = containerClassNames(c);
@@ -516,7 +574,9 @@ function containerToHtml(
   let inner = [...(block.children ?? [])]
     .filter((ch) => ch.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((ch) => blockToHtml(ch, activeLang, mode, navSnapshot, articleCtx))
+    .map((ch) =>
+      blockToHtml(ch, activeLang, mode, navSnapshot, articleCtx, productCtx),
+    )
     .join("\n");
 
   if (inner === "") {
@@ -539,9 +599,10 @@ function containerToHtml(
 function slideshowToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle,
+  productCtx?: ProductCtx,
 ): string {
   const c = block.config;
   const width = (c.width as string) ?? "w-full";
@@ -593,6 +654,7 @@ function slideshowToHtml(
           mode,
           navSnapshot,
           articleCtx,
+          productCtx,
         );
         return `<div data-slide-index="${i}" class="slideshow-slide${isActive ? " slide-active" : ""}" style="transition-duration:${duration}ms;transition-timing-function:${easing};" aria-hidden="${isActive ? "false" : "true"}">${innerHtml}</div>`;
       })
@@ -640,7 +702,7 @@ ${dotsHtml}
 function articleCardToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
   articleCtx?: MockArticle,
 ): string {
@@ -681,7 +743,7 @@ function articleCardToHtml(
 function articleGridToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
 ): string {
   const c = block.config;
@@ -1021,6 +1083,25 @@ function articleBodyHtml(
   block: RenderBlock,
   ctx?: MockArticle | ArticleCtx,
 ): string {
+  return proseBodyHtml(
+    block,
+    "article-body",
+    "↗ Article Body",
+    (ctx as ArticleCtx | undefined)?.body ??
+      `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Article body will appear here</p>`,
+  );
+}
+
+/**
+ * Container-style div holding an HTML body (article-body.njk and
+ * product-description.njk share this markup).
+ */
+function proseBodyHtml(
+  block: RenderBlock,
+  type: string,
+  labelText: string,
+  bodyHtml: string,
+): string {
   const c = block.config;
   const id = escAttr(block.id);
   const baseCls = containerClassNames(c);
@@ -1056,14 +1137,425 @@ function articleBodyHtml(
     .join("");
   const styleAttr = fullStyle ? ` style="${escAttr(fullStyle)}"` : "";
   const animDataAttr = anim.data ? ` ${anim.data}` : "";
-  const label = `<span class="wysiwyg-label">↗ Article Body</span>`;
-  const bodyHtml =
-    (ctx as ArticleCtx | undefined)?.body ??
-    `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Article body will appear here</p>`;
-  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-body" class="${escAttr(cls)}"${styleAttr}${animDataAttr}>
+  const label = `<span class="wysiwyg-label">${escHtml(labelText)}</span>`;
+  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="${escAttr(type)}" class="${escAttr(cls)}"${styleAttr}${animDataAttr}>
   ${label}
   ${bodyHtml}
 </div>`;
+}
+
+// ── Product blocks (canvas preview) ──────────────────────────────────────────
+// Mirrors site/src/_includes/partials/blocks/product-*.njk. Grids and
+// standalone cards show MOCK_PRODUCTS; the Product Layout builder passes the
+// sample product as productCtx. Nothing here fetches data from the iframe.
+
+/** Product context passed from the Product Layout builder for live preview. */
+export interface ProductCtx {
+  slug: string;
+  title: string;
+  excerpt: string;
+  /** HTML */
+  description: string;
+  /** First variant's SKU; empty when the product has options (as the site). */
+  sku: string;
+  /** First category name; empty when none. */
+  category: string;
+  /** Absolute image URLs */
+  images: string[];
+  /** Formatted current (lowest) price */
+  price: string;
+  /** Formatted regular price, only for a single price on sale */
+  regular: string | null;
+  /** Variant prices differ: show the "From" prefix */
+  from: boolean;
+  fromLabel: string;
+}
+
+/** Shop currency for the mock prices; set by renderBlocksHtml. */
+let renderCurrency = "MKD";
+
+const MOCK_PRODUCTS: {
+  title: string;
+  excerpt: string;
+  category: string;
+  sku: string;
+  minor: number;
+  regularMinor: number | null;
+  from: boolean;
+}[] = [
+  {
+    title: "Classic cotton tee",
+    excerpt:
+      "A soft, everyday tee in heavyweight organic cotton with a relaxed fit.",
+    category: "Apparel",
+    sku: "TEE-001",
+    minor: 90000,
+    regularMinor: 120000,
+    from: false,
+  },
+  {
+    title: "Canvas tote bag",
+    excerpt:
+      "Sturdy canvas tote with reinforced handles and an inside pocket.",
+    category: "Accessories",
+    sku: "BAG-002",
+    minor: 150000,
+    regularMinor: null,
+    from: false,
+  },
+  {
+    title: "Ceramic mug",
+    excerpt: "Hand-glazed stoneware mug, available in three colours.",
+    category: "Home",
+    sku: "",
+    minor: 80000,
+    regularMinor: null,
+    from: true,
+  },
+];
+
+/** MOCK_PRODUCTS as ProductCtx, prices formatted in the shop currency. */
+function mockProducts(lang: string): ProductCtx[] {
+  const fmt = (minor: number) => {
+    try {
+      return formatPrice(minor, renderCurrency, lang);
+    } catch {
+      return formatPrice(minor, "MKD", "en");
+    }
+  };
+  return MOCK_PRODUCTS.map((m, i) => ({
+    slug: `sample-product-${i + 1}`,
+    title: m.title,
+    excerpt: m.excerpt,
+    description: "",
+    sku: m.sku,
+    category: m.category,
+    images: [],
+    price: fmt(m.minor),
+    regular: m.regularMinor !== null ? fmt(m.regularMinor) : null,
+    from: m.from,
+    fromLabel: "From",
+  }));
+}
+
+const PRODUCT_LABELS: Record<string, string> = {
+  "product-title": "↗ Product Title",
+  "product-price": "↗ Product Price",
+  "product-excerpt": "↗ Product Excerpt",
+  "product-category": "↗ Product Category",
+  "product-sku": "↗ Product SKU",
+};
+
+/** Margin class as text.njk / image.njk build it (negative values: "-mt-N"). */
+function marginClass(val: unknown, prefix: string): string {
+  if (typeof val === "number" && val < 0) return `-${prefix}-${-val}`;
+  return spClass(val, prefix);
+}
+
+/**
+ * The element text.njk renders for a config + content: same tag, classes,
+ * inline style and animation attributes.
+ */
+function siteTextElement(c: Record<string, unknown>, content: string): string {
+  const tagCfg = c.tag as string;
+  const tag = ["h1", "h2", "h3", "h4", "span", "code", "time"].includes(tagCfg)
+    ? tagCfg
+    : "p";
+  const cls: string[] = [];
+  let dyn = "";
+  const tagSize: Record<string, string> = {
+    h1: "text-4xl",
+    h2: "text-3xl",
+    h3: "text-2xl",
+    h4: "text-xl",
+  };
+  if (c.fontSize) dyn += `font-size:${c.fontSize}px;`;
+  else cls.push(tagSize[tag] ?? "text-base");
+  cls.push(twWeightMap[c.fontWeight as string] ?? "font-normal");
+  cls.push(twAlignMap[c.textAlign as string] ?? "text-left");
+  if (c.italic) cls.push("italic");
+  if (c.color) dyn += `color:${c.color};`;
+  if (c.letterSpacing) dyn += `letter-spacing:${Number(c.letterSpacing) / 100}em;`;
+  if (c.lineHeight) dyn += `line-height:${c.lineHeight};`;
+  const transform: Record<string, string> = {
+    uppercase: "uppercase",
+    lowercase: "lowercase",
+    capitalize: "capitalize",
+  };
+  if (transform[c.textTransform as string])
+    cls.push(transform[c.textTransform as string]);
+  if (c.textDecoration === "underline") cls.push("underline");
+  else if (c.textDecoration === "line-through") cls.push("line-through");
+  if (c.bgColor) dyn += `background-color:${c.bgColor};`;
+  if (c.maxWidth) dyn += `max-width:${c.maxWidth};`;
+  if (Number(c.minHeight) > 0) dyn += `min-height:${c.minHeight}px;`;
+  cls.push(spClass(c.paddingTop, "pt"));
+  cls.push(spClass(c.paddingBottom, "pb"));
+  cls.push(spClass(c.paddingLeft, "pl"));
+  cls.push(spClass(c.paddingRight, "pr"));
+  cls.push(marginClass(c.marginTop, "mt"));
+  cls.push(marginClass(c.marginBottom, "mb"));
+  cls.push(marginClass(c.marginLeft, "ml"));
+  cls.push(marginClass(c.marginRight, "mr"));
+  const anim = animAttrs(c);
+  if (anim.cls) cls.push(anim.cls);
+  const custom = customClassOf(c);
+  if (custom) cls.push(custom);
+  const style = anim.style + dyn + ((c.customStyle as string) || "");
+  const elementId = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  return `<${tag}${elementId ? ` id="${escAttr(elementId)}"` : ""} class="${escAttr(cls.join(" "))}"${style ? ` style="${escAttr(style)}"` : ""}${anim.cls ? ` ${anim.data}` : ""}>${content}</${tag}>`;
+}
+
+/** Text-style product fields (title, price, excerpt, category, SKU). */
+function productTextHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  let content: string | null = null;
+  let cfg: Record<string, unknown> = { ...c, tag: c.tag || "p" };
+  let missing = "";
+  switch (block.type) {
+    case "product-title":
+      content = `<a href="#" style="color:inherit;text-decoration:none;">${escHtml(p.title)}</a>`;
+      cfg = { ...c, tag: c.tag || "h3" };
+      break;
+    case "product-price":
+      content =
+        (p.from
+          ? `<span style="color:var(--color-muted);">${escHtml(p.fromLabel)}</span> `
+          : "") +
+        (p.regular
+          ? `<s style="color:var(--color-muted);">${escHtml(p.regular)}</s> `
+          : "") +
+        escHtml(p.price);
+      break;
+    case "product-excerpt": {
+      if (!p.excerpt) {
+        missing = "This product has no excerpt";
+        break;
+      }
+      // Same rule as product-excerpt.njk (null → 3, 0 → no clamp).
+      const lc = c.lineClamp === null ? 3 : (c.lineClamp as number | undefined);
+      const lcStyle =
+        lc && lc > 0
+          ? `overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${lc};`
+          : "";
+      content = escHtml(p.excerpt);
+      cfg = {
+        ...c,
+        tag: "p",
+        customStyle: lcStyle + ((c.customStyle as string) || ""),
+      };
+      break;
+    }
+    case "product-category":
+      if (!p.category) {
+        missing = "This product has no category";
+        break;
+      }
+      content = `<a href="#" style="color:inherit;text-decoration:none;">${escHtml(p.category)}</a>`;
+      break;
+    case "product-sku":
+      if (!p.sku) {
+        missing = "No SKU shown (no SKU, or the product has options)";
+        break;
+      }
+      content = escHtml(p.sku);
+      break;
+  }
+  const label = `<span class="wysiwyg-label">${escHtml(PRODUCT_LABELS[block.type] ?? block.type)}</span>`;
+  const inner =
+    content !== null
+      ? siteTextElement(cfg, content)
+      : `<p style="margin:0;font-size:12px;font-style:italic;color:#9ca3af;">${escHtml(missing)}</p>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="${escAttr(block.type)}" style="position:relative">${label}${inner}</div>`;
+}
+
+/** product-image: first image, as image.njk renders it with an aspect ratio. */
+function productImageHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const src = p.images[0] ?? "";
+  const ratio = (c.aspectRatio as string) || "1/1";
+  const br = Number(c.borderRadius) || 0;
+  const fit: Record<string, string> = {
+    contain: "object-contain",
+    fill: "object-fill",
+    none: "object-none",
+  };
+  const fitCls = fit[c.objectFit as string] ?? "object-cover";
+  const anim = animAttrs(c);
+  const wrapCls = [
+    (c.width as string) || "w-full",
+    (c.height as string) || "h-auto",
+    spClass(c.paddingTop, "pt"),
+    spClass(c.paddingBottom, "pb"),
+    spClass(c.paddingLeft, "pl"),
+    spClass(c.paddingRight, "pr"),
+    marginClass(c.marginTop, "mt"),
+    marginClass(c.marginBottom, "mb"),
+    marginClass(c.marginLeft, "ml"),
+    marginClass(c.marginRight, "mr"),
+    anim.cls,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const elementId = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const customStyle = (c.customStyle as string) || "";
+  const img = src
+    ? `<a href="#" tabindex="-1" aria-hidden="true"><img${elementId ? ` id="${escAttr(elementId)}"` : ""} src="${escAttr(src)}" alt="${escAttr(p.title)}" class="${escAttr(["w-full h-full block", fitCls, customClassOf(c)].filter(Boolean).join(" "))}"${customStyle ? ` style="${escAttr(customStyle)}"` : ""} /></a>`
+    : `<div style="width:100%;height:100%;background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:#9ca3af;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-image" class="${escAttr(wrapCls)}" style="position:relative;${escAttr(anim.style)}"${anim.cls ? ` ${anim.data}` : ""}><span class="wysiwyg-label">↗ Product Image</span><div style="aspect-ratio:${escAttr(ratio)};overflow:hidden;border-radius:${br}px;">${img}</div></div>`;
+}
+
+const GALLERY_ROUNDED: Record<string, string> = {
+  none: "rounded-none",
+  sm: "rounded-sm",
+  md: "rounded-md",
+  lg: "rounded-lg",
+  xl: "rounded-xl",
+  "2xl": "rounded-2xl",
+  full: "rounded-full",
+};
+
+/** product-gallery: scroll-snap strip of all images + thumbnail links. */
+function productGalleryHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const h = Number(c.height) || 480;
+  const thumbs = c.thumbs !== false;
+  const rounded = GALLERY_ROUNDED[(c.rounded as string) || "xl"] ?? "rounded-xl";
+  const gid = `pg-${block.id || "x"}`;
+  const customStyle = (c.customStyle as string) || "";
+  const alt = escAttr(p.title);
+  const slides = p.images.length
+    ? p.images
+        .map(
+          (src, i) =>
+            `<div id="${escAttr(`${gid}-${i + 1}`)}" class="flex-none w-full h-full snap-start"><img src="${escAttr(src)}" alt="${alt}" class="w-full h-full object-cover block" /></div>`,
+        )
+        .join("")
+    : `<div class="flex-none w-full h-full" style="background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px;">Product images appear here</div>`;
+  const thumbsHtml =
+    thumbs && p.images.length > 1
+      ? `<div class="flex flex-wrap gap-2 mt-3">${p.images
+          .map(
+            (src, i) =>
+              `<a href="#${escAttr(`${gid}-${i + 1}`)}" class="block w-16 h-16 overflow-hidden rounded-lg" style="border:1px solid var(--color-border);"><img src="${escAttr(src)}" alt="${alt}" class="w-full h-full object-cover block" /></a>`,
+          )
+          .join("")}</div>`
+      : "";
+  // elementId and customClass are added to the root by withRootAttrs.
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-gallery" class="w-full" style="position:relative;${escAttr(customStyle)}"><div class="flex overflow-x-auto snap-x snap-mandatory ${rounded}" style="height:${h}px;">${slides}</div>${thumbsHtml}<span class="wysiwyg-label">↗ Product Gallery</span></div>`;
+}
+
+/** product-description: the product's HTML description in a prose body div. */
+function productDescriptionHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  return proseBodyHtml(
+    block,
+    "product-description",
+    "↗ Product Description",
+    ctx?.description ||
+      `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Product description will appear here</p>`,
+  );
+}
+
+/**
+ * product-card: rendered exactly like a container (product-card.njk includes
+ * container.njk) with the product in context for its fields.
+ */
+function productCardToHtml(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article" | "product",
+  navSnapshot: NavSnapshot,
+  productCtx?: ProductCtx,
+): string {
+  const ctx = productCtx ?? mockProducts(activeLang)[0];
+  let html = containerToHtml(
+    block,
+    activeLang,
+    mode,
+    navSnapshot,
+    undefined,
+    ctx,
+  );
+  html = html.replace(
+    'data-wysiwyg-type="container"',
+    'data-wysiwyg-type="product-card"',
+  );
+  // The card's own label is the last one (children come before it).
+  const containerLabel = `<span class="wysiwyg-label">▣ Container</span>`;
+  const at = html.lastIndexOf(containerLabel);
+  if (at !== -1) {
+    const badge = productCtx
+      ? ""
+      : `<span style="position:absolute;top:2px;right:2px;background:#8b5cf6;color:#fff;font-size:9px;padding:1px 5px;border-radius:3px;font-weight:600;pointer-events:none;z-index:1;">standalone</span>`;
+    html =
+      html.slice(0, at) +
+      badge +
+      `<span class="wysiwyg-label">⧫ Product Card</span>` +
+      html.slice(at + containerLabel.length);
+  }
+  return html;
+}
+
+/** product-grid: same section/grid markup as product-grid.njk, mock products. */
+function productGridToHtml(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article" | "product",
+  navSnapshot: NavSnapshot,
+): string {
+  const c = block.config;
+  const cols = (c.grid_cols as number) || 3;
+  const gap = (c.gap as number) || 6;
+  const pt = (c.padding_top as number) ?? 10;
+  const pb = (c.padding_bottom as number) ?? 10;
+  const max = (c.max_count as number) || 6;
+  const showViewAll = c.show_view_all ?? true;
+  const source = (c.source as string) || "latest";
+  const sourceBadge =
+    source === "featured"
+      ? "Featured"
+      : source === "category"
+        ? `Category: ${c.category_slug ?? ""}`
+        : "Latest";
+
+  const cardTemplate = [...(block.children ?? [])]
+    .filter((ch) => ch.visible !== false)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .find((ch) => ch.type === "product-card");
+
+  const products = mockProducts(activeLang).slice(0, max);
+  // The first card is the editable template; copies are display-only
+  // (display:contents keeps them direct grid items, as on the site).
+  const cards = cardTemplate
+    ? products
+        .map((p, i) => {
+          // Root id/class as blockToHtml adds them (container.njk does too).
+          const card = withRootAttrs(
+            productCardToHtml(cardTemplate, activeLang, mode, navSnapshot, p),
+            typeof cardTemplate.config.elementId === "string"
+              ? cardTemplate.config.elementId.trim()
+              : "",
+            customClassOf(cardTemplate.config),
+          );
+          return i === 0
+            ? card
+            : `<div style="display:contents;pointer-events:none;">${card}</div>`;
+        })
+        .join("\n")
+    : `<div style="padding:12px;font-size:13px;color:#9ca3af;border:1px dashed #d1d5db;border-radius:8px;">Add a <strong>Product Card</strong> child to define the card layout</div>`;
+
+  const viewAll =
+    showViewAll && products.length
+      ? `<div class="flex justify-end mb-${gap}"><a href="#" class="text-sm" style="color:var(--color-accent);">View all →</a></div>`
+      : "";
+
+  return `<section data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-grid" class="pt-${pt} pb-${pb}" style="position:relative;">
+    <div class="max-w-5xl mx-auto px-6">${viewAll}<div class="grid grid-cols-1 md:grid-cols-${cols} gap-${gap}">${cards}</div></div>
+    <span class="wysiwyg-label">◈ Product Grid <span style="background:#3b82f6;color:#fff;font-size:9px;padding:1px 5px;border-radius:3px;font-weight:600;vertical-align:middle;">${escHtml(sourceBadge)}</span></span>
+  </section>`;
 }
 
 function containerClassNames(c: Record<string, unknown>): string {
@@ -1170,7 +1662,7 @@ function containerExtraStyle(c: Record<string, unknown>): string {
 function textToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
 
@@ -1429,7 +1921,7 @@ function imageToHtml(block: RenderBlock): string {
 function richTextToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const content =
@@ -1477,7 +1969,7 @@ function richTextToHtml(
 function contactFormToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const text = (key: string, fallback: string): string => {

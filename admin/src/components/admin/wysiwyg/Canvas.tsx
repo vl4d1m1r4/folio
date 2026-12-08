@@ -7,6 +7,7 @@ import {
   type RenderBlock,
   type NavSnapshot,
   type ArticleCtx,
+  type ProductCtx,
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
 import { translatedField } from "./blockText";
@@ -23,7 +24,7 @@ interface CanvasProps {
   blocks: RenderBlock[];
   selectedBlockId: string | null;
   activeLang: string;
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   themeVars: Record<string, string>;
   viewportMode: ViewportMode;
   onSelect: (id: string | null) => void;
@@ -35,6 +36,9 @@ interface CanvasProps {
   onMoveToContainer: (fromId: string, containerId: string) => void;
   onMoveToRoot: (fromId: string) => void;
   articleCtx?: ArticleCtx;
+  productCtx?: ProductCtx;
+  /** Shop currency for mock product prices (product grids / standalone cards). */
+  shopCurrency?: string;
   navSnapshot?: NavSnapshot;
   animating?: boolean;
   /** Settings → Custom Code: CSS + JS applied in the preview (site_html never is). */
@@ -57,6 +61,8 @@ export function Canvas({
   onMoveToContainer,
   onMoveToRoot,
   articleCtx,
+  productCtx,
+  shopCurrency,
   navSnapshot = {},
   animating = false,
   customCode,
@@ -144,6 +150,8 @@ export function Canvas({
       navSnapshot,
       articleCtx,
       customCode,
+      productCtx,
+      shopCurrency,
     );
   }
 
@@ -159,6 +167,8 @@ export function Canvas({
       navSnapshot,
       articleCtx,
       customCode,
+      productCtx,
+      shopCurrency,
     );
     setSrcdocVersion((v) => v + 1);
   }, [customJs]);
@@ -179,6 +189,8 @@ export function Canvas({
       mode,
       navSnapshot,
       articleCtx,
+      productCtx,
+      shopCurrency,
     );
     // Always keep the latest HTML: a srcdoc reload (custom JS change) replays
     // it in handleLoad, even after an inline edit skipped the push below.
@@ -190,7 +202,7 @@ export function Canvas({
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage({ type: "updateBlocks", html }, "*");
-  }, [blocks, activeLang, mode, navSnapshot, articleCtx]);
+  }, [blocks, activeLang, mode, navSnapshot, articleCtx, productCtx, shopCurrency]);
 
   // Mirror selectedBlockId into iframe
   useEffect(() => {

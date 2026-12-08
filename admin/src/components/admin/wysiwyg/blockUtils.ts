@@ -28,6 +28,16 @@ import {
   applyArticleBodyDefaults,
   applySlideshowDefaults,
   applyGalleryDefaults,
+  applyProductGridDefaults,
+  applyProductCardDefaults,
+  applyProductImageDefaults,
+  applyProductTitleDefaults,
+  applyProductPriceDefaults,
+  applyProductExcerptDefaults,
+  applyProductCategoryDefaults,
+  applyProductSkuDefaults,
+  applyProductGalleryDefaults,
+  applyProductDescriptionDefaults,
 } from "../blockShared";
 
 // ── Shared structural interface ────────────────────────────────────────────────
@@ -223,6 +233,16 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "article-date") applyArticleDateDefaults(config);
   if (type === "article-tag") applyArticleTagDefaults(config);
   if (type === "article-body") applyArticleBodyDefaults(config);
+  if (type === "product-grid") applyProductGridDefaults(config);
+  if (type === "product-card") applyProductCardDefaults(config);
+  if (type === "product-image") applyProductImageDefaults(config);
+  if (type === "product-title") applyProductTitleDefaults(config);
+  if (type === "product-price") applyProductPriceDefaults(config);
+  if (type === "product-excerpt") applyProductExcerptDefaults(config);
+  if (type === "product-category") applyProductCategoryDefaults(config);
+  if (type === "product-sku") applyProductSkuDefaults(config);
+  if (type === "product-gallery") applyProductGalleryDefaults(config);
+  if (type === "product-description") applyProductDescriptionDefaults(config);
   return config;
 }
 
@@ -275,6 +295,28 @@ export function buildDefaultArticleGridChildren(): HomeBlock[] {
   return [buildDefaultArticleCard(0)];
 }
 
+/**
+ * Builds the default children for a product-grid block: one product-card
+ * template holding product-image, product-title and product-price.
+ */
+export function buildDefaultProductGridChildren(): HomeBlock[] {
+  const card = makeHomeBlock("product-card", 0);
+  card.children = withNormalizedOrder([
+    makeHomeBlock("product-image", 0),
+    makeHomeBlock("product-title", 1),
+    makeHomeBlock("product-price", 2),
+  ]) as HomeBlock[];
+  return [card];
+}
+
+/** Default children of a new block, by type (undefined for leaf blocks). */
+function defaultChildren(type: BlockType): HomeBlock[] | undefined {
+  if (type === "container" || type === "slideshow") return [];
+  if (type === "article-grid") return buildDefaultArticleGridChildren();
+  if (type === "product-grid") return buildDefaultProductGridChildren();
+  return undefined;
+}
+
 export function makePageBlock(type: BlockType, order: number): PageBlock {
   return {
     id: uniqueId(type),
@@ -282,14 +324,7 @@ export function makePageBlock(type: BlockType, order: number): PageBlock {
     visible: true,
     order,
     config: baseConfig(type),
-    children:
-      type === "container"
-        ? []
-        : type === "slideshow"
-          ? []
-          : type === "article-grid"
-            ? (buildDefaultArticleGridChildren() as unknown as PageBlock[])
-            : undefined,
+    children: defaultChildren(type) as unknown as PageBlock[] | undefined,
   };
 }
 
@@ -301,13 +336,6 @@ export function makeHomeBlock(type: BlockType, order: number): HomeBlock {
     order,
     config: baseConfig(type),
     translations: {},
-    children:
-      type === "container"
-        ? []
-        : type === "slideshow"
-          ? []
-          : type === "article-grid"
-            ? buildDefaultArticleGridChildren()
-            : undefined,
+    children: defaultChildren(type),
   };
 }

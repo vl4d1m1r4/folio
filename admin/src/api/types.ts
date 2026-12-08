@@ -243,7 +243,17 @@ export type BlockType =
   | "article-excerpt"
   | "article-date"
   | "article-tag"
-  | "article-body";
+  | "article-body"
+  | "product-grid"
+  | "product-card"
+  | "product-image"
+  | "product-title"
+  | "product-price"
+  | "product-excerpt"
+  | "product-category"
+  | "product-sku"
+  | "product-gallery"
+  | "product-description";
 
 export interface HomeBlock {
   id: string;

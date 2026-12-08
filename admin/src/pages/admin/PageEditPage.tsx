@@ -390,6 +390,8 @@ function PageForm({
       pageSettingsNode={pageSettingsNode}
       activeLeftTab={leftTab}
       onLeftTabChange={setLeftTab}
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

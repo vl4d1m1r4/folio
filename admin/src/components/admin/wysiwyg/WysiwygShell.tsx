@@ -32,14 +32,14 @@ import {
 } from "./blockUtils";
 import { buildNavPreset, buildFooterPreset } from "./presets";
 import { usesTranslations } from "./blockText";
-import type { NavSnapshot, ArticleCtx } from "./iframeRenderer";
+import type { NavSnapshot, ArticleCtx, ProductCtx } from "./iframeRenderer";
 
 const EMPTY_NAV_SNAPSHOT: NavSnapshot = {};
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
 export interface WysiwygShellProps {
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   title: string;
   subtitle?: ReactNode;
   themeVars: Record<string, string>;
@@ -70,6 +70,12 @@ export interface WysiwygShellProps {
   onLoadDefaultTemplate?: () => void;
   /** Article mode only: article data for live canvas preview */
   articleCtx?: ArticleCtx | null;
+  /** Product mode only: sample product data for live canvas preview */
+  productCtx?: ProductCtx | null;
+  /** Shows the Products palette group (product grid/card) */
+  catalogEnabled?: boolean;
+  /** Shop currency for the mock product prices in the canvas */
+  shopCurrency?: string;
 }
 
 export function WysiwygShell({
@@ -95,6 +101,9 @@ export function WysiwygShell({
   themeColors: themeColorsProp,
   onLoadDefaultTemplate,
   articleCtx,
+  productCtx,
+  catalogEnabled = false,
+  shopCurrency,
 }: WysiwygShellProps) {
   // Fall back to themeVars — they have the same `--color-*` key structure
   const themeColors = themeColorsProp ?? themeVars;
@@ -255,12 +264,16 @@ export function WysiwygShell({
       // Try to add as child of the target container
       const target = findBlock(anyBlocks(), targetId);
       // article-card accepts article-* children (except article-body); article-grid accepts article-card;
-      // container accepts anything
+      // product-card / product-grid likewise; container accepts anything
       const canReceive =
         target?.type === "container" ||
         target?.type === "slideshow" ||
         (target?.type === "article-card" && type !== "article-body") ||
-        (target?.type === "article-grid" && type === "article-card");
+        (target?.type === "article-grid" && type === "article-card") ||
+        (target?.type === "product-card" &&
+          type !== "product-description" &&
+          type !== "product-gallery") ||
+        (target?.type === "product-grid" && type === "product-card");
       if (canReceive) {
         const childCount = target.children?.length ?? 0;
         const child =
@@ -524,7 +537,7 @@ export function WysiwygShell({
           >
             {saving
               ? "Saving…"
-              : mode === "home" || mode === "article"
+              : mode === "home" || mode === "article" || mode === "product"
                 ? "Save & Rebuild"
                 : "Save"}
           </button>
@@ -579,6 +592,7 @@ export function WysiwygShell({
             onEndDrag={() => setPaletteDragType(null)}
             onAddBlock={(type) => addBlock(type, null)}
             pageSettingsNode={pageSettingsNode}
+            catalogEnabled={catalogEnabled}
             collapsedIds={collapsedIds}
             onToggleCollapsed={toggleCollapsed}
           />
@@ -606,6 +620,8 @@ export function WysiwygShell({
           navSnapshot={stableNavSnapshot}
           animating={animating}
           articleCtx={articleCtx ?? undefined}
+          productCtx={productCtx ?? undefined}
+          shopCurrency={shopCurrency}
         />
 
         <div className={panelWrapperClass("right", rightOpen, isMobile)}>

@@ -106,6 +106,8 @@ export default function FooterBuilderPage() {
       onLoadDefaultTemplate={
         blocks.length === 0 ? loadDefaultTemplate : undefined
       }
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

@@ -10,7 +10,7 @@ import { BLOCK_LABELS } from "../blockShared";
 type AnyBlock = (HomeBlock | PageBlock) & { children?: AnyBlock[] };
 
 interface LeftSidebarProps {
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   blocks: AnyBlock[];
   selectedBlockId: string | null;
   languages: Language[];
@@ -30,6 +30,8 @@ interface LeftSidebarProps {
   onAddBlock: (type: BlockType) => void;
   /** Page-mode only: metadata form rendered in the "page" tab */
   pageSettingsNode?: ReactNode;
+  /** Shows the Products palette group (product grid/card) */
+  catalogEnabled?: boolean;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
 }
@@ -41,6 +43,9 @@ const PALETTE: {
   types: BlockType[];
   icons: Record<string, ReactNode>;
   articleOnly?: boolean;
+  productOnly?: boolean;
+  /** Shown only when the shop catalog is enabled */
+  catalogOnly?: boolean;
 }[] = [
   {
     label: "Layout",
@@ -93,6 +98,15 @@ const PALETTE: {
     },
   },
   {
+    label: "Products",
+    types: ["product-grid", "product-card"] as BlockType[],
+    icons: {
+      "product-grid": <ArticleGridIcon />,
+      "product-card": <ProductCardIcon />,
+    },
+    catalogOnly: true,
+  },
+  {
     label: "Navigation",
     types: [
       "nav-links",
@@ -137,6 +151,30 @@ const PALETTE: {
     },
     articleOnly: true,
   },
+  {
+    label: "Product",
+    types: [
+      "product-image",
+      "product-title",
+      "product-price",
+      "product-excerpt",
+      "product-category",
+      "product-sku",
+      "product-gallery",
+      "product-description",
+    ] as BlockType[],
+    icons: {
+      "product-image": <ArticleImageIcon />,
+      "product-title": <ArticleTitleIcon />,
+      "product-price": <ProductPriceIcon />,
+      "product-excerpt": <ArticleExcerptIcon />,
+      "product-category": <ArticleTagIcon />,
+      "product-sku": <ProductSkuIcon />,
+      "product-gallery": <GalleryIcon />,
+      "product-description": <ArticleBodyIcon />,
+    },
+    productOnly: true,
+  },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -159,6 +197,7 @@ export function LeftSidebar({
   onEndDrag,
   onAddBlock,
   pageSettingsNode,
+  catalogEnabled = false,
   collapsedIds,
   onToggleCollapsed,
 }: LeftSidebarProps) {
@@ -231,6 +270,7 @@ export function LeftSidebar({
         {activeTab === "add" && (
           <AddTab
             mode={mode}
+            catalogEnabled={catalogEnabled}
             onStartDrag={onStartDrag}
             onEndDrag={onEndDrag}
             onAddBlock={onAddBlock}
@@ -261,17 +301,25 @@ export function LeftSidebar({
 
 function AddTab({
   mode,
+  catalogEnabled,
   onStartDrag,
   onEndDrag,
   onAddBlock,
 }: {
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
+  catalogEnabled: boolean;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
 }) {
   const visibleGroups = PALETTE.filter((g) =>
-    g.articleOnly ? mode === "article" : true,
+    g.articleOnly
+      ? mode === "article"
+      : g.productOnly
+        ? mode === "product"
+        : g.catalogOnly
+          ? catalogEnabled
+          : true,
   );
   return (
     <div className="p-3 space-y-5">
@@ -482,7 +530,9 @@ function LayerRow({
     (block.type === "container" ||
       block.type === "slideshow" ||
       block.type === "article-grid" ||
-      block.type === "article-card") &&
+      block.type === "article-card" ||
+      block.type === "product-grid" ||
+      block.type === "product-card") &&
     (block.children?.length ?? 0) > 0;
 
   return (
@@ -704,6 +754,26 @@ function BlockTypeIcon({
     case "slideshow":
       return <SlideshowIcon size={size} />;
     case "article-body":
+      return <ArticleBodyIcon size={size} />;
+    case "product-grid":
+      return <ArticleGridIcon size={size} />;
+    case "product-card":
+      return <ProductCardIcon size={size} />;
+    case "product-image":
+      return <ArticleImageIcon size={size} />;
+    case "product-title":
+      return <ArticleTitleIcon size={size} />;
+    case "product-price":
+      return <ProductPriceIcon size={size} />;
+    case "product-excerpt":
+      return <ArticleExcerptIcon size={size} />;
+    case "product-category":
+      return <ArticleTagIcon size={size} />;
+    case "product-sku":
+      return <ProductSkuIcon size={size} />;
+    case "product-gallery":
+      return <GalleryIcon size={size} />;
+    case "product-description":
       return <ArticleBodyIcon size={size} />;
     default:
       return <ArticlesIcon size={size} />;
@@ -1246,6 +1316,62 @@ function TrashIcon({ size = 12 }: { size?: number }) {
       strokeWidth="1.5"
     >
       <path d="M2 4h12M5 4V3h6v1M6 7v5M10 7v5M3 4l1 9h8l1-9" />
+    </svg>
+  );
+}
+
+function ProductCardIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <rect x="2" y="1" width="12" height="14" rx="2" />
+      <rect
+        x="4"
+        y="3"
+        width="8"
+        height="6"
+        rx="1"
+        fill="currentColor"
+        fillOpacity="0.15"
+      />
+      <path d="M4 11.5h5M4 13h3" />
+    </svg>
+  );
+}
+
+function ProductPriceIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <path d="M8.5 1.5H14.5V7.5L7.5 14.5L1.5 8.5Z" />
+      <circle cx="11.5" cy="4.5" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ProductSkuIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <path d="M2 3v10M4.5 3v10M7 3v10M10 3v10M12 3v10M14 3v10" />
     </svg>
   );
 }

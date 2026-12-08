@@ -51,6 +51,16 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "article-date": "Article Date",
   "article-tag": "Article Tag",
   "article-body": "Article Body",
+  "product-grid": "Product Grid",
+  "product-card": "Product Card",
+  "product-image": "Product Image",
+  "product-title": "Product Title",
+  "product-price": "Product Price",
+  "product-excerpt": "Product Excerpt",
+  "product-category": "Product Category",
+  "product-sku": "Product SKU",
+  "product-gallery": "Product Gallery",
+  "product-description": "Product Description",
 };
 
 export function applyGalleryDefaults(config: Record<string, unknown>): void {
@@ -445,6 +455,102 @@ export function applyArticleTagDefaults(config: Record<string, unknown>): void {
   config.marginBottom = 0;
   config.marginLeft = 0;
   config.marginRight = 0;
+}
+
+// ── Product blocks (defaults match the site partials' fallbacks) ─────────────
+
+export function applyProductGridDefaults(
+  config: Record<string, unknown>,
+): void {
+  config.source = "latest"; // "latest" | "featured" | "category"
+  config.category_slug = ""; // used when source="category"
+  config.max_count = 6;
+  config.grid_cols = 3;
+  config.gap = 6;
+  config.show_view_all = true;
+  config.padding_top = 10;
+  config.padding_bottom = 10;
+}
+
+export function applyProductCardDefaults(
+  config: Record<string, unknown>,
+): void {
+  // Same container layout as an article card
+  applyArticleCardDefaults(config);
+  delete config.articleSlug;
+  // Standalone product binding — slug of the product to show when not inside a grid
+  config.productSlug = null;
+}
+
+export function applyProductImageDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyArticleImageDefaults(config);
+  config.aspectRatio = "1/1";
+}
+
+/** Text-style product fields: the text block's config with a bound content. */
+function applyProductTextDefaults(
+  config: Record<string, unknown>,
+  tag: string,
+): void {
+  applyTextDefaults(config);
+  delete config.content;
+  config.tag = tag;
+}
+
+export function applyProductTitleDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "h3");
+  config.fontWeight = "bold";
+}
+
+export function applyProductPriceDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.fontWeight = "semibold";
+}
+
+export function applyProductExcerptDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+  config.lineClamp = 3; // 0 = no clamp
+}
+
+export function applyProductCategoryDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
+export function applyProductSkuDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
+export function applyProductGalleryDefaults(
+  config: Record<string, unknown>,
+): void {
+  config.height = 480; // px
+  config.thumbs = true;
+  config.rounded = "xl"; // none | sm | md | lg | xl | 2xl | full
+  config.elementId = null;
+  config.customStyle = null;
+}
+
+export function applyProductDescriptionDefaults(
+  config: Record<string, unknown>,
+): void {
+  // Same container layout as the article body; direction "col" matters: the
+  // partial lays out as a row otherwise.
+  applyArticleBodyDefaults(config);
 }
 
 // ── Icon toggle button (used inside ContainerBlockEditor) ───────────────────

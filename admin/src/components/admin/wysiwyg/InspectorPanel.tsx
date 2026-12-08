@@ -17,10 +17,19 @@ import { ArticleFieldInspector } from "./ArticleFieldInspector";
 import { ArticleCardInspector } from "./ArticleCardInspector";
 import { ArticleBodyInspector } from "./ArticleBodyInspector";
 import { ContactFormInspector } from "./ContactFormInspector";
+import {
+  ProductFieldInspector,
+  PRODUCT_FIELD_TYPES,
+  type ProductFieldType,
+} from "./ProductFieldInspector";
+import {
+  ProductGridInspector,
+  ProductCardInspector,
+} from "./ProductGridInspector";
 
 interface InspectorPanelProps {
   block: HomeBlock | PageBlock | null;
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   activeLang: string;
   onConfigChange: (id: string, key: string, value: unknown) => void;
   onTransChange: (id: string, key: string, value: string) => void;
@@ -207,7 +216,42 @@ export function InspectorPanel({
           />
         )}
 
+        {block.type === "product-grid" && (
+          <ProductGridInspector
+            config={block.config}
+            onConfigChange={cfgChange}
+            themeColors={themeColors}
+          />
+        )}
+
+        {block.type === "product-card" && (
+          <ProductCardInspector
+            config={block.config}
+            children={block.children as Array<{ type: string }> | undefined}
+            onConfigChange={cfgChange}
+            themeColors={themeColors}
+            onAddField={
+              onAddChild
+                ? (type: BlockType) =>
+                    onAddChild(block.id, type, { keepParentSelected: true })
+                : undefined
+            }
+          />
+        )}
+
+        {(PRODUCT_FIELD_TYPES as readonly string[]).includes(block.type) && (
+          <ProductFieldInspector
+            type={block.type as ProductFieldType}
+            config={block.config}
+            onConfigChange={cfgChange}
+            themeColors={themeColors}
+          />
+        )}
+
         {![
+          ...PRODUCT_FIELD_TYPES,
+          "product-grid",
+          "product-card",
           "container",
           "slideshow",
           "text",
