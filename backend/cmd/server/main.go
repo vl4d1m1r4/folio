@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,6 +134,27 @@ func seedSettings(repo *models.Repository, cfg *config.Config, themePath string)
 	}
 }
 
+// loadCommerceConfig reads COMMERCE_ENABLED, COMMERCE_SECRET and COMMERCE_URL,
+// exiting when commerce is enabled without a usable secret or URL.
+func loadCommerceConfig() handlers.CommerceConfig {
+	cc := handlers.CommerceConfig{Enabled: os.Getenv("COMMERCE_ENABLED") == "true"}
+	if !cc.Enabled {
+		return cc
+	}
+	cc.Secret = os.Getenv("COMMERCE_SECRET")
+	if len(cc.Secret) < 32 {
+		log.Fatal("COMMERCE_SECRET must be at least 32 characters when COMMERCE_ENABLED=true")
+	}
+	raw := getEnv("COMMERCE_URL", "http://127.0.0.1:8090")
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		log.Fatalf("invalid COMMERCE_URL %q", raw)
+	}
+	cc.URL = u
+	log.Printf("commerce enabled: proxying /shop/* to %s", u.Redacted())
+	return cc
+}
+
 func main() {
 	// 1. Load .env (ignored if absent)
 	_ = godotenv.Load()
@@ -182,6 +204,8 @@ func main() {
 
 	emailProvider := strings.ToLower(getEnv("EMAIL_PROVIDER", "msgraph"))
 
+	commerceCfg := loadCommerceConfig()
+
 	// 4. Ensure upload directory exists
 	if err := os.MkdirAll(uploadDir, 0755); err != nil {
 		log.Fatalf("failed to create upload dir: %v", err)
@@ -218,6 +242,7 @@ func main() {
 	settingsH := handlers.NewSettingsHandler(repo, emailProvider, emailConfigured, emailSvc)
 	pagesH := handlers.NewPagesHandler(repo, cfg)
 	productsH := handlers.NewProductsHandler(repo, cfg)
+	productsH.SetCommerceEnabled(commerceCfg.Enabled)
 
 	// 7. Echo setup
 	e := echo.New()
@@ -358,6 +383,16 @@ func main() {
 	admin.GET("/pages/:id", pagesH.GetPage)
 	admin.PUT("/pages/:id", pagesH.UpdatePage)
 	admin.DELETE("/pages/:id", pagesH.DeletePage)
+
+	// Commerce (opt-in): /shop/* and the admin shop API are proxied to the
+	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
+	// the static site. The admin group already applies sameOrigin and JWT.
+	if commerceCfg.Enabled {
+		shopProxy := handlers.ShopProxy(commerceCfg)
+		e.POST("/shop/api/checkout", shopProxy, sameOrigin, formLimit, turnstile)
+		e.Any("/shop/*", shopProxy, sameOrigin)
+		admin.Any("/shop/*", handlers.AdminShopProxy(commerceCfg))
+	}
 
 	// Public site — Eleventy static output, catch-all (must be registered last)
 	e.Static("/", siteDistDir)

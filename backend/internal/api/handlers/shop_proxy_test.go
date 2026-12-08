@@ -1,0 +1,197 @@
+package handlers
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/labstack/echo/v4"
+)
+
+const testCommerceSecret = "test-secret-0123456789abcdef0123456789"
+
+// seenRequest records what the fake commerce upstream received.
+type seenRequest struct {
+	Method   string
+	Path     string
+	RawQuery string
+	Header   http.Header
+	Body     string
+}
+
+type fakeCommerce struct {
+	srv  *httptest.Server
+	mu   sync.Mutex
+	reqs []seenRequest
+}
+
+func newFakeCommerce(t *testing.T) *fakeCommerce {
+	t.Helper()
+	f := &fakeCommerce{}
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.reqs = append(f.reqs, seenRequest{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Clone(), string(body)})
+		f.mu.Unlock()
+		http.SetCookie(w, &http.Cookie{Name: "folio_cart", Value: "tok", Path: "/shop"})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *fakeCommerce) config(t *testing.T) CommerceConfig {
+	t.Helper()
+	u, err := url.Parse(f.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return CommerceConfig{Enabled: true, Secret: testCommerceSecret, URL: u}
+}
+
+func (f *fakeCommerce) requests() []seenRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]seenRequest(nil), f.reqs...)
+}
+
+// serve routes one request through an Echo instance, as main.go mounts it.
+func serve(e *echo.Echo, req *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec
+}
+
+func shopEcho(cfg CommerceConfig) *echo.Echo {
+	e := echo.New()
+	e.Any("/shop/*", ShopProxy(cfg))
+	e.Any("/api/v1/admin/shop/*", AdminShopProxy(cfg))
+	return e
+}
+
+func TestShopProxy_ForwardsShopPaths(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+
+	rec := serve(e, httptest.NewRequest(http.MethodGet, "/shop/api/cart?lang=en", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	reqs := f.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("upstream saw %d requests, want 1", len(reqs))
+	}
+	if reqs[0].Path != "/shop/api/cart" || reqs[0].RawQuery != "lang=en" {
+		t.Errorf("upstream got %s?%s", reqs[0].Path, reqs[0].RawQuery)
+	}
+	if sc := rec.Header().Get("Set-Cookie"); !strings.Contains(sc, "folio_cart=tok") {
+		t.Errorf("Set-Cookie = %q, want folio_cart", sc)
+	}
+}
+
+func TestShopProxy_RejectsEscapingPaths(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+
+	for _, target := range []string{"/shop/../internal/catalog", "/shop/%2e%2e/internal/catalog"} {
+		rec := serve(e, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Errorf("upstream saw %d requests, want 0", n)
+	}
+}
+
+func TestAdminShopProxy_RewritesAndAuthenticates(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/shop/orders/7/status",
+		strings.NewReader(`{"status":"shipped"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Cookie", "folio_session=admin-jwt")
+	req.Header.Set("Authorization", "Bearer browser-token")
+	rec := serve(e, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	reqs := f.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("upstream saw %d requests, want 1", len(reqs))
+	}
+	got := reqs[0]
+	if got.Method != http.MethodPut || got.Path != "/internal/admin/orders/7/status" {
+		t.Errorf("upstream got %s %s", got.Method, got.Path)
+	}
+	if a := got.Header.Values("Authorization"); len(a) != 1 || a[0] != "Bearer "+testCommerceSecret {
+		t.Errorf("Authorization = %q", a)
+	}
+	if c := got.Header.Get("Cookie"); c != "" {
+		t.Errorf("Cookie forwarded: %q", c)
+	}
+	if got.Body != `{"status":"shipped"}` {
+		t.Errorf("body = %q", got.Body)
+	}
+}
+
+func TestAdminShopProxy_RejectsEscapingPaths(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := shopEcho(f.config(t))
+
+	rec := serve(e, httptest.NewRequest(http.MethodGet, "/api/v1/admin/shop/%2e%2e/catalog", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Errorf("upstream saw %d requests, want 0", n)
+	}
+}
+
+func TestShopProxy_UpstreamDown(t *testing.T) {
+	f := newFakeCommerce(t)
+	cfg := f.config(t)
+	f.srv.Close()
+	e := shopEcho(cfg)
+
+	for _, target := range []string{"/shop/api/health", "/api/v1/admin/shop/orders"} {
+		rec := serve(e, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("%s: status = %d, want 502", target, rec.Code)
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: body %q: %v", target, rec.Body.String(), err)
+		}
+		if body["error"] != "the shop service is unavailable" {
+			t.Errorf("%s: error = %q", target, body["error"])
+		}
+	}
+}
+
+func TestGetShopConfig_CommerceFlag(t *testing.T) {
+	h, _ := newProductsTestHandler(t)
+	for _, enabled := range []bool{false, true} {
+		h.SetCommerceEnabled(enabled)
+		rec := call(t, h.GetShopConfig, http.MethodGet, "/config/shop", nil, nil)
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["commerce"] != enabled {
+			t.Errorf("enabled=%v: commerce = %v", enabled, body["commerce"])
+		}
+	}
+	h2, _ := newProductsTestHandler(t)
+	rec := call(t, h2.GetShopConfig, http.MethodGet, "/config/shop", nil, nil)
+	if !strings.Contains(rec.Body.String(), `"commerce":false`) {
+		t.Errorf("default body = %s", rec.Body.String())
+	}
+}

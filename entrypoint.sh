@@ -39,5 +39,12 @@ if [ -z "$(ls -A /storage/site-dist 2>/dev/null)" ]; then
     fi
 fi
 
+# Commerce (opt-in): run it in the background, restarting it if it exits.
+# It reads COMMERCE_SECRET, COMMERCE_PORT and COMMERCE_DB_PATH from the env.
+if [ "$COMMERCE_ENABLED" = "true" ]; then
+    echo "[startup] Starting commerce..."
+    while true; do /app/commerce; echo "[commerce] exited ($?), restarting in 2s"; sleep 2; done &
+fi
+
 echo "[startup] Starting server..."
 exec /app/server

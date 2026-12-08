@@ -24,6 +24,11 @@ folio.mk {
         reverse_proxy localhost:8082
     }
 
+    # ── Shop: cart, checkout and orders (the backend proxies to commerce) ─
+    handle /shop/* {
+        reverse_proxy localhost:8082
+    }
+
     # ── Uploads: served directly by Caddy (no backend hop) ───────────────
     handle /uploads/* {
         root * /opt/folio

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run an isolated local Folio instance under .local/ (own DB, uploads, site build).
 # Never touches backend/blog.db or the default dev port 8080, and ignores .env.
+# Also runs the commerce service on FOLIO_LOCAL_COMMERCE_PORT (default 18090);
+# FOLIO_LOCAL_COMMERCE=0 starts Folio without it (blog-only / catalog-only).
 #
 # Usage: scripts/local-instance.sh start|stop|reset|rebuild
 #        scripts/local-instance.sh api <METHOD> <path> [json-body]
@@ -15,6 +17,10 @@ ADMIN_USER="admin"
 ADMIN_PASS="local-admin"
 COOKIES="$LOCAL/cookies.txt"
 PIDFILE="$LOCAL/server.pid"
+COMMERCE_PORT="${FOLIO_LOCAL_COMMERCE_PORT:-18090}"
+COMMERCE_PIDFILE="$LOCAL/commerce.pid"
+WITH_COMMERCE=1
+[ "${FOLIO_LOCAL_COMMERCE:-1}" = "0" ] && WITH_COMMERCE=0
 
 login() {
   curl -sS -f -c "$COOKIES" -X POST -H 'Content-Type: application/json' \
@@ -60,6 +66,13 @@ cmd_start() {
     (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$LOCAL/jwt_secret")
   fi
 
+  local commerce_enabled="" commerce_secret=""
+  if [ "$WITH_COMMERCE" = 1 ]; then
+    start_commerce
+    commerce_enabled="true"
+    commerce_secret="$(cat "$LOCAL/commerce_secret")"
+  fi
+
   # Run from backend/ so ../config.yaml resolves. Every variable is set
   # explicitly so nothing from the environment or a .env leaks in.
   (
@@ -75,6 +88,8 @@ cmd_start() {
     EMAIL_PROVIDER="" MS_GRAPH_TENANT_ID="" MS_GRAPH_CLIENT_ID="" MS_GRAPH_CLIENT_SECRET="" \
     MS_GRAPH_SENDER="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS="" SMTP_SENDER="" \
     TURNSTILE_SITE_KEY="" TURNSTILE_SECRET_KEY="" CONTACT_EMAIL="" \
+    COMMERCE_ENABLED="$commerce_enabled" COMMERCE_SECRET="$commerce_secret" \
+    COMMERCE_URL="http://127.0.0.1:$COMMERCE_PORT" \
     nohup "$LOCAL/folio-server" >"$LOCAL/server.log" 2>&1 &
     echo $! > "$PIDFILE"
   )
@@ -103,20 +118,65 @@ cmd_start() {
   echo "  Site:  $BASE/"
   echo "  Admin: $BASE/admin/  ($ADMIN_USER / $ADMIN_PASS)"
   echo "  Log:   $LOCAL/server.log"
+  if [ "$WITH_COMMERCE" = 1 ]; then
+    echo "  Commerce: 127.0.0.1:$COMMERCE_PORT (pid $(cat "$COMMERCE_PIDFILE"), log $LOCAL/commerce.log)"
+  else
+    echo "  Commerce: off (FOLIO_LOCAL_COMMERCE=0)"
+  fi
 }
 
-cmd_stop() {
-  if [ -f "$PIDFILE" ]; then
-    local pid; pid="$(cat "$PIDFILE")"
+# start_commerce builds and starts the commerce service, and waits until it
+# answers its health check. Its env is set explicitly, like Folio's.
+start_commerce() {
+  (cd "$ROOT/commerce" && go build -o "$LOCAL/folio-commerce" ./cmd/commerce)
+  if [ ! -s "$LOCAL/commerce_secret" ]; then
+    (umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$LOCAL/commerce_secret")
+  fi
+  if [ -f "$COMMERCE_PIDFILE" ] && kill -0 "$(cat "$COMMERCE_PIDFILE")" 2>/dev/null; then
+    return 0
+  fi
+  (
+    cd "$LOCAL"
+    COMMERCE_PORT="$COMMERCE_PORT" \
+    COMMERCE_DB_PATH="$LOCAL/commerce.db" \
+    COMMERCE_SECRET="$(cat "$LOCAL/commerce_secret")" \
+    COMMERCE_SECURE_COOKIES=false \
+    FOLIO_URL="http://127.0.0.1:$PORT" \
+    nohup "$LOCAL/folio-commerce" >"$LOCAL/commerce.log" 2>&1 &
+    echo $! > "$COMMERCE_PIDFILE"
+  )
+  local i
+  for i in $(seq 1 40); do
+    if curl -sf -o /dev/null "http://127.0.0.1:$COMMERCE_PORT/shop/api/health"; then return 0; fi
+    if ! kill -0 "$(cat "$COMMERCE_PIDFILE")" 2>/dev/null; then break; fi
+    sleep 0.25
+  done
+  echo "Commerce did not become ready; see $LOCAL/commerce.log" >&2
+  tail -20 "$LOCAL/commerce.log" >&2 || true
+  stop_pid "$COMMERCE_PIDFILE"
+  exit 1
+}
+
+# stop_pid PIDFILE: stops that process (TERM, then KILL after 5 s).
+stop_pid() {
+  local pidfile="$1"
+  if [ -f "$pidfile" ]; then
+    local pid; pid="$(cat "$pidfile")"
     if kill -0 "$pid" 2>/dev/null; then
       kill "$pid" 2>/dev/null || true
       for _ in $(seq 1 20); do kill -0 "$pid" 2>/dev/null || break; sleep 0.25; done
       kill -9 "$pid" 2>/dev/null || true
     fi
-    rm -f "$PIDFILE"
+    rm -f "$pidfile"
   fi
 }
 
+cmd_stop() {
+  stop_pid "$PIDFILE"
+  stop_pid "$COMMERCE_PIDFILE"
+}
+
+# reset removes everything under .local/, the commerce DB included.
 cmd_reset() {
   cmd_stop
   rm -rf "$LOCAL"

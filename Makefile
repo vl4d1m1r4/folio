@@ -20,12 +20,17 @@ dev:
 	port="$${PORT:-8080}"; \
 	echo "→ Starting backend on :$$port and site on :8081…"; \
 	(cd backend && go run ./cmd/server/main.go) & \
+	if [ "$${COMMERCE_ENABLED:-}" = "true" ]; then \
+		echo "→ Starting commerce on :$${COMMERCE_PORT:-8090}…"; \
+		(cd commerce && go run ./cmd/commerce) & \
+	fi; \
 	cd site && BACKEND_URL="http://localhost:$$port" npm run dev
 
 # ── Build: compile Go binary + build site ──────────────────────────────────────
 build:
 	@echo "→ Building Go binary…"
 	cd backend && go build -o ../dist/folio-server ./cmd/server/main.go
+	cd commerce && go build -o ../dist/folio-commerce ./cmd/commerce
 	@echo "→ Building admin UI…"
 	cd admin && npm run build
 	@echo "→ Building site…"

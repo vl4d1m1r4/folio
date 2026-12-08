@@ -26,7 +26,12 @@ type ProductsHandler struct {
 	cfg  *config.Config
 	// rebuild starts a site rebuild; tests replace it so no script runs.
 	rebuild func() <-chan error
+	// commerceEnabled is reported by GET /config/shop; set by main.go.
+	commerceEnabled bool
 }
+
+// SetCommerceEnabled records whether the commerce service runs behind Folio.
+func (h *ProductsHandler) SetCommerceEnabled(enabled bool) { h.commerceEnabled = enabled }
 
 // NewProductsHandler creates a ProductsHandler that rebuilds via site/build.sh.
 func NewProductsHandler(repo *models.Repository, cfg *config.Config) *ProductsHandler {
@@ -470,7 +475,7 @@ func (h *ProductsHandler) GetShopConfig(c echo.Context) error {
 	s := h.loadShop(c.Request().Context())
 	return c.JSON(http.StatusOK, map[string]any{
 		"catalog":             s.CatalogEnabled,
-		"commerce":            false,
+		"commerce":            h.commerceEnabled,
 		"currency":            s.Currency,
 		"default_vat_rate_bp": s.DefaultVATRateBP,
 	})
