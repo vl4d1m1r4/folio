@@ -130,6 +130,11 @@ func (h cartHandler) respond(c echo.Context, cartID int64, token string) error {
 		return respondError(c, http.StatusInternalServerError, "failed to load cart", "internal")
 	}
 	if cartID != 0 {
+		// The cookie is renewed, so the cart's age is too (see
+		// store.CartSweeper); a failed touch only shortens its life.
+		if err := h.st.TouchCart(c.Request().Context(), cartID, h.clock()); err != nil {
+			c.Logger().Errorf("cart: touch: %v", err)
+		}
 		h.setCookie(c, token)
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")

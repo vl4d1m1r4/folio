@@ -42,6 +42,8 @@ func main() {
 	st := store.New(d)
 	w := &outbox.Worker{Store: st, URL: folioURL, Secret: secret, HTTP: &http.Client{Timeout: 10 * time.Second}}
 	go w.Run(context.Background())
+	// Carts outlive their cookie by nothing: sweep them at start and hourly.
+	go (&store.CartSweeper{Store: st}).Run(context.Background())
 	log.Printf("delivering order events to %s%s", folioURL, outbox.EventsPath)
 
 	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure})

@@ -378,3 +378,26 @@ func TestCart_CookieExpiresUsesClock(t *testing.T) {
 		t.Fatalf("cookie = %+v", ck)
 	}
 }
+
+// Viewing a cart renews its cookie, so it renews the cart's age as well: a
+// cart that is only viewed is not swept while its cookie lives.
+func TestCart_GetRenewsCartAge(t *testing.T) {
+	d, err := db.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	clock := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	st := store.New(d)
+	e := api.New(st, api.Config{Secret: secret, Now: func() time.Time { return clock }})
+	putProduct(t, e, variant(40, "M"))
+	ck := cartCookie(shop(t, e, http.MethodPost, "/shop/api/cart/items", map[string]any{"variant_id": 40, "qty": 1}, nil))
+
+	clock = clock.Add(20 * 24 * time.Hour)
+	if rec := shop(t, e, http.MethodGet, "/shop/api/cart", nil, ck); rec.Code != http.StatusOK {
+		t.Fatalf("get: %d", rec.Code)
+	}
+	if n, err := st.DeleteStaleCarts(t.Context(), clock.Add(20*24*time.Hour)); err != nil || n != 0 {
+		t.Fatalf("swept %d carts (%v) 20 days after the last view, want 0", n, err)
+	}
+}
