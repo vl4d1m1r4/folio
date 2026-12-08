@@ -1,12 +1,15 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/labstack/echo/v4"
@@ -80,6 +83,24 @@ func AdminShopProxy(cfg CommerceConfig) echo.HandlerFunc {
 		pr.Out.Header.Del("Cookie")
 		pr.Out.Header.Set("Authorization", "Bearer "+cfg.Secret)
 	})
+	// Commerce answers 401 only when the shared secret is wrong. The admin UI
+	// treats a 401 as an expired session and logs out, so report it as a
+	// gateway error instead.
+	proxy.ModifyResponse = func(res *http.Response) error {
+		if res.StatusCode != http.StatusUnauthorized {
+			return nil
+		}
+		log.Printf("[commerce proxy] %s %s: commerce rejected the shared secret", res.Request.Method, res.Request.URL.Path)
+		body := []byte(`{"error":"the shop service rejected the shared secret"}` + "\n")
+		res.Body.Close()
+		res.StatusCode = http.StatusBadGateway
+		res.Status = "502 Bad Gateway"
+		res.Header = http.Header{"Content-Type": {"application/json"}}
+		res.ContentLength = int64(len(body))
+		res.Header.Set("Content-Length", strconv.Itoa(len(body)))
+		res.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
 	return func(c echo.Context) error {
 		p, ok := canonicalPath(c.Request(), adminShopPrefix)
 		if !ok {

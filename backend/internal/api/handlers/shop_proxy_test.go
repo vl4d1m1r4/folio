@@ -289,3 +289,31 @@ func TestAdminShopProxy_PassesQuery(t *testing.T) {
 		t.Errorf("upstream got %s?%s", reqs[0].Path, reqs[0].RawQuery)
 	}
 }
+
+// An upstream 401 means commerce rejected the shared secret, not that the
+// admin's session expired; it must not reach the admin UI as a 401 (which
+// would log the admin out).
+func TestAdminShopProxy_Upstream401Becomes502(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized","code":"unauthorized"}`))
+	}))
+	t.Cleanup(up.Close)
+	u, _ := url.Parse(up.URL)
+	e := shopEcho(CommerceConfig{Enabled: true, Secret: testCommerceSecret, URL: u})
+
+	rec := serve(e, httptest.NewRequest(http.MethodGet, "/api/v1/admin/shop/orders", nil))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502", rec.Code)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["error"] != "the shop service rejected the shared secret" {
+		t.Fatalf("body = %s (%v)", rec.Body.String(), err)
+	}
+	// The public proxy passes commerce's statuses through unchanged.
+	rec = serve(e, httptest.NewRequest(http.MethodGet, "/shop/api/cart", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("public proxy status = %d, want 401 passed through", rec.Code)
+	}
+}
