@@ -12,6 +12,7 @@ import type {
 } from "../../api/types";
 import { RichTextEditor } from "../../components/admin/RichTextEditor";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
+import { CategoryMultiSelect } from "../../components/admin/CategoryMultiSelect";
 import {
   ProductVariantsEditor,
   syncVariants,
@@ -595,42 +596,13 @@ function ProductForm({
             <p className="text-sm font-semibold text-(--color-text) mb-2">
               Categories
             </p>
-            {categories.length === 0 && (
-              <p className="text-xs text-(--color-muted)">
-                No categories yet. Add them on the Products page.
-              </p>
-            )}
-            <div className="space-y-1">
-              {categories.map((c) => {
-                const name =
-                  c.translations.find((x) => x.lang_code === activeLang)
-                    ?.name ||
-                  c.translations.find((x) => x.lang_code === defaultLang)
-                    ?.name ||
-                  c.translations[0]?.name ||
-                  `#${c.id}`;
-                return (
-                  <label
-                    key={c.id}
-                    className="flex items-center gap-3 cursor-pointer"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={categoryIds.includes(c.id)}
-                      onChange={(e) =>
-                        setCategoryIds(
-                          e.target.checked
-                            ? [...categoryIds, c.id]
-                            : categoryIds.filter((x) => x !== c.id),
-                        )
-                      }
-                      className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
-                    />
-                    <span className="text-sm">{name}</span>
-                  </label>
-                );
-              })}
-            </div>
+            <CategoryMultiSelect
+              categories={categories}
+              value={categoryIds}
+              onChange={setCategoryIds}
+              lang={activeLang}
+              defaultLang={defaultLang}
+            />
           </div>
 
           <div className="space-y-3">
