@@ -4,8 +4,11 @@ import type {
   HomeBlock,
   PageBlock,
   Language,
+  BlockPattern,
 } from "../../../api/types";
 import { BLOCK_LABELS } from "../blockShared";
+import { isPatternUsable } from "./blockTree";
+import { SavePatternForm } from "./SavePatternForm";
 
 type AnyBlock = (HomeBlock | PageBlock) & { children?: AnyBlock[] };
 
@@ -38,6 +41,12 @@ interface LeftSidebarProps {
   commerceEnabled?: boolean;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
+  /** Saved block patterns (all of them; the Add tab filters to the usable ones) */
+  patterns: BlockPattern[];
+  onInsertPattern: (pattern: BlockPattern) => void;
+  onRenamePattern: (id: string, name: string) => Promise<void>;
+  onDeletePattern: (id: string) => Promise<void>;
+  onSavePattern: (block: AnyBlock, name: string) => Promise<void>;
 }
 
 // ── Palette groups ────────────────────────────────────────────────────────────
@@ -192,6 +201,39 @@ const PALETTE: {
   },
 ];
 
+type PaletteCtx = {
+  mode: "home" | "page" | "article" | "product";
+  catalogEnabled: boolean;
+  commerceEnabled: boolean;
+};
+
+function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
+  return g.articleOnly
+    ? ctx.mode === "article"
+    : g.productOnly
+      ? ctx.mode === "product"
+      : g.commerceOnly
+        ? ctx.catalogEnabled && ctx.commerceEnabled
+        : g.catalogOnly
+          ? ctx.catalogEnabled
+          : true;
+}
+
+/**
+ * Whether the palette offers `type` in this builder, i.e. whether a block of
+ * that type may stand at the top level. Types outside every group (and the
+ * presets, which expand into trees) are never offered.
+ */
+export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
+  if (type.startsWith("preset-")) return false;
+  // The buy box needs a running shop, like the Shop group.
+  if (type === "product-buy" && !(ctx.catalogEnabled && ctx.commerceEnabled))
+    return false;
+  const groups = PALETTE.filter((g) => (g.types as string[]).includes(type));
+  if (groups.length === 0) return true;
+  return groups.some((g) => groupVisible(g, ctx));
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function LeftSidebar({
@@ -218,6 +260,11 @@ export function LeftSidebar({
   commerceEnabled = false,
   collapsedIds,
   onToggleCollapsed,
+  patterns,
+  onInsertPattern,
+  onRenamePattern,
+  onDeletePattern,
+  onSavePattern,
 }: LeftSidebarProps) {
   const tabs: { id: "add" | "layers" | "page"; label: string }[] = [
     { id: "add", label: "Add" },
@@ -293,6 +340,10 @@ export function LeftSidebar({
             onStartDrag={onStartDrag}
             onEndDrag={onEndDrag}
             onAddBlock={onAddBlock}
+            patterns={patterns}
+            onInsertPattern={onInsertPattern}
+            onRenamePattern={onRenamePattern}
+            onDeletePattern={onDeletePattern}
           />
         )}
         {activeTab === "layers" && (
@@ -307,6 +358,7 @@ export function LeftSidebar({
             onReorder={onReorder}
             collapsedIds={collapsedIds}
             onToggleCollapsed={onToggleCollapsed}
+            onSavePattern={onSavePattern}
             depth={0}
           />
         )}
@@ -327,6 +379,10 @@ function AddTab({
   onStartDrag,
   onEndDrag,
   onAddBlock,
+  patterns,
+  onInsertPattern,
+  onRenamePattern,
+  onDeletePattern,
 }: {
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
@@ -334,20 +390,38 @@ function AddTab({
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
+  patterns: BlockPattern[];
+  onInsertPattern: (pattern: BlockPattern) => void;
+  onRenamePattern: (id: string, name: string) => Promise<void>;
+  onDeletePattern: (id: string) => Promise<void>;
 }) {
-  const visibleGroups = PALETTE.filter((g) =>
-    g.articleOnly
-      ? mode === "article"
-      : g.productOnly
-        ? mode === "product"
-        : g.commerceOnly
-          ? catalogEnabled && commerceEnabled
-          : g.catalogOnly
-            ? catalogEnabled
-            : true,
+  const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled };
+  const visibleGroups = PALETTE.filter((g) => groupVisible(g, ctx));
+  const usable = patterns.filter((p) =>
+    isPatternUsable(p.block, (t) => allowedAtTop(t, ctx)),
   );
   return (
     <div className="p-3 space-y-5">
+      {usable.length > 0 && (
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-(--color-muted) mb-2">
+            Saved
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {usable.map((p) => (
+              <PatternTile
+                key={p.id}
+                pattern={p}
+                onStartDrag={onStartDrag}
+                onEndDrag={onEndDrag}
+                onInsert={onInsertPattern}
+                onRename={onRenamePattern}
+                onDelete={onDeletePattern}
+              />
+            ))}
+          </div>
+        </div>
+      )}
       {visibleGroups.map((group) => (
         <div key={group.label}>
           <p className="text-[10px] font-semibold uppercase tracking-wider text-(--color-muted) mb-2">
@@ -383,7 +457,13 @@ function AddTab({
 export const PALETTE_DROP_EVENT = "folio:palette-drop";
 /** Event the canvas listens for while a palette block moves (drop highlight). */
 export const PALETTE_MOVE_EVENT = "folio:palette-move";
-export type PalettePointDetail = { type: BlockType; x: number; y: number };
+export type PalettePointDetail = {
+  type: BlockType;
+  x: number;
+  y: number;
+  /** Set when a saved pattern (not a plain block type) is being dragged */
+  patternId?: string;
+};
 
 // Palette drags use pointer events with pointer capture, not native
 // drag-and-drop: Chromium routes native drags unreliably between the page and
@@ -395,12 +475,17 @@ function PaletteItem({
   onStartDrag,
   onEndDrag,
   onAddBlock,
+  patternId,
+  label = BLOCK_LABELS[type],
 }: {
   type: BlockType;
   icon: ReactNode;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
+  /** Makes this a saved pattern tile: dropped on the canvas it inserts the pattern */
+  patternId?: string;
+  label?: string;
 }) {
   const start = useRef<{ x: number; y: number } | null>(null);
   const dragging = useRef(false);
@@ -409,7 +494,9 @@ function PaletteItem({
 
   function emit(name: string, x: number, y: number) {
     window.dispatchEvent(
-      new CustomEvent<PalettePointDetail>(name, { detail: { type, x, y } }),
+      new CustomEvent<PalettePointDetail>(name, {
+        detail: { type, x, y, patternId },
+      }),
     );
   }
 
@@ -454,11 +541,11 @@ function PaletteItem({
           onAddBlock(type);
         }}
         className="flex flex-col items-center gap-1.5 p-2.5 border border-(--color-border) rounded cursor-grab hover:border-(--color-accent) hover:bg-(--color-bg-surface) transition-colors select-none"
-        title={`Drag or click to add ${BLOCK_LABELS[type]}`}
+        title={`Drag or click to add ${label}`}
       >
         <span className="text-(--color-muted)">{icon}</span>
-        <span className="text-[11px] text-(--color-text) font-medium text-center leading-tight">
-          {BLOCK_LABELS[type]}
+        <span className="text-[11px] text-(--color-text) font-medium text-center leading-tight break-words max-w-full">
+          {label}
         </span>
       </div>
       {ghost && (
@@ -467,10 +554,118 @@ function PaletteItem({
           style={{ left: ghost.x + 12, top: ghost.y + 12 }}
         >
           <span className="text-(--color-muted)">{icon}</span>
-          {BLOCK_LABELS[type]}
+          {label}
         </div>
       )}
     </>
+  );
+}
+
+/** A saved pattern in the palette: click or drag to insert, hover to rename or delete. */
+function PatternTile({
+  pattern,
+  onStartDrag,
+  onEndDrag,
+  onInsert,
+  onRename,
+  onDelete,
+}: {
+  pattern: BlockPattern;
+  onStartDrag: (type: BlockType) => void;
+  onEndDrag: () => void;
+  onInsert: (pattern: BlockPattern) => void;
+  onRename: (id: string, name: string) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const done = useRef(false);
+
+  async function finish(save: boolean) {
+    if (done.current) return;
+    done.current = true;
+    const name = draft.trim();
+    if (save && name && name !== pattern.name) {
+      try {
+        await onRename(pattern.id, name);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not rename");
+      }
+    }
+    setEditing(false);
+  }
+
+  if (editing) {
+    return (
+      <div className="p-1.5 border border-(--color-accent) rounded">
+        <input
+          autoFocus
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onBlur={() => void finish(true)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") void finish(true);
+            else if (e.key === "Escape") void finish(false);
+          }}
+          className="w-full px-1 py-0.5 text-xs rounded border border-(--color-border) bg-(--color-bg) text-(--color-text)"
+        />
+      </div>
+    );
+  }
+
+  const actionClass =
+    "p-1 rounded bg-(--color-bg) border border-(--color-border) text-(--color-muted)";
+  return (
+    <div className="relative group" title={error ?? undefined}>
+      <PaletteItem
+        type={pattern.block.type as BlockType}
+        icon={<BlockTypeIcon type={pattern.block.type as BlockType} size={18} />}
+        label={pattern.name}
+        patternId={pattern.id}
+        onStartDrag={onStartDrag}
+        onEndDrag={onEndDrag}
+        onAddBlock={() => onInsert(pattern)}
+      />
+      <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          title="Rename pattern"
+          aria-label={`Rename pattern ${pattern.name}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setDraft(pattern.name);
+            setError(null);
+            done.current = false;
+            setEditing(true);
+          }}
+          className={`${actionClass} hover:text-(--color-accent)`}
+        >
+          <PencilIcon size={10} />
+        </button>
+        <button
+          type="button"
+          title="Delete pattern"
+          aria-label={`Delete pattern ${pattern.name}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={async (e) => {
+            e.stopPropagation();
+            if (!confirm(`Delete the pattern "${pattern.name}"?`)) return;
+            try {
+              await onDelete(pattern.id);
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Could not delete");
+            }
+          }}
+          className={`${actionClass} hover:text-red-500`}
+        >
+          <TrashIcon size={10} />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -487,6 +682,7 @@ function LayersTab({
   onReorder,
   collapsedIds,
   onToggleCollapsed,
+  onSavePattern,
   depth,
 }: {
   blocks: AnyBlock[];
@@ -499,6 +695,7 @@ function LayersTab({
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
+  onSavePattern: (block: AnyBlock, name: string) => Promise<void>;
   depth: number;
 }) {
   const sorted = [...blocks].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -531,6 +728,7 @@ function LayersTab({
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
+          onSavePattern={onSavePattern}
         />
       ))}
     </div>
@@ -550,6 +748,7 @@ function LayerRow({
   onReorder,
   collapsedIds,
   onToggleCollapsed,
+  onSavePattern,
 }: {
   block: AnyBlock;
   depth: number;
@@ -563,7 +762,9 @@ function LayerRow({
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
+  onSavePattern: (block: AnyBlock, name: string) => Promise<void>;
 }) {
+  const [saving, setSaving] = useState(false);
   const [dropPos, setDropPos] = useState<"before" | "after" | null>(null);
   const collapsed = collapsedIds.has(block.id);
   const [editing, setEditing] = useState(false);
@@ -750,6 +951,23 @@ function LayerRow({
             <DuplicateIcon size={12} />
           </button>
 
+          {/* Save as pattern */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSaving(true);
+            }}
+            title="Save as pattern"
+            className={`opacity-0 group-hover:opacity-100 p-1 rounded transition-opacity ${
+              isSelected
+                ? "text-white/80 hover:text-white"
+                : "text-(--color-muted) hover:text-(--color-text)"
+            }`}
+          >
+            <PatternIcon size={12} />
+          </button>
+
           {/* Delete */}
           <button
             type="button"
@@ -780,6 +998,18 @@ function LayerRow({
         )}
       </div>
 
+      {saving && (
+        <SavePatternForm
+          className="px-3 py-2 bg-(--color-bg-surface) border-b border-(--color-border)"
+          initialName={block.name || typeLabel}
+          onCancel={() => setSaving(false)}
+          onSave={async (name) => {
+            await onSavePattern(block, name);
+            setSaving(false);
+          }}
+        />
+      )}
+
       {/* Nested children */}
       {hasChildren && !collapsed && block.children && (
         <LayersTab
@@ -793,6 +1023,7 @@ function LayerRow({
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
+          onSavePattern={onSavePattern}
           depth={depth + 1}
         />
       )}
@@ -1457,6 +1688,36 @@ function DuplicateIcon({ size = 12 }: { size?: number }) {
     >
       <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
       <path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1" />
+    </svg>
+  );
+}
+
+function PencilIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <path d="M2.5 13.5l1-3.5 7.5-7.5 2.5 2.5L6 12.5z" />
+    </svg>
+  );
+}
+
+function PatternIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <path d="M4 1.5h8a.5.5 0 0 1 .5.5v12.5L8 11l-4.5 3.5V2a.5.5 0 0 1 .5-.5z" />
     </svg>
   );
 }

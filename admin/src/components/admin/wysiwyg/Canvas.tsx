@@ -35,7 +35,11 @@ interface CanvasProps {
   onSelect: (id: string | null) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   onContentChange: (id: string, html: string) => void;
-  onPaletteDrop: (type: BlockType, targetId: string | null) => void;
+  onPaletteDrop: (
+    type: BlockType,
+    targetId: string | null,
+    patternId?: string,
+  ) => void;
   paletteDragType: BlockType | null;
   onDelete: () => void;
   onDuplicate: () => void;
@@ -80,6 +84,8 @@ export function Canvas({
 }: CanvasProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  // The pattern being dropped while the iframe answers the hit test.
+  const pendingPatternRef = useRef<string | undefined>(undefined);
   const initialSrcdocRef = useRef<string | null>(null);
   const skipUpdateRef = useRef(false);
   const latestHtmlRef = useRef<string>("");
@@ -260,7 +266,13 @@ export function Canvas({
       const msg = e.data;
       if (!msg?.type) return;
       if (msg.type === "hitTestResult") {
-        onPaletteDrop(msg.dropType as BlockType, (msg.id as string) ?? null);
+        const patternId = pendingPatternRef.current;
+        pendingPatternRef.current = undefined;
+        onPaletteDrop(
+          msg.dropType as BlockType,
+          (msg.id as string) ?? null,
+          patternId,
+        );
         return;
       }
       if (msg.type === "select") onSelect(msg.id ?? null);
@@ -386,14 +398,16 @@ export function Canvas({
       setIsDragOver(inside(areaRef.current, x, y));
     }
     function onDrop(e: Event) {
-      const { type, x, y } = (e as CustomEvent<PalettePointDetail>).detail;
+      const { type, x, y, patternId } = (e as CustomEvent<PalettePointDetail>)
+        .detail;
       setIsDragOver(false);
       const iframe = iframeRef.current;
       if (!inside(areaRef.current, x, y)) return;
       if (!iframe?.contentWindow || !inside(iframe, x, y)) {
-        onPaletteDrop(type, null);
+        onPaletteDrop(type, null, patternId);
         return;
       }
+      pendingPatternRef.current = patternId;
       const rect = iframe.getBoundingClientRect();
       iframe.contentWindow.postMessage(
         { type: "hitTest", x: x - rect.left, y: y - rect.top, dropType: type },

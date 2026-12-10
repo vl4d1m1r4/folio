@@ -150,3 +150,27 @@ test("isPatternUsable allows card containers inside a family and rejects nested 
   const bad = b("c", "article-card", { children: [b("g", "article-grid")] });
   assert.equal(isPatternUsable(bad, (t) => t !== "x"), false);
 });
+
+test("isPatternUsable allows plain blocks inside cards and card containers", () => {
+  const allowed = (t: string) =>
+    !t.startsWith("product-") && !t.startsWith("article-");
+  const card = b("c", "product-card", {
+    children: [
+      b("t", "text"),
+      b("k", "container", { children: [b("x", "button")] }),
+    ],
+  });
+  assert.equal(isPatternUsable(card, (t) => t === "product-card" || allowed(t)), true);
+  // A type the palette hides at the top is still refused.
+  assert.equal(
+    isPatternUsable(card, (t) => t === "product-card" || (allowed(t) && t !== "button")),
+    false,
+  );
+  const grid = b("g", "product-grid", { children: [card] });
+  assert.equal(isPatternUsable(grid, () => true), true);
+});
+
+test("isPatternUsable keeps plain blocks out of a grid's direct children", () => {
+  const grid = b("g", "product-grid", { children: [b("t", "text")] });
+  assert.equal(isPatternUsable(grid, () => true), false);
+});

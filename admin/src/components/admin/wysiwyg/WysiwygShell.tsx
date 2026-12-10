@@ -34,10 +34,32 @@ import {
   flattenVisible,
   type AnyBlock,
 } from "./blockUtils";
-import { duplicateInTree } from "./blockTree";
+import { duplicateInTree, prepareForInsert } from "./blockTree";
+import { useBlockPatterns } from "../../../api/blockPatterns";
+import type { BlockPattern } from "../../../api/types";
 import { buildNavPreset, buildFooterPreset } from "./presets";
 import { usesTranslations } from "./blockText";
 import type { NavSnapshot, ArticleCtx, ProductCtx } from "./iframeRenderer";
+
+/**
+ * Whether a block of `type` can be placed inside a target of `targetType`:
+ * article-card accepts article-* children (except article-body); article-grid
+ * accepts article-card; product-card / product-grid likewise; container and
+ * slideshow accept anything.
+ */
+function canReceive(targetType: string, type: BlockType): boolean {
+  return (
+    targetType === "container" ||
+    targetType === "slideshow" ||
+    (targetType === "article-card" && type !== "article-body") ||
+    (targetType === "article-grid" && type === "article-card") ||
+    (targetType === "product-card" &&
+      type !== "product-description" &&
+      type !== "product-gallery" &&
+      type !== "product-buy") ||
+    (targetType === "product-grid" && type === "product-card")
+  );
+}
 
 const EMPTY_NAV_SNAPSHOT: NavSnapshot = {};
 
@@ -295,6 +317,43 @@ export function WysiwygShell({
     if (!opts?.keepParentSelected) setSelectedBlockId(child.id);
   }
 
+  const {
+    patterns,
+    save: savePatternApi,
+    rename: renamePattern,
+    remove: removePattern,
+  } = useBlockPatterns();
+
+  async function savePattern(block: AnyBlock, name: string) {
+    await savePatternApi(name, mode, block);
+  }
+
+  function insertPattern(pattern: BlockPattern, targetId: string | null) {
+    const defaultLang =
+      languages.find((l) => l.default)?.code ?? languages[0]?.code ?? activeLang;
+    const root = prepareForInsert(pattern.block as AnyBlock, {
+      targetMode: mode,
+      lang: activeLang,
+      defaultLang,
+      existing: anyBlocks(),
+      newId: (t) => uniqueId(t as BlockType),
+    });
+    const target = targetId ? findBlock(anyBlocks(), targetId) : null;
+    if (target && canReceive(target.type, root.type as BlockType)) {
+      const kids = target.children ?? [];
+      root.order = kids.length;
+      commit(
+        patchBlocks(anyBlocks(), target.id, {
+          children: [...kids, root],
+        } as Partial<AnyBlock>),
+      );
+    } else {
+      root.order = anyBlocks().length;
+      commit(withNormalizedOrder([...anyBlocks(), root]));
+    }
+    setSelectedBlockId(root.id);
+  }
+
   function addBlock(type: BlockType, targetId: string | null) {
     // Preset types expand into a complete block tree
     if (type === "preset-nav" || type === "preset-footer") {
@@ -320,19 +379,7 @@ export function WysiwygShell({
     if (targetId) {
       // Try to add as child of the target container
       const target = findBlock(anyBlocks(), targetId);
-      // article-card accepts article-* children (except article-body); article-grid accepts article-card;
-      // product-card / product-grid likewise; container accepts anything
-      const canReceive =
-        target?.type === "container" ||
-        target?.type === "slideshow" ||
-        (target?.type === "article-card" && type !== "article-body") ||
-        (target?.type === "article-grid" && type === "article-card") ||
-        (target?.type === "product-card" &&
-          type !== "product-description" &&
-          type !== "product-gallery" &&
-          type !== "product-buy") ||
-        (target?.type === "product-grid" && type === "product-card");
-      if (canReceive) {
+      if (target && canReceive(target.type, type)) {
         const childCount = target.children?.length ?? 0;
         const child =
           usesTranslations(mode)
@@ -678,6 +725,11 @@ export function WysiwygShell({
             onStartDrag={(type) => setPaletteDragType(type)}
             onEndDrag={() => setPaletteDragType(null)}
             onAddBlock={(type) => addBlock(type, null)}
+            patterns={patterns}
+            onInsertPattern={(p) => insertPattern(p, selectedBlockId)}
+            onRenamePattern={renamePattern}
+            onDeletePattern={removePattern}
+            onSavePattern={savePattern}
             pageSettingsNode={pageSettingsNode}
             catalogEnabled={catalogEnabled}
             commerceEnabled={commerceEnabled}
@@ -698,9 +750,13 @@ export function WysiwygShell({
           onSelect={setSelectedBlockId}
           onReorder={handleReorder}
           onContentChange={handleContentChange}
-          onPaletteDrop={(type, targetId) => {
+          onPaletteDrop={(type, targetId, patternId) => {
             setPaletteDragType(null);
-            addBlock(type, targetId);
+            const pattern = patternId
+              ? patterns.find((p) => p.id === patternId)
+              : undefined;
+            if (pattern) insertPattern(pattern, targetId);
+            else addBlock(type, targetId);
           }}
           paletteDragType={paletteDragType}
           onDelete={handleDelete}
@@ -728,6 +784,7 @@ export function WysiwygShell({
             socialSnapshot={navSnapshot?.socialLinks as SocialLink[] | undefined}
             onAddChild={addChildBlock}
             onRename={renameBlock}
+            onSavePattern={savePattern}
           />
         </div>
       </div>

@@ -134,13 +134,18 @@ export function isPatternUsable(
     (parent.children ?? []).every((c) => {
       let childFamily: Family | null;
       if (family) {
-        // Inside a grid or card: a container (keeping the family) or a family
-        // block, but never a nested grid.
+        // Inside a grid or card: a family block (never a nested grid), a
+        // container (keeping the family), or, like the editor's canReceive
+        // rule for cards and containers, anything the palette offers at the
+        // top (text, button, ...). A grid itself only takes cards.
+        if (c.type === `${family}-grid`) return false;
+        const ownFamily = c.type === "container" ? family : familyOf(c.type);
         const ok =
           c.type === "container" ||
-          (c.type.startsWith(`${family}-`) && c.type !== `${family}-grid`);
+          c.type.startsWith(`${family}-`) ||
+          (parent.type !== `${family}-grid` && allowedAtTop(c.type));
         if (!ok) return false;
-        childFamily = c.type === "container" ? family : familyOf(c.type);
+        childFamily = ownFamily;
       } else if (parent.type === "container" || parent.type === "slideshow") {
         if (!allowedAtTop(c.type)) return false;
         childFamily = familyOf(c.type);
