@@ -867,6 +867,8 @@ function LinkTargetFields({
             onUpdate({ type, url: "/", label: "Home", page_id: undefined });
           else if (type === "page")
             onUpdate({ type, page_id: pages[0]?.id, url: "", label: "" });
+          else if (type === "group")
+            onUpdate({ type, url: "", page_id: undefined });
           else
             onUpdate({ type, url: "https://", label: "", page_id: undefined });
         }}
@@ -875,6 +877,7 @@ function LinkTargetFields({
         <option value="builtin">Built-in page</option>
         <option value="page">Custom page</option>
         <option value="external">External URL</option>
+        <option value="group">Group (label only)</option>
       </select>
 
       {link.type === "builtin" && (

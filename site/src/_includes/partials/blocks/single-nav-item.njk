@@ -17,7 +17,10 @@
     {% endfor %}
   {% endif %}
 {% endfor %}
-{% if found %}
+{% if found and found.type === "group" %}
+  {% set glabel = found.labels[lang] if (found.labels and found.labels[lang]) else found.label %}
+  <span style="color:{{ linkColor }};">{{ glabel }}</span>
+{% elif found %}
   {% set href = ("/"+lang+found.url) if (found.type === "builtin" or found.type === "page") else found.url %}
   {% set isExternal = found.type === "external" %}
   {% if renderAs === "button" %}

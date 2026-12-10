@@ -134,8 +134,8 @@ export type PaginatedPages = Paginated<Page>;
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 export interface NavLink {
-  /** "builtin" | "page" | "external" | "divider" */
-  type: "builtin" | "page" | "external" | "divider";
+  /** "builtin" | "page" | "external" | "divider" | "group" (label only, no URL) */
+  type: "builtin" | "page" | "external" | "divider" | "group";
   label: string;
   /** Per-language label overrides. Falls back to `label` if not set. */
   labels?: Record<string, string>;

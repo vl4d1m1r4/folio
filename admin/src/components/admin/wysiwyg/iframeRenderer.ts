@@ -39,11 +39,12 @@ export interface RenderBlock {
 
 export interface NavSnapshot {
   navLinks?: Array<{
+    type?: string;
     label: string;
     url: string;
-    children?: Array<{ label: string; url: string }>;
+    children?: Array<{ type?: string; label: string; url: string }>;
   }>;
-  footerLinks?: Array<{ label: string; url: string }>;
+  footerLinks?: Array<{ type?: string; label: string; url: string }>;
   socialLinks?: Array<{ platform: string; url: string }>;
 }
 
@@ -2260,7 +2261,9 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
       const linksHtml = links
         .map(
           (l) =>
-            `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;">${escHtml(l.label)}</a>`,
+            l.type === "group"
+              ? `<span style="color:${escAttr(linkColor)};">${escHtml(l.label)}</span>`
+              : `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;">${escHtml(l.label)}</a>`,
         )
         .join("\n");
       return `<nav data-wysiwyg-id="${id}" data-wysiwyg-type="nav-links"
@@ -2324,7 +2327,9 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
           : rawColor || "#3b82f6";
       const label2 = found?.label ?? (linkKey || "— select a link —");
       const btnHtml =
-        renderAs === "button"
+        found?.type === "group"
+          ? `<span style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
+          : renderAs === "button"
           ? `<a href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
           : `<a href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-nav-item" style="display:inline-block;padding:4px;">
