@@ -560,10 +560,12 @@ function LayerRow({
   const collapsed = collapsedIds.has(block.id);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const renameDone = useRef(false);
   const typeLabel = BLOCK_LABELS[block.type as BlockType] ?? block.type;
 
   function finishRename(save: boolean) {
-    if (!editing) return;
+    if (renameDone.current) return;
+    renameDone.current = true;
     setEditing(false);
     if (save) onRename(block.id, draft);
   }
@@ -698,6 +700,7 @@ function LayerRow({
               onDoubleClick={(e) => {
                 e.stopPropagation();
                 setDraft(block.name ?? "");
+                renameDone.current = false;
                 setEditing(true);
               }}
             >

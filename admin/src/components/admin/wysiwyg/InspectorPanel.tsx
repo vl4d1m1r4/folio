@@ -5,7 +5,7 @@ import type {
   SocialLink,
   BlockType,
 } from "../../../api/types";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BLOCK_LABELS } from "../blockShared";
 import { ContainerInspector } from "./ContainerInspector";
 import { translatedField, usesTranslations } from "./blockText";
@@ -344,6 +344,7 @@ function NameField({
 }) {
   const [draft, setDraft] = useState(name);
   const [seen, setSeen] = useState(name);
+  const cancelled = useRef(false);
   if (name !== seen) {
     setSeen(name);
     setDraft(name);
@@ -358,10 +359,14 @@ function NameField({
         value={draft}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => onCommit(draft)}
+        onBlur={() => {
+          if (cancelled.current) cancelled.current = false;
+          else onCommit(draft);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
           else if (e.key === "Escape") {
+            cancelled.current = true;
             setDraft(name);
             e.currentTarget.blur();
           }
