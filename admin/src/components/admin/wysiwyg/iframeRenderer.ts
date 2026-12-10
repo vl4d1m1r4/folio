@@ -27,6 +27,7 @@ function spClass(
 export interface RenderBlock {
   id: string;
   type: string;
+  name?: string;
   visible?: boolean;
   order?: number;
   config: Record<string, unknown>;
@@ -331,15 +332,64 @@ function blockToHtml(
   // Text-like blocks, buttons and images put elementId/customClass on their
   // inner element themselves (where the site puts them); everything else on
   // the root, as the site templates do.
+  const named = withBlockName(html, block.name);
   return INNER_CLASS_TYPES.has(block.type)
-    ? html
+    ? named
     : withRootAttrs(
-        html,
+        named,
         typeof block.config.elementId === "string"
           ? block.config.elementId.trim()
           : "",
         customClassOf(block.config),
       );
+}
+
+const VOID_TAGS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+  "meta", "source", "track", "wbr",
+]);
+
+/**
+ * Show a block's editor name in its canvas label. The label is the block's
+ * own `.wysiwyg-label`, a direct child of the root element (most renderers
+ * emit it first, the container last, so "first in the string" is wrong:
+ * descendants' labels can come before it).
+ */
+function withBlockName(html: string, name: string | undefined): string {
+  const n = name?.trim();
+  if (!n) return html;
+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)\b[^>]*?(\/?)>/g;
+  let depth = 0;
+  let start = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html))) {
+    if (m[0].startsWith("<!--")) continue;
+    const closing = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    if (!closing && (tag === "script" || tag === "style")) {
+      const end = html.toLowerCase().indexOf(`</${tag}`, tagRe.lastIndex);
+      if (end === -1) break;
+      tagRe.lastIndex = end;
+      continue;
+    }
+    if (closing) {
+      depth--;
+      if (start !== -1 && depth === 1) {
+        return `${html.slice(0, start)}<span class="wysiwyg-label">${esc(n)}</span>${html.slice(m.index + m[0].length)}`;
+      }
+      continue;
+    }
+    if (
+      start === -1 &&
+      depth === 1 &&
+      tag === "span" &&
+      m[0].startsWith('<span class="wysiwyg-label">')
+    ) {
+      start = m.index;
+    }
+    if (!VOID_TAGS.has(tag) && m[3] !== "/") depth++;
+  }
+  return html;
 }
 
 /** Block types whose renderer applies customClass to an inner element. */

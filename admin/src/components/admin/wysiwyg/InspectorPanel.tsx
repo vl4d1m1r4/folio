@@ -5,6 +5,8 @@ import type {
   SocialLink,
   BlockType,
 } from "../../../api/types";
+import { useState } from "react";
+import { BLOCK_LABELS } from "../blockShared";
 import { ContainerInspector } from "./ContainerInspector";
 import { translatedField, usesTranslations } from "./blockText";
 import { SlideshowInspector } from "./SlideshowInspector";
@@ -40,6 +42,7 @@ interface InspectorPanelProps {
   navSnapshot?: NavLink[];
   footerSnapshot?: NavLink[];
   socialSnapshot?: SocialLink[];
+  onRename: (id: string, name: string) => void;
   onAddChild?: (
     parentId: string,
     type: BlockType,
@@ -58,6 +61,7 @@ export function InspectorPanel({
   footerSnapshot,
   socialSnapshot,
   onAddChild,
+  onRename,
 }: InspectorPanelProps) {
   if (!block) {
     return (
@@ -87,6 +91,7 @@ export function InspectorPanel({
     );
   }
 
+  const typeLabel = BLOCK_LABELS[block.type as BlockType] ?? block.type;
   const cfgChange = (key: string, value: unknown) =>
     onConfigChange(block.id, key, value);
   const transChange = (key: string, value: string) =>
@@ -110,7 +115,18 @@ export function InspectorPanel({
 
   return (
     <div className="w-80 shrink-0 bg-(--color-bg) border-l border-(--color-border) flex flex-col overflow-hidden">
+      <div className="shrink-0 px-4 py-3 border-b border-(--color-border) bg-(--color-bg-surface)">
+        <span className="text-xs font-semibold uppercase tracking-wider text-(--color-muted) block truncate">
+          {block.name || typeLabel}
+        </span>
+      </div>
       <div className="flex-1 overflow-y-auto">
+        <NameField
+          key={block.id}
+          name={block.name ?? ""}
+          placeholder={typeLabel}
+          onCommit={(n) => onRename(block.id, n)}
+        />
         {block.type === "container" && (
           <ContainerInspector
             config={block.config}
@@ -312,6 +328,46 @@ export function InspectorPanel({
           id: {block.id}
         </p>
       </div>
+    </div>
+  );
+}
+
+/** Editor-only block name. Local draft so spaces survive; saved on blur/Enter. */
+function NameField({
+  name,
+  placeholder,
+  onCommit,
+}: {
+  name: string;
+  placeholder: string;
+  onCommit: (name: string) => void;
+}) {
+  const [draft, setDraft] = useState(name);
+  const [seen, setSeen] = useState(name);
+  if (name !== seen) {
+    setSeen(name);
+    setDraft(name);
+  }
+  return (
+    <div className="px-4 pt-3 pb-1">
+      <label className="block text-xs font-medium text-(--color-muted) mb-1">
+        Name
+      </label>
+      <input
+        type="text"
+        value={draft}
+        placeholder={placeholder}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => onCommit(draft)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          else if (e.key === "Escape") {
+            setDraft(name);
+            e.currentTarget.blur();
+          }
+        }}
+        className="w-full px-2 py-1.5 text-sm rounded border border-(--color-border) bg-(--color-bg) text-(--color-text)"
+      />
     </div>
   );
 }

@@ -204,6 +204,8 @@ export interface SiteSettingsData {
 export interface PageBlock {
   id: string;
   type: BlockType;
+  /** Optional editor-only name shown in Layers and the inspector */
+  name?: string;
   visible: boolean;
   order: number;
   config: Record<string, unknown>;
@@ -261,6 +263,8 @@ export type BlockType =
 export interface HomeBlock {
   id: string;
   type: BlockType;
+  /** Optional editor-only name shown in Layers and the inspector */
+  name?: string;
   visible: boolean;
   order: number;
   /** Block-specific non-text config (counts, layout flags, etc.) */

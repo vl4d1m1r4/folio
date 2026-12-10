@@ -48,6 +48,7 @@ import {
 export interface AnyBlock {
   id: string;
   type: BlockType;
+  name?: string;
   visible: boolean;
   order: number;
   config: Record<string, unknown>;
@@ -252,7 +253,7 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   return config;
 }
 
-function uniqueId(type: BlockType): string {
+export function uniqueId(type: BlockType): string {
   return `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 

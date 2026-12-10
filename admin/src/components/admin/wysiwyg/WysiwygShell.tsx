@@ -233,6 +233,31 @@ export function WysiwygShell({
     commit(withNormalizedOrder(removeFromBlocks(anyBlocks(), blockId)));
   }
 
+  function renameBlock(blockId: string, name: string) {
+    const block = findBlock(anyBlocks(), blockId);
+    if (!block) return;
+    const next = name.trim();
+    if (next === (block.name ?? "")) return;
+    if (next === "") {
+      // Drop the field entirely rather than saving an empty name.
+      const strip = (list: AnyBlock[]): AnyBlock[] =>
+        list.map((b) => {
+          if (b.id === blockId) {
+            const { name: _drop, ...rest } = b;
+            return rest as AnyBlock;
+          }
+          return b.children
+            ? { ...b, children: strip(b.children as AnyBlock[]) }
+            : b;
+        });
+      commit(strip(anyBlocks()));
+      return;
+    }
+    commit(
+      patchBlocks(anyBlocks(), blockId, { name: next } as Partial<AnyBlock>),
+    );
+  }
+
   function toggleVisibility(blockId: string) {
     const block = findBlock(anyBlocks(), blockId);
     if (!block) return;
@@ -618,6 +643,7 @@ export function WysiwygShell({
             onSelect={setSelectedBlockId}
             onRemoveBlock={removeBlock}
             onToggleVisibility={toggleVisibility}
+            onRename={renameBlock}
             onReorder={handleReorder}
             onStartDrag={(type) => setPaletteDragType(type)}
             onEndDrag={() => setPaletteDragType(null)}
@@ -670,6 +696,7 @@ export function WysiwygShell({
             footerSnapshot={navSnapshot?.footerLinks as NavLink[] | undefined}
             socialSnapshot={navSnapshot?.socialLinks as SocialLink[] | undefined}
             onAddChild={addChildBlock}
+            onRename={renameBlock}
           />
         </div>
       </div>

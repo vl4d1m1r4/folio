@@ -23,6 +23,7 @@ interface LeftSidebarProps {
   onSelect: (id: string) => void;
   onRemoveBlock: (id: string) => void;
   onToggleVisibility: (id: string) => void;
+  onRename: (id: string, name: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
@@ -205,6 +206,7 @@ export function LeftSidebar({
   onSelect,
   onRemoveBlock,
   onToggleVisibility,
+  onRename,
   onReorder,
   onStartDrag,
   onEndDrag,
@@ -298,6 +300,7 @@ export function LeftSidebar({
             onSelect={onSelect}
             onRemove={onRemoveBlock}
             onToggleVisibility={onToggleVisibility}
+            onRename={onRename}
             onReorder={onReorder}
             collapsedIds={collapsedIds}
             onToggleCollapsed={onToggleCollapsed}
@@ -476,6 +479,7 @@ function LayersTab({
   onSelect,
   onRemove,
   onToggleVisibility,
+  onRename,
   onReorder,
   collapsedIds,
   onToggleCollapsed,
@@ -486,6 +490,7 @@ function LayersTab({
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
   onToggleVisibility: (id: string) => void;
+  onRename: (id: string, name: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
@@ -516,6 +521,7 @@ function LayersTab({
           onSelect={onSelect}
           onRemove={onRemove}
           onToggleVisibility={onToggleVisibility}
+          onRename={onRename}
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
@@ -533,6 +539,7 @@ function LayerRow({
   onSelect,
   onRemove,
   onToggleVisibility,
+  onRename,
   onReorder,
   collapsedIds,
   onToggleCollapsed,
@@ -544,12 +551,22 @@ function LayerRow({
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
   onToggleVisibility: (id: string) => void;
+  onRename: (id: string, name: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
 }) {
   const [dropPos, setDropPos] = useState<"before" | "after" | null>(null);
   const collapsed = collapsedIds.has(block.id);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const typeLabel = BLOCK_LABELS[block.type as BlockType] ?? block.type;
+
+  function finishRename(save: boolean) {
+    if (!editing) return;
+    setEditing(false);
+    if (save) onRename(block.id, draft);
+  }
 
   const hasChildren =
     (block.type === "container" ||
@@ -569,7 +586,7 @@ function LayerRow({
         )}
 
         <div
-          draggable
+          draggable={!editing}
           className={`flex items-center group h-8 pr-1 cursor-pointer transition-colors ${
             isSelected
               ? "bg-(--color-accent) text-white"
@@ -656,10 +673,37 @@ function LayerRow({
             <BlockTypeIcon type={block.type as BlockType} size={12} />
           </span>
 
-          {/* Label */}
-          <span className="flex-1 text-xs truncate font-medium">
-            {BLOCK_LABELS[block.type as BlockType] ?? block.type}
-          </span>
+          {/* Label (double-click to rename) */}
+          {editing ? (
+            <input
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={() => finishRename(true)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") finishRename(true);
+                else if (e.key === "Escape") finishRename(false);
+              }}
+              placeholder={typeLabel}
+              className="flex-1 min-w-0 text-xs font-medium px-1 rounded border border-(--color-border) bg-(--color-bg) text-(--color-text)"
+            />
+          ) : (
+            <span
+              className="flex-1 text-xs truncate font-medium"
+              title={typeLabel}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                setDraft(block.name ?? "");
+                setEditing(true);
+              }}
+            >
+              {block.name || typeLabel}
+            </span>
+          )}
 
           {/* Visibility toggle */}
           <button
@@ -685,7 +729,7 @@ function LayerRow({
               e.stopPropagation();
               if (
                 confirm(
-                  `Remove "${BLOCK_LABELS[block.type as BlockType] ?? block.type}"?`,
+                  `Remove "${block.name || typeLabel}"?`,
                 )
               ) {
                 onRemove(block.id);
@@ -716,6 +760,7 @@ function LayerRow({
           onSelect={onSelect}
           onRemove={onRemove}
           onToggleVisibility={onToggleVisibility}
+          onRename={onRename}
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
