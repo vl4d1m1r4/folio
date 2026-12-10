@@ -37,14 +37,25 @@ export interface RenderBlock {
   translations?: Record<string, Record<string, unknown>>;
 }
 
+export interface NavSnapLink {
+  type?: string;
+  label: string;
+  labels?: Record<string, string>;
+  url: string;
+  order?: number;
+  children?: NavSnapLink[];
+}
+
 export interface NavSnapshot {
   navLinks?: Array<{
     type?: string;
     label: string;
     url: string;
-    children?: Array<{ type?: string; label: string; url: string }>;
+    labels?: Record<string, string>;
+    order?: number;
+    children?: NavSnapLink[];
   }>;
-  footerLinks?: Array<{ type?: string; label: string; url: string }>;
+  footerLinks?: NavSnapLink[];
   socialLinks?: Array<{ platform: string; url: string }>;
 }
 
@@ -168,6 +179,7 @@ export function buildSrcdoc(
     .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
     .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
+    button.folio-subnav-toggle:not([data-wysiwyg-id]) { pointer-events: auto; }
     .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
   </style>
 </head>
@@ -496,7 +508,7 @@ function blockToHtmlInner(
     case "single-nav-item":
     case "social-links":
     case "single-social-link":
-      return navBlockHtml(block, navSnapshot);
+      return navBlockHtml(block, navSnapshot, activeLang);
     case "article-grid":
       return articleGridToHtml(block, activeLang, mode, navSnapshot);
     case "article-card":
@@ -2247,7 +2259,82 @@ function templatePlaceholderHtml(block: RenderBlock): string {
 
 // ── Nav-aware blocks ──────────────────────────────────────────────────────────
 
-function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
+// Mirrors partials/blocks/subnav-links.njk (children = show | expand). The
+// canvas starts collapsed in expand mode, like nav.js does on the site; the
+// canvas script toggles `.folio-subnav-toggle`. Nothing is "current" here.
+function subnavTreeHtml(
+  block: RenderBlock,
+  links: NavSnapLink[],
+  lang: string,
+  id: string,
+  label: string,
+  mode: string,
+): string {
+  const c = block.config;
+  const layout = (c.layout as string) ?? "vertical";
+  const linkColor = (c.link_color as string) || "var(--color-muted)";
+  const color = escAttr(linkColor);
+  const layoutClass =
+    layout === "horizontal"
+      ? "flex flex-wrap gap-4"
+      : layout === "grid"
+        ? "grid grid-cols-2 gap-2"
+        : "space-y-2";
+  const chevron = `<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>`;
+  const sorted = (list: NavSnapLink[] | undefined) =>
+    (Array.isArray(list) ? list : [])
+      .map((l, i) => [l, i] as const)
+      .sort((a, b) => (a[0].order ?? 0) - (b[0].order ?? 0) || a[1] - b[1])
+      .map(([l]) => l);
+  const items = (list: NavSnapLink[] | undefined, prefix: string): string =>
+    sorted(list)
+      .map((l, i) => {
+        if (l.type === "divider")
+          return `<li class="folio-subnav-divider" role="separator"></li>`;
+        const text = escHtml((l.labels && l.labels[lang]) || l.label || "");
+        const kids = sorted(l.children).length;
+        const kidsId = `${prefix}-${i + 1}`;
+        const isLink =
+          l.type !== "group" &&
+          (l.type === "builtin" || l.type === "page" || l.type === "external") &&
+          !!l.url;
+        const expand = kids > 0 && mode === "expand";
+        let head: string;
+        if (!isLink) {
+          head = expand
+            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}</button>`
+            : `<span class="folio-subnav-link" style="color:${color};">${text}</span>`;
+        } else {
+          const ext =
+            l.type === "external"
+              ? ` target="_blank" rel="noopener noreferrer"`
+              : "";
+          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};">${text}</a>`;
+          if (expand)
+            head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(text)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
+        }
+        const kidsHtml = kids
+          ? `<ul class="folio-subnav-children space-y-2 pl-4 pt-2"${expand ? " hidden" : ""} id="${escAttr(kidsId)}">${items(l.children, kidsId)}</ul>`
+          : "";
+        return `<li class="folio-subnav-item${kids ? " has-children" : ""}">${head}${kidsHtml}</li>`;
+      })
+      .join("");
+  const body = items(links, `subnav-${block.id || "x"}`);
+  const cls = ["folio-subnav", layoutClass, "text-sm", c.customClass]
+    .filter(Boolean)
+    .join(" ");
+  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
+  const inner = body
+    ? `<ul class="${escAttr(cls)}"${elId} data-subnav="${escAttr(mode)}">${body}</ul>`
+    : `<span style="color:#9ca3af;font-size:12px;">No links configured</span>`;
+  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}${inner}</div>`;
+}
+
+function navBlockHtml(
+  block: RenderBlock,
+  snap: NavSnapshot,
+  lang = "en",
+): string {
   const c = block.config;
   const id = escAttr(block.id);
   const labelText = navBlockLabel(block.type);
@@ -2282,6 +2369,10 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
         source === "footer" ? (snap.footerLinks ?? []) : (snap.navLinks ?? []);
       const layout = (c.layout as string) ?? "vertical";
       const linkColor = (c.link_color as string) || "var(--color-muted)";
+      const childrenMode = (c.children as string) ?? "hide";
+      if (!parentKey && (childrenMode === "show" || childrenMode === "expand")) {
+        return subnavTreeHtml(block, links, lang, id, label, childrenMode);
+      }
       const flexDir = layout === "vertical" ? "column" : "row";
       const flexWrap = layout === "grid" ? "wrap" : "nowrap";
 
@@ -2617,6 +2708,20 @@ function buildInteractionScript(): string {
       if(t.tagName==='A'||t.tagName==='BUTTON'||t.tagName==='FORM'){e.preventDefault();break;}
       t=t.parentElement;
     }
+  },true);
+  // Sub-navigation expand mode: toggle a group like nav.js does on the site
+  document.addEventListener('click',function(e){
+    var tg=e.target&&e.target.closest?e.target.closest('.folio-subnav-toggle'):null;
+    if(!tg)return;
+    var li=tg.closest('li.folio-subnav-item');
+    var kids=li&&li.querySelector(':scope > .folio-subnav-children');
+    if(!kids)return;
+    var open=kids.hidden;
+    kids.hidden=!open;
+    li.classList.toggle('is-open',open);
+    li.querySelectorAll(':scope > .folio-subnav-toggle').forEach(function(t){t.setAttribute('aria-expanded',open?'true':'false');});
+    var ch=li.querySelector(':scope > .folio-subnav-toggle [data-chevron]');
+    if(ch)ch.style.transform=open?'rotate(180deg)':'';
   },true);
   document.addEventListener('click',function(){window.parent.postMessage({type:'select',id:null},'*');});
   window.addEventListener('message',function(e){

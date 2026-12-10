@@ -267,6 +267,9 @@ export function applySubnavLinksDefaults(
   config.parent_key = "";
   config.layout = "vertical"; // "vertical" | "horizontal" | "grid"
   config.link_color = null;
+  config.children = "hide"; // "hide" | "show" | "expand"
+  config.elementId = "";
+  config.customClass = "";
 }
 
 export function applySingleNavItemDefaults(
