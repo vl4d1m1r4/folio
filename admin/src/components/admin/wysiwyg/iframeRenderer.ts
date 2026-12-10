@@ -2291,7 +2291,8 @@ function subnavTreeHtml(
       .map((l, i) => {
         if (l.type === "divider")
           return `<li class="folio-subnav-divider" role="separator"></li>`;
-        const text = escHtml((l.labels && l.labels[lang]) || l.label || "");
+        const raw = (l.labels && l.labels[lang]) || l.label || "";
+        const text = escHtml(raw);
         const kids = sorted(l.children).length;
         const kidsId = `${prefix}-${i + 1}`;
         const isLink =
@@ -2311,7 +2312,7 @@ function subnavTreeHtml(
               : "";
           head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};">${text}</a>`;
           if (expand)
-            head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(text)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
+            head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(raw)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
         }
         const kidsHtml = kids
           ? `<ul class="folio-subnav-children space-y-2 pl-4 pt-2"${expand ? " hidden" : ""} id="${escAttr(kidsId)}">${items(l.children, kidsId)}</ul>`
@@ -2320,7 +2321,13 @@ function subnavTreeHtml(
       })
       .join("");
   const body = items(links, `subnav-${block.id || "x"}`);
-  const cls = ["folio-subnav", layoutClass, "text-sm", c.customClass]
+  const cls = [
+    "folio-subnav",
+    mode === "expand" ? "folio-subnav--js" : "",
+    layoutClass,
+    "text-sm",
+    c.customClass,
+  ]
     .filter(Boolean)
     .join(" ");
   const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
@@ -2393,7 +2400,7 @@ function navBlockHtml(
             )
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
-      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"
+      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
         style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:8px;padding:12px;">
         ${label}${childHtml}
       </div>`;
