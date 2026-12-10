@@ -3,6 +3,7 @@ package models_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -80,7 +81,7 @@ func TestProduct_CreateGetRoundTrip(t *testing.T) {
 	if ghost, err := repo.GetProductByID(ctx, 9999); ghost != nil || err != nil {
 		t.Errorf("absent = %v %v", ghost, err)
 	}
-	items, total, err := repo.ListAllProducts(ctx, 10, 0)
+	items, total, err := repo.ListAllProducts(ctx, 10, 0, 0)
 	if err != nil || total != 1 || len(items) != 1 {
 		t.Errorf("list = %d %d %v", len(items), total, err)
 	}
@@ -466,5 +467,80 @@ func TestProductCategories_CRUDAndSlugs(t *testing.T) {
 	pub, _ = repo.ListPublicProductCategories(ctx, "en")
 	if len(pub) != 2 || pub[0].Slug != "hats" {
 		t.Errorf("en public = %+v", pub)
+	}
+}
+
+func TestProductCategories_ReorderCountsAndFilter(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	mk := func(slug string) int64 {
+		id, err := repo.CreateProductCategory(ctx, models.ProductCategory{Translations: []models.ProductCategoryTranslation{
+			{LangCode: "en", Slug: slug, Name: slug}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	a, b, c := mk("a"), mk("b"), mk("c")
+	order := func() []int64 {
+		list, err := repo.ListProductCategories(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, x := range list {
+			ids = append(ids, x.ID)
+		}
+		return ids
+	}
+	if got := order(); fmt.Sprint(got) != fmt.Sprint([]int64{a, b, c}) {
+		t.Fatalf("new categories not appended: %v", got)
+	}
+	if err := repo.ReorderProductCategories(ctx, []int64{c, a, b}); err != nil {
+		t.Fatal(err)
+	}
+	if got := order(); fmt.Sprint(got) != fmt.Sprint([]int64{c, a, b}) {
+		t.Fatalf("after reorder: %v", got)
+	}
+	// A new one still goes last.
+	d := mk("d")
+	if got := order(); got[3] != d {
+		t.Fatalf("new after reorder: %v", got)
+	}
+	for _, bad := range [][]int64{{c, a, b}, {c, a, b, d, d}, {c, a, b, 999}, {c, a, b, d, 999}} {
+		if err := repo.ReorderProductCategories(ctx, bad); !errors.Is(err, models.ErrCategoryOrderStale) {
+			t.Errorf("reorder %v: err = %v, want stale", bad, err)
+		}
+	}
+	if got := order(); fmt.Sprint(got) != fmt.Sprint([]int64{c, a, b, d}) {
+		t.Fatalf("a rejected reorder changed the order: %v", got)
+	}
+
+	p := sampleProduct("tee", "maica", "TS-S", "TS-M")
+	p.CategoryIDs = []int64{a, b}
+	if _, err := repo.CreateProduct(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	p2 := sampleProduct("cap", "kapa", "CAP-S", "CAP-M")
+	p2.CategoryIDs = []int64{a}
+	if _, err := repo.CreateProduct(ctx, p2); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := repo.ListProductCategories(ctx)
+	counts := map[int64]int{}
+	for _, x := range list {
+		counts[x.ID] = x.ProductCount
+	}
+	if counts[a] != 2 || counts[b] != 1 || counts[c] != 0 {
+		t.Errorf("counts = %v", counts)
+	}
+	if items, total, err := repo.ListAllProducts(ctx, 10, 0, b); err != nil || total != 1 || len(items) != 1 || items[0].Translations[0].Slug != "tee" {
+		t.Errorf("filter b: total=%d items=%d err=%v", total, len(items), err)
+	}
+	if _, total, _ := repo.ListAllProducts(ctx, 10, 0, a); total != 2 {
+		t.Errorf("filter a: total=%d", total)
+	}
+	if _, total, _ := repo.ListAllProducts(ctx, 10, 0, 0); total != 2 {
+		t.Errorf("no filter: total=%d", total)
 	}
 }

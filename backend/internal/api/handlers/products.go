@@ -251,7 +251,8 @@ func parseID(c echo.Context, what string) (id int64, ok bool) {
 // ListProducts — GET /admin/products
 func (h *ProductsHandler) ListProducts(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListAllProducts(c.Request().Context(), limit, offset)
+	categoryID, _ := strconv.ParseInt(c.QueryParam("category"), 10, 64)
+	items, total, err := h.repo.ListAllProducts(c.Request().Context(), limit, offset, categoryID)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load products")
 	}
@@ -498,6 +499,27 @@ func (h *ProductsHandler) saveCategory(c echo.Context, cat models.ProductCategor
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
 	return c.JSON(status, resp{ProductCategory: cat, RebuildWarning: warning})
+}
+
+// ReorderCategories — PUT /admin/product-categories/order {"ids": [...]}:
+// the categories in their new order, every one of them; one rebuild.
+func (h *ProductsHandler) ReorderCategories(c echo.Context) error {
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return respondError(c, http.StatusBadRequest, "invalid JSON")
+	}
+	if err := h.repo.ReorderProductCategories(c.Request().Context(), body.IDs); err != nil {
+		if errors.Is(err, models.ErrCategoryOrderStale) {
+			return respondError(c, http.StatusConflict, "the categories changed meanwhile; reload and try again")
+		}
+		return respondError(c, http.StatusInternalServerError, "failed to reorder categories")
+	}
+	if warning := h.rebuildAndWait(); warning != "" {
+		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})
+	}
+	return c.NoContent(http.StatusNoContent)
 }
 
 // DeleteCategory — DELETE /admin/product-categories/:id

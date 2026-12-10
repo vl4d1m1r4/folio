@@ -48,6 +48,7 @@ const links: readonly NavItem[] = [
 const shopSection: NavItem = { label: "Shop", to: null, section: true };
 const catalogLinks: readonly NavItem[] = [
   { label: "Products", to: "/admin/products", section: false },
+  { label: "Categories", to: "/admin/product-categories", section: false },
   { label: "Product Layout", to: "/admin/product-builder", section: false },
   { label: "Product Card", to: "/admin/product-card-builder", section: false },
 ];

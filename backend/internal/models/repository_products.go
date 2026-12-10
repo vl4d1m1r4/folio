@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -409,13 +410,20 @@ func (r *Repository) ListAllProductIDs(ctx context.Context) ([]int64, error) {
 }
 
 // ListAllProducts returns products newest first, plus the total count.
-func (r *Repository) ListAllProducts(ctx context.Context, limit, offset int) ([]Product, int, error) {
+// ListAllProducts lists products newest first, drafts included; a
+// categoryID above 0 keeps only that category's products.
+func (r *Repository) ListAllProducts(ctx context.Context, limit, offset int, categoryID int64) ([]Product, int, error) {
+	where, args := "", []any{}
+	if categoryID > 0 {
+		where = ` WHERE id IN (SELECT product_id FROM product_category_links WHERE category_id = ?)`
+		args = append(args, categoryID)
+	}
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM products`).Scan(&total); err != nil {
+	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM products`+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.db.QueryContext(ctx,
-		`SELECT id FROM products ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, limit, offset)
+		`SELECT id FROM products`+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -518,7 +526,9 @@ func (r *Repository) ProductSlugConflictExists(ctx context.Context, slug, langCo
 // ---- Categories ----
 
 func (r *Repository) ListProductCategories(ctx context.Context) ([]ProductCategory, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT id, sort FROM product_categories ORDER BY sort, id`)
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT c.id, c.sort, (SELECT COUNT(*) FROM product_category_links l WHERE l.category_id = c.id)
+		FROM product_categories c ORDER BY c.sort, c.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -526,7 +536,7 @@ func (r *Repository) ListProductCategories(ctx context.Context) ([]ProductCatego
 	idx := map[int64]int{}
 	for rows.Next() {
 		c := ProductCategory{Translations: []ProductCategoryTranslation{}}
-		if err := rows.Scan(&c.ID, &c.Sort); err != nil {
+		if err := rows.Scan(&c.ID, &c.Sort, &c.ProductCount); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -575,7 +585,9 @@ func (r *Repository) CreateProductCategory(ctx context.Context, c ProductCategor
 		return 0, err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO product_categories (sort) VALUES (?)`, c.Sort)
+	// A category without a position goes after the others.
+	res, err := tx.ExecContext(ctx, `INSERT INTO product_categories (sort)
+		VALUES (CASE WHEN ? != 0 THEN ? ELSE (SELECT COALESCE(MAX(sort) + 1, 0) FROM product_categories) END)`, c.Sort, c.Sort)
 	if err != nil {
 		return 0, err
 	}
@@ -600,6 +612,43 @@ func (r *Repository) UpdateProductCategory(ctx context.Context, c ProductCategor
 	}
 	if err := writeCategoryTranslations(ctx, tx, c.ID, c.Translations); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+// ErrCategoryOrderStale: a reorder did not list exactly the existing
+// categories (one was added or deleted meanwhile).
+var ErrCategoryOrderStale = errors.New("category order is out of date")
+
+// ReorderProductCategories sets sort to each category's index in ids, which
+// must list every category exactly once.
+func (r *Repository) ReorderProductCategories(ctx context.Context, ids []int64) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM product_categories`).Scan(&n); err != nil {
+		return err
+	}
+	seen := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		seen[id] = true
+	}
+	if len(ids) != n || len(seen) != n {
+		return ErrCategoryOrderStale
+	}
+	for i, id := range ids {
+		res, err := tx.ExecContext(ctx, `UPDATE product_categories SET sort = ? WHERE id = ?`, i, id)
+		if err != nil {
+			return err
+		}
+		if k, err := res.RowsAffected(); err != nil {
+			return err
+		} else if k == 0 {
+			return ErrCategoryOrderStale
+		}
 	}
 	return tx.Commit()
 }

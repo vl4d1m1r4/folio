@@ -375,6 +375,7 @@ func main() {
 	admin.DELETE("/products/:id", productsH.DeleteProduct)
 	admin.GET("/product-categories", productsH.ListCategories)
 	admin.POST("/product-categories", productsH.CreateCategory)
+	admin.PUT("/product-categories/order", productsH.ReorderCategories)
 	admin.PUT("/product-categories/:id", productsH.UpdateCategory)
 	admin.DELETE("/product-categories/:id", productsH.DeleteCategory)
 	admin.POST("/rebuild", adminH.TriggerRebuild)

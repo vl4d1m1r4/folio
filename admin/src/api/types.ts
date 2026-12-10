@@ -358,6 +358,8 @@ export interface ProductCategory {
   id: number;
   sort: number;
   translations: { lang_code: string; slug: string; name: string }[];
+  /** Products in the category, drafts included (list responses only). */
+  product_count?: number;
 }
 /** Public GET /config/shop. */
 export interface ShopConfig {

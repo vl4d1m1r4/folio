@@ -1,26 +1,15 @@
 import { useState } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   WarningNotice,
   useShopConfig,
 } from "../../components/admin/shopShared";
 import { ProductStockCell } from "../../components/admin/ProductStockCell";
+import { ProductsTabs } from "../../components/admin/ProductsTabs";
 import { adminApi } from "../../api/client";
 import { formatPrice } from "../../utils/price";
-import type {
-  Language,
-  Product,
-  ProductCategory,
-  StockRow,
-} from "../../api/types";
-
-function slugify(s: string) {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
+import type { Product, StockRow } from "../../api/types";
 
 /** Lowest effective price (sale if set) across enabled variants, or null. */
 function minPrice(p: Product): number | null {
@@ -35,6 +24,13 @@ export default function ProductsPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [page, setPage] = useState(1);
+  // ?category=<id> (from the Categories page's counts) keeps one category.
+  const [params, setParams] = useSearchParams();
+  const categoryId = Number(params.get("category")) || 0;
+  function setCategory(id: number) {
+    setPage(1);
+    setParams(id ? { category: String(id) } : {}, { replace: true });
+  }
   const [rebuildWarning, setRebuildWarning] = useState<string | null>(
     (location.state as { rebuildWarning?: string } | null)?.rebuildWarning ??
       null,
@@ -53,9 +49,22 @@ export default function ProductsPage() {
   });
   const currency = settings?.shop?.currency || "MKD";
 
+  const { data: categories = [] } = useQuery({
+    queryKey: ["admin", "product-categories"],
+    queryFn: adminApi.listProductCategories,
+  });
+  const categoryName = (id: number) => {
+    const c = categories.find((x) => x.id === id);
+    return (
+      c?.translations.find((t) => t.lang_code === defaultLang)?.name ||
+      c?.translations[0]?.name ||
+      `#${id}`
+    );
+  };
+
   const { data, isLoading } = useQuery({
-    queryKey: ["admin", "products", page],
-    queryFn: () => adminApi.listProducts(page),
+    queryKey: ["admin", "products", page, categoryId],
+    queryFn: () => adminApi.listProducts(page, 20, categoryId || undefined),
   });
   const products = data?.items ?? [];
   const totalPages = Math.ceil((data?.total ?? 0) / (data?.limit ?? 20));
@@ -136,7 +145,7 @@ export default function ProductsPage() {
       )}
 
       <div>
-        <div className="flex justify-between items-center mb-6">
+        <div className="flex justify-between items-center mb-4">
           <h1 className="text-2xl font-bold">Products</h1>
           <button
             onClick={() => navigate("/admin/products/new")}
@@ -145,6 +154,42 @@ export default function ProductsPage() {
             + New product
           </button>
         </div>
+        <ProductsTabs />
+
+        {categories.length > 0 && (
+          <div className="flex items-center gap-3 mb-4">
+            <label htmlFor="product-category-filter" className="text-sm text-(--color-muted)">
+              Category
+            </label>
+            <select
+              id="product-category-filter"
+              value={categoryId}
+              onChange={(e) => setCategory(Number(e.target.value))}
+              className="px-3 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+            >
+              <option value={0}>All products</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {categoryName(c.id)} ({c.product_count ?? 0})
+                </option>
+              ))}
+            </select>
+            {categoryId > 0 && (
+              <button
+                type="button"
+                onClick={() => setCategory(0)}
+                className="text-sm text-(--color-muted) hover:text-(--color-text) hover:underline"
+              >
+                Clear
+              </button>
+            )}
+            {data && (
+              <span className="text-sm text-(--color-muted) ml-auto">
+                {data.total === 1 ? "1 product" : `${data.total} products`}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="bg-(--color-bg-surface) rounded-lg shadow overflow-hidden border border-(--color-border)">
           <table className="min-w-full divide-y divide-(--color-border)">
@@ -167,7 +212,9 @@ export default function ProductsPage() {
                     colSpan={headers.length}
                     className="px-4 py-8 text-center text-(--color-muted) text-sm"
                   >
-                    No products yet. Click "+ New product" to create one.
+                    {categoryId
+                      ? `No products in ${categoryName(categoryId)}.`
+                      : 'No products yet. Click "+ New product" to create one.'}
                   </td>
                 </tr>
               ) : (
@@ -280,208 +327,6 @@ export default function ProductsPage() {
           </div>
         )}
       </div>
-
-      <CategoriesPanel languages={languages} defaultLang={defaultLang} />
-    </div>
-  );
-}
-
-// ── Categories ────────────────────────────────────────────────────────────────
-
-function CategoriesPanel({
-  languages,
-  defaultLang,
-}: {
-  languages: Language[];
-  defaultLang: string;
-}) {
-  const qc = useQueryClient();
-  const { data: categories = [] } = useQuery({
-    queryKey: ["admin", "product-categories"],
-    queryFn: adminApi.listProductCategories,
-  });
-
-  return (
-    <div>
-      <h2 className="text-lg font-semibold mb-3">Categories</h2>
-      <div className="bg-(--color-bg-surface) rounded-lg border border-(--color-border) divide-y divide-(--color-border)">
-        {categories.length === 0 && (
-          <p className="px-4 py-4 text-sm text-(--color-muted)">
-            No categories yet.
-          </p>
-        )}
-        {categories.map((c) => (
-          <CategoryRow
-            key={c.id}
-            category={c}
-            languages={languages}
-            defaultLang={defaultLang}
-            onChanged={() =>
-              qc.invalidateQueries({
-                queryKey: ["admin", "product-categories"],
-              })
-            }
-          />
-        ))}
-        <CategoryRow
-          category={null}
-          languages={languages}
-          defaultLang={defaultLang}
-          onChanged={() =>
-            qc.invalidateQueries({ queryKey: ["admin", "product-categories"] })
-          }
-        />
-      </div>
-    </div>
-  );
-}
-
-function CategoryRow({
-  category,
-  languages,
-  defaultLang,
-  onChanged,
-}: {
-  category: ProductCategory | null;
-  languages: Language[];
-  defaultLang: string;
-  onChanged: () => void;
-}) {
-  const stored = (code: string) =>
-    category?.translations.find((t) => t.lang_code === code);
-  const initial = () =>
-    Object.fromEntries(
-      languages.map((l) => [
-        l.code,
-        { name: stored(l.code)?.name ?? "", slug: stored(l.code)?.slug ?? "" },
-      ]),
-    );
-  const [fields, setFields] =
-    useState<Record<string, { name: string; slug: string }>>(initial);
-  const [error, setError] = useState<string | null>(null);
-  const field = (code: string) => fields[code] ?? { name: "", slug: "" };
-
-  function setName(code: string, name: string) {
-    const cur = field(code);
-    setFields({
-      ...fields,
-      [code]: {
-        name,
-        // auto-slug only while the slug is still derived from the name
-        slug: cur.slug === slugify(cur.name) ? slugify(name) : cur.slug,
-      },
-    });
-  }
-
-  function setSlug(code: string, slug: string) {
-    setFields({
-      ...fields,
-      [code]: {
-        ...field(code),
-        slug: slug.toLowerCase().replace(/[^a-z0-9-]/g, "-"),
-      },
-    });
-  }
-
-  const dirty =
-    !category ||
-    languages.some(
-      (l) =>
-        field(l.code).name !== (stored(l.code)?.name ?? "") ||
-        field(l.code).slug !== (stored(l.code)?.slug ?? ""),
-    );
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const translations = languages
-        .filter((l) => field(l.code).name.trim())
-        .map((l) => {
-          const { name, slug } = field(l.code);
-          return {
-            lang_code: l.code,
-            name: name.trim(),
-            // a name with no Latin letters and no slug typed still saves
-            slug:
-              slug.replace(/(^-+|-+$)/g, "") ||
-              slugify(name) ||
-              `cat-${crypto.randomUUID().slice(0, 8)}`,
-          };
-        });
-      if (category)
-        return adminApi.updateProductCategory(category.id, {
-          ...category,
-          translations,
-        });
-      return adminApi.createProductCategory({
-        sort: 0,
-        translations,
-      });
-    },
-    onSuccess: () => {
-      setError(null);
-      if (!category)
-        setFields(
-          Object.fromEntries(
-            languages.map((l) => [l.code, { name: "", slug: "" }]),
-          ),
-        );
-      onChanged();
-    },
-    onError: (e: Error) => setError(e.message),
-  });
-
-  const del = useMutation({
-    mutationFn: () => adminApi.deleteProductCategory(category!.id),
-    onSuccess: onChanged,
-    onError: (e: Error) => setError(e.message),
-  });
-
-  const hasDefault = !!field(defaultLang).name.trim();
-
-  return (
-    <div className="px-4 py-3">
-      <div className="flex flex-wrap gap-2 items-start">
-        {languages.map((l) => (
-          <div key={l.code} className="flex flex-col gap-1">
-            <input
-              type="text"
-              value={field(l.code).name}
-              onChange={(e) => setName(l.code, e.target.value)}
-              placeholder={
-                category ? `Name (${l.code})` : `New category (${l.code})`
-              }
-              aria-label={`Category name ${l.code}`}
-              className="px-3 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
-            />
-            <input
-              type="text"
-              value={field(l.code).slug}
-              onChange={(e) => setSlug(l.code, e.target.value)}
-              placeholder={`slug (${l.code})`}
-              aria-label={`Category slug ${l.code}`}
-              className="px-3 py-1 border border-(--color-border) rounded text-xs font-mono text-(--color-muted) bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
-            />
-          </div>
-        ))}
-        <button
-          onClick={() => save.mutate()}
-          disabled={!dirty || !hasDefault || save.isPending}
-          className="btn-accent px-3 py-1.5 rounded text-sm disabled:opacity-40"
-        >
-          {category ? "Save" : "Add"}
-        </button>
-        {category && (
-          <button
-            onClick={() => {
-              if (confirm("Delete this category?")) del.mutate();
-            }}
-            className="text-red-600 hover:text-red-800 text-sm"
-          >
-            Delete
-          </button>
-        )}
-      </div>
-      {error && <p className="text-xs text-red-600 mt-1">{error}</p>}
     </div>
   );
 }

@@ -153,10 +153,12 @@ export const adminApi = {
     request<void>(`/admin/articles/${id}`, { method: "DELETE", auth: true }),
 
   // Products
-  listProducts: (page = 1, limit = 20) =>
-    request<PaginatedProducts>(`/admin/products?page=${page}&limit=${limit}`, {
-      auth: true,
-    }),
+  /** categoryId: only that category's products. */
+  listProducts: (page = 1, limit = 20, categoryId?: number) =>
+    request<PaginatedProducts>(
+      `/admin/products?page=${page}&limit=${limit}${categoryId ? `&category=${categoryId}` : ""}`,
+      { auth: true },
+    ),
   getProduct: (id: number) =>
     request<Product>(`/admin/products/${id}`, { auth: true }),
   /** A 502 with the saved product resolves with `shop_warning` set. */
@@ -196,6 +198,13 @@ export const adminApi = {
   },
   listProductCategories: () =>
     request<ProductCategory[]>("/admin/product-categories", { auth: true }),
+  /** Every category's id, in the new order (409 when one was added or
+   *  deleted meanwhile). */
+  reorderProductCategories: (ids: number[]) =>
+    request<{ rebuild_warning?: string } | undefined>(
+      "/admin/product-categories/order",
+      { method: "PUT", body: JSON.stringify({ ids }), auth: true },
+    ),
   createProductCategory: (data: Omit<ProductCategory, "id">) =>
     request<ProductCategory>("/admin/product-categories", {
       method: "POST",

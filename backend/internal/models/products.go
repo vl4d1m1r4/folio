@@ -72,6 +72,9 @@ type ProductCategory struct {
 	ID           int64                        `json:"id"`
 	Sort         int                          `json:"sort"`
 	Translations []ProductCategoryTranslation `json:"translations"`
+	// ProductCount is the number of products in the category (drafts
+	// included); filled by ListProductCategories, ignored on writes.
+	ProductCount int `json:"product_count"`
 }
 
 type PublicProductCategory struct {
