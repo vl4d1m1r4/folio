@@ -328,16 +328,21 @@ export function WysiwygShell({
     await savePatternApi(name, mode, block);
   }
 
-  function insertPattern(pattern: BlockPattern, targetId: string | null) {
+  // What an insert of this pattern would add (also used by the hover preview).
+  function preparePattern(pattern: BlockPattern): AnyBlock {
     const defaultLang =
       languages.find((l) => l.default)?.code ?? languages[0]?.code ?? activeLang;
-    const root = prepareForInsert(pattern.block as AnyBlock, {
+    return prepareForInsert(pattern.block as AnyBlock, {
       targetMode: mode,
       lang: activeLang,
       defaultLang,
       existing: anyBlocks(),
       newId: (t) => uniqueId(t as BlockType),
     });
+  }
+
+  function insertPattern(pattern: BlockPattern, targetId: string | null) {
+    const root = preparePattern(pattern);
     const target = targetId ? findBlock(anyBlocks(), targetId) : null;
     if (target && canReceive(target.type, root.type as BlockType)) {
       const kids = target.children ?? [];
@@ -730,6 +735,16 @@ export function WysiwygShell({
             onRenamePattern={renamePattern}
             onDeletePattern={removePattern}
             onSavePattern={savePattern}
+            patternPreview={{
+              mode,
+              activeLang,
+              themeVars,
+              customCode,
+              navSnapshot: stableNavSnapshot,
+              shopCurrency,
+              categoryNames,
+              prepare: (p) => preparePattern(p) as any,
+            }}
             pageSettingsNode={pageSettingsNode}
             catalogEnabled={catalogEnabled}
             commerceEnabled={commerceEnabled}

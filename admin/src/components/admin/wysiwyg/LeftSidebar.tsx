@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   BlockType,
   HomeBlock,
@@ -9,6 +9,7 @@ import type {
 import { BLOCK_LABELS } from "../blockShared";
 import { isPatternUsable } from "./blockTree";
 import { SavePatternForm } from "./SavePatternForm";
+import { PatternPreview, type PatternPreviewInputs } from "./PatternPreview";
 
 type AnyBlock = (HomeBlock | PageBlock) & { children?: AnyBlock[] };
 
@@ -47,6 +48,8 @@ interface LeftSidebarProps {
   onRenamePattern: (id: string, name: string) => Promise<void>;
   onDeletePattern: (id: string) => Promise<void>;
   onSavePattern: (block: AnyBlock, name: string) => Promise<void>;
+  /** What the hover preview of a saved pattern needs to render it */
+  patternPreview?: PatternPreviewInputs;
 }
 
 // ── Palette groups ────────────────────────────────────────────────────────────
@@ -265,6 +268,7 @@ export function LeftSidebar({
   onRenamePattern,
   onDeletePattern,
   onSavePattern,
+  patternPreview,
 }: LeftSidebarProps) {
   const tabs: { id: "add" | "layers" | "page"; label: string }[] = [
     { id: "add", label: "Add" },
@@ -272,8 +276,11 @@ export function LeftSidebar({
     ...(mode === "page" ? [{ id: "page" as const, label: "Page" }] : []),
   ];
 
+  const rootRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="w-64 shrink-0 bg-(--color-bg) border-r border-(--color-border) flex flex-col overflow-hidden">
+    <div
+      ref={rootRef}
+      className="w-64 shrink-0 bg-(--color-bg) border-r border-(--color-border) flex flex-col overflow-hidden">
       {/* Language switcher (multi-lang) */}
       {languages.length > 1 && (
         <div className="flex flex-wrap gap-1 px-3 py-2 border-b border-(--color-border) bg-(--color-bg-surface)">
@@ -344,6 +351,12 @@ export function LeftSidebar({
             onInsertPattern={onInsertPattern}
             onRenamePattern={onRenamePattern}
             onDeletePattern={onDeletePattern}
+            previewInputs={patternPreview}
+            // The canvas's visible height: this column spans the editor, and
+            // the canvas pads 32px above and below its content.
+            getViewportHeight={() =>
+              Math.max((rootRef.current?.clientHeight ?? 900) - 64, 320)
+            }
           />
         )}
         {activeTab === "layers" && (
@@ -383,7 +396,11 @@ function AddTab({
   onInsertPattern,
   onRenamePattern,
   onDeletePattern,
+  previewInputs,
+  getViewportHeight,
 }: {
+  previewInputs?: PatternPreviewInputs;
+  getViewportHeight: () => number;
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
   commerceEnabled: boolean;
@@ -396,6 +413,34 @@ function AddTab({
   onDeletePattern: (id: string) => Promise<void>;
 }) {
   const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled };
+  // The hover preview: opens 250ms after hover or focus, at once when another
+  // tile's preview is already showing; one at a time.
+  const [preview, setPreview] = useState<{
+    pattern: BlockPattern;
+    rect: DOMRect;
+  } | null>(null);
+  const openRef = useRef(false);
+  const timer = useRef<number>(0);
+  openRef.current = preview !== null;
+  const showPreview = (pattern: BlockPattern, rect: DOMRect) => {
+    window.clearTimeout(timer.current);
+    if (openRef.current) setPreview({ pattern, rect });
+    else
+      timer.current = window.setTimeout(
+        () => setPreview({ pattern, rect }),
+        250,
+      );
+  };
+  const hidePreview = () => {
+    window.clearTimeout(timer.current);
+    setPreview(null);
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    // A drag, a click or a pattern that vanished closes it.
+    if (preview && !patterns.some((p) => p.id === preview.pattern.id))
+      setPreview(null);
+  }, [patterns, preview]);
   const visibleGroups = PALETTE.filter((g) => groupVisible(g, ctx));
   const usable = patterns.filter((p) =>
     isPatternUsable(p.block, (t) => allowedAtTop(t, ctx)),
@@ -417,10 +462,20 @@ function AddTab({
                 onInsert={onInsertPattern}
                 onRename={onRenamePattern}
                 onDelete={onDeletePattern}
+                onPreview={previewInputs ? showPreview : undefined}
+                onPreviewEnd={hidePreview}
               />
             ))}
           </div>
         </div>
+      )}
+      {preview && previewInputs && (
+        <PatternPreview
+          pattern={preview.pattern}
+          anchorRect={preview.rect}
+          viewportHeight={getViewportHeight()}
+          {...previewInputs}
+        />
       )}
       {visibleGroups.map((group) => (
         <div key={group.label}>
@@ -542,6 +597,17 @@ function PaletteItem({
         }}
         className="flex flex-col items-center gap-1.5 p-2.5 border border-(--color-border) rounded cursor-grab hover:border-(--color-accent) hover:bg-(--color-bg-surface) transition-colors select-none"
         title={`Drag or click to add ${label}`}
+        {...(patternId
+          ? {
+              tabIndex: 0,
+              onKeyDown: (e: React.KeyboardEvent) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onAddBlock(type);
+                }
+              },
+            }
+          : {})}
       >
         <span className="text-(--color-muted)">{icon}</span>
         <span className="text-[11px] text-(--color-text) font-medium text-center leading-tight break-words max-w-full">
@@ -569,7 +635,11 @@ function PatternTile({
   onInsert,
   onRename,
   onDelete,
+  onPreview,
+  onPreviewEnd,
 }: {
+  onPreview?: (pattern: BlockPattern, rect: DOMRect) => void;
+  onPreviewEnd: () => void;
   pattern: BlockPattern;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
@@ -619,7 +689,17 @@ function PatternTile({
   const actionClass =
     "p-1 rounded bg-(--color-bg) border border-(--color-border) text-(--color-muted)";
   return (
-    <div className="relative group" title={error ?? undefined}>
+    <div
+      className="relative group"
+      title={error ?? undefined}
+      onMouseEnter={(e) => onPreview?.(pattern, e.currentTarget.getBoundingClientRect())}
+      onMouseLeave={onPreviewEnd}
+      onFocus={(e) => onPreview?.(pattern, e.currentTarget.getBoundingClientRect())}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onPreviewEnd();
+      }}
+      onPointerDown={onPreviewEnd}
+    >
       <PaletteItem
         type={pattern.block.type as BlockType}
         icon={<BlockTypeIcon type={pattern.block.type as BlockType} size={18} />}
