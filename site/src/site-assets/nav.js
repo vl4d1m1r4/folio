@@ -98,4 +98,30 @@ document.addEventListener("DOMContentLoaded", () => {
       if (chevron) chevron.style.transform = isOpen ? "" : "rotate(180deg)";
     });
   });
+
+  // ── Sub-navigation block, expand mode ────────────────────────────────────────
+  // The server renders every child visible; collapsing is done here so the
+  // links stay reachable without JavaScript.
+  document.querySelectorAll('[data-subnav="expand"]').forEach((root) => {
+    root.classList.add("folio-subnav--js");
+    root.querySelectorAll("li.folio-subnav-item.has-children").forEach((li) => {
+      const kids = li.querySelector(":scope > .folio-subnav-children");
+      const toggles = li.querySelectorAll(":scope > .folio-subnav-toggle");
+      if (!kids || !toggles.length) return;
+      const chevron = li.querySelector(":scope > .folio-subnav-toggle [data-chevron]");
+      const sync = (open) => {
+        kids.hidden = !open;
+        li.classList.toggle("is-open", open);
+        toggles.forEach((t) => {
+          t.hidden = false;
+          t.setAttribute("aria-expanded", open ? "true" : "false");
+        });
+        if (chevron) chevron.style.transform = open ? "rotate(180deg)" : "";
+      };
+      sync(li.classList.contains("is-open"));
+      toggles.forEach((t) =>
+        t.addEventListener("click", () => sync(kids.hidden)),
+      );
+    });
+  });
 });

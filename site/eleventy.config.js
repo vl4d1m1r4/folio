@@ -8,6 +8,7 @@ import { mediaImage } from "./lib/mediaImage.js";
 import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
 import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
+import { navItems } from "./lib/navTree.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -175,6 +176,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("shopStrings", shopStrings);
   eleventyConfig.addFilter("moneyFormat", moneyFormat);
   eleventyConfig.addFilter("regionNames", regionNames);
+  eleventyConfig.addFilter("navItems", navItems);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   eleventyConfig.addFilter("searchIndex", searchIndex);
   eleventyConfig.addFilter("searchStrings", searchStrings);
