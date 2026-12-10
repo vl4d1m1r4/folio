@@ -767,11 +767,13 @@ export function WysiwygShell({
           onContentChange={handleContentChange}
           onPaletteDrop={(type, targetId, patternId) => {
             setPaletteDragType(null);
-            const pattern = patternId
-              ? patterns.find((p) => p.id === patternId)
-              : undefined;
-            if (pattern) insertPattern(pattern, targetId);
-            else addBlock(type, targetId);
+            if (patternId) {
+              // A pattern deleted mid-drag inserts nothing.
+              const pattern = patterns.find((p) => p.id === patternId);
+              if (pattern) insertPattern(pattern, targetId);
+              return;
+            }
+            addBlock(type, targetId);
           }}
           paletteDragType={paletteDragType}
           onDelete={handleDelete}

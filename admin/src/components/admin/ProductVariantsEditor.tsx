@@ -6,6 +6,7 @@ import type {
   StockRow,
 } from "../../api/types";
 import { parsePriceInput, priceToInput, VAT_OPTIONS } from "../../utils/price";
+import { randomId } from "../../utils/randomId";
 
 interface Props {
   languages: Language[];
@@ -246,7 +247,7 @@ export function ProductVariantsEditor({
   function addOption() {
     apply([
       ...options,
-      { key: crypto.randomUUID(), sort: options.length, names: {}, values: [] },
+      { key: randomId(36), sort: options.length, names: {}, values: [] },
     ]);
   }
 
@@ -255,7 +256,7 @@ export function ProductVariantsEditor({
     updateOption(i, {
       values: [
         ...o.values,
-        { key: crypto.randomUUID(), sort: o.values.length, labels: {} },
+        { key: randomId(36), sort: o.values.length, labels: {} },
       ],
     });
   }

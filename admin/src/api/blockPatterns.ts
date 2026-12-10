@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { randomId } from "../utils/randomId";
 import { adminApi } from "./client";
 import type { BlockPattern, HomeBlock, PageBlock } from "./types";
 import type { AnyBlock } from "../components/admin/wysiwyg/blockUtils";
@@ -39,7 +40,7 @@ export function useBlockPatterns(): {
       mutate((list) => [
         ...list,
         {
-          id: `pat-${crypto.randomUUID().slice(0, 12)}`,
+          id: `pat-${randomId(12)}`,
           name,
           mode,
           created_at: new Date().toISOString(),

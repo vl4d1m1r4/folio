@@ -5,6 +5,7 @@ import { adminApi } from "../../api/client";
 import type { Language, ProductCategory } from "../../api/types";
 import { ProductsTabs } from "../../components/admin/ProductsTabs";
 import { WarningNotice } from "../../components/admin/shopShared";
+import { randomId } from "../../utils/randomId";
 
 const QUERY_KEY = ["admin", "product-categories"];
 
@@ -410,7 +411,7 @@ function CategoryPanel({
             slug:
               slug.replace(/(^-+|-+$)/g, "") ||
               slugify(name) ||
-              `cat-${crypto.randomUUID().slice(0, 8)}`,
+              `cat-${randomId(8)}`,
           };
         });
       const res = category

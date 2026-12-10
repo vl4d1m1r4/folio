@@ -224,8 +224,8 @@ function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
 
 /**
  * Whether the palette offers `type` in this builder, i.e. whether a block of
- * that type may stand at the top level. Types outside every group (and the
- * presets, which expand into trees) are never offered.
+ * that type may stand at the top level. Types outside every group (unknown or
+ * legacy types) are allowed; the presets, which expand into trees, are not.
  */
 export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
   if (type.startsWith("preset-")) return false;
@@ -236,6 +236,10 @@ export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
   if (groups.length === 0) return true;
   return groups.some((g) => groupVisible(g, ctx));
 }
+
+const IS_MAC =
+  typeof navigator !== "undefined" &&
+  /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -661,6 +665,9 @@ function PatternTile({
         await onRename(pattern.id, name);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Could not rename");
+        // Keep the editor open so the name can be fixed.
+        done.current = false;
+        return;
       }
     }
     setEditing(false);
@@ -669,6 +676,7 @@ function PatternTile({
   if (editing) {
     return (
       <div className="p-1.5 border border-(--color-accent) rounded">
+        {error && <p className="mb-1 text-[11px] text-red-500">{error}</p>}
         <input
           autoFocus
           value={draft}
@@ -691,7 +699,6 @@ function PatternTile({
   return (
     <div
       className="relative group"
-      title={error ?? undefined}
       onMouseEnter={(e) => onPreview?.(pattern, e.currentTarget.getBoundingClientRect())}
       onMouseLeave={onPreviewEnd}
       onFocus={(e) => {
@@ -714,7 +721,7 @@ function PatternTile({
         onEndDrag={onEndDrag}
         onAddBlock={() => onInsert(pattern)}
       />
-      <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
         <button
           type="button"
           title="Rename pattern"
@@ -752,6 +759,7 @@ function PatternTile({
           <TrashIcon size={10} />
         </button>
       </div>
+      {error && <p className="mt-0.5 px-1 text-[11px] text-red-500">{error}</p>}
     </div>
   );
 }
@@ -1028,7 +1036,7 @@ function LayerRow({
               e.stopPropagation();
               onDuplicate(block.id);
             }}
-            title="Duplicate (Ctrl+D)"
+            title={`Duplicate (${IS_MAC ? "\u2318D" : "Ctrl+D"})`}
             className={`opacity-0 group-hover:opacity-100 p-1 rounded transition-opacity ${
               isSelected
                 ? "text-white/80 hover:text-white"
