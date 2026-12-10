@@ -2,15 +2,17 @@
 permalink: /index.html
 eleventyExcludeFromCollections: true
 ---
+{%- set _def = config.languages | selectattr("default") | first -%}
+{%- set _home = _def.code if _def else config.languages[0].code -%}
 <!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="refresh" content="0; url=/{{ config.languages[0].code }}/" />
-    <link rel="canonical" href="/{{ config.languages[0].code }}/" />
+    <meta http-equiv="refresh" content="0; url=/{{ _home }}/" />
+    <link rel="canonical" href="/{{ _home }}/" />
     <title>Redirecting…</title>
   </head>
   <body>
-    <script>window.location.replace("/{{ config.languages[0].code }}/");</script>
+    <script>window.location.replace("/{{ _home }}/");</script>
   </body>
 </html>
