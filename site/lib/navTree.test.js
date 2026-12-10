@@ -65,3 +65,26 @@ test("navItems tolerates missing input", () => {
   assert.deepEqual(navItems(undefined, "mk", "/mk/"), []);
   assert.equal(navItems([{ type: "page", label: "x", url: "/x/" }], "mk", undefined)[0].current, false);
 });
+
+test("unresolved page link has no href and is never current", () => {
+  const items = navItems(
+    [{ type: "group", label: "G", children: [{ type: "page", label: "P", url: "" }] }],
+    "mk",
+    "/mk/",
+  );
+  assert.equal(items[0].children[0].href, null);
+  assert.equal(items[0].children[0].current, false);
+  assert.equal(items[0].open, false);
+});
+
+test("a current parent with children is open", () => {
+  const items = navItems(
+    [{ type: "page", label: "P", url: "/p/", children: [{ type: "page", label: "C", url: "/c/" }] },
+     { type: "page", label: "Q", url: "/q/" }],
+    "mk",
+    "/mk/p/",
+  );
+  assert.equal(items[0].current, true);
+  assert.equal(items[0].open, true);
+  assert.equal(items[1].open, false);
+});

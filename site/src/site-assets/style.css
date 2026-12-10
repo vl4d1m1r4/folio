@@ -1389,3 +1389,9 @@ html.folio-drawer-open {
 .folio-search-more[hidden] {
     display: none;
 }
+
+/* Collapsed sub-navigation: custom CSS setting display must not defeat [hidden]. */
+.folio-subnav-children[hidden],
+.folio-subnav-toggle[hidden] {
+  display: none !important;
+}

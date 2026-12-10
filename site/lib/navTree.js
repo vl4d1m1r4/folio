@@ -22,7 +22,7 @@ export function navItems(links, lang, pageUrl) {
       const divider = l.type === "divider";
       const external = l.type === "external";
       let href = null;
-      if (l.type === "builtin" || l.type === "page") href = "/" + lang + (l.url || "");
+      if (l.type === "builtin" || l.type === "page") href = l.url ? "/" + lang + l.url : null;
       else if (external) href = l.url || null;
       const label = (l.labels && l.labels[lang]) || l.label || "";
       const children = build(l.children);
@@ -34,7 +34,7 @@ export function navItems(links, lang, pageUrl) {
         isGroup,
         divider,
         current,
-        open: children.some((c) => c.current || c.open),
+        open: children.length > 0 && (current || children.some((c) => c.current || c.open)),
         children,
       };
     });

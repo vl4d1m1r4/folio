@@ -180,6 +180,7 @@ export function buildSrcdoc(
     .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
     button.folio-subnav-toggle:not([data-wysiwyg-id]) { pointer-events: auto; }
+    .folio-subnav-children[hidden], .folio-subnav-toggle[hidden] { display: none !important; }
     .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
   </style>
 </head>
@@ -2394,10 +2395,13 @@ function navBlockHtml(
 
       const childHtml = renderLinks.length
         ? renderLinks
-            .map(
-              (ch) =>
-                `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}">${escHtml(ch.label)}</a>`,
-            )
+            .filter((ch) => (ch as any).type !== "divider")
+            .map((ch) => {
+              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}`;
+              return (ch as any).type === "group"
+                ? `<span style="${st}">${escHtml(ch.label)}</span>`
+                : `<a href="#" style="${st}">${escHtml(ch.label)}</a>`;
+            })
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
