@@ -164,3 +164,36 @@ func TestSetSettingIfFresh_EmptyStamp(t *testing.T) {
 		t.Errorf("empty stamp should always succeed, got %v", err)
 	}
 }
+
+func TestSettingsStamp_IgnoresBlockPatterns(t *testing.T) {
+	database := openTestDB(t)
+	repo := models.NewRepository(database)
+	ctx := context.Background()
+
+	if err := repo.SetSettingIfFresh(ctx, "home_sections", "[]", ""); err != nil {
+		t.Fatalf("set home_sections: %v", err)
+	}
+	stamp, err := repo.GetSettingsMaxUpdatedAt(ctx)
+	if err != nil {
+		t.Fatalf("stamp: %v", err)
+	}
+
+	if _, err := database.ExecContext(ctx,
+		`INSERT INTO site_settings (key, value, updated_at)
+		 VALUES ('block_patterns', '[]', '2999-01-01 00:00:00')
+		 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
+	); err != nil {
+		t.Fatalf("set block_patterns: %v", err)
+	}
+
+	got, err := repo.GetSettingsMaxUpdatedAt(ctx)
+	if err != nil {
+		t.Fatalf("stamp after: %v", err)
+	}
+	if got != stamp {
+		t.Errorf("stamp moved: got %q, want %q", got, stamp)
+	}
+	if err := repo.SetSettingIfFresh(ctx, "home_sections", "[1]", stamp); err != nil {
+		t.Errorf("save with old stamp: %v", err)
+	}
+}

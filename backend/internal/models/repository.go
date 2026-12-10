@@ -741,11 +741,15 @@ func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// blockPatternsKey holds the editor's saved block patterns. They are editor
+// data, saved mid-edit, so they must not make a builder's save stale.
+const blockPatternsKey = "block_patterns"
+
 // GetSettingsMaxUpdatedAt returns MAX(updated_at) across all site_settings rows
-// as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
+// (except block_patterns) as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
 func (r *Repository) GetSettingsMaxUpdatedAt(ctx context.Context) (string, error) {
 	var ns sql.NullString
-	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns)
+	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns)
 	if err != nil {
 		return "", err
 	}
@@ -764,7 +768,7 @@ func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpd
 
 	if knownUpdatedAt != "" {
 		var ns sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns); err != nil {
 			return err
 		}
 		if ns.String != knownUpdatedAt {

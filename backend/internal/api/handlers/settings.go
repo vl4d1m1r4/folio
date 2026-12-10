@@ -48,6 +48,7 @@ var settingsKeys = []string{
 	"languages",
 	"ui_strings",
 	"custom_code",
+	"block_patterns",
 	"shop",
 	"product_sections",
 	"product_card",
