@@ -13,9 +13,15 @@ import {
   AlignRightIcon,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
+import { translatedField, usesTranslations } from "./blockText";
+import type { BuilderMode } from "./blockText";
 
 interface ButtonInspectorProps {
   config: Record<string, unknown>;
+  translations?: Record<string, Record<string, unknown>>;
+  mode: BuilderMode;
+  activeLang: string;
+  onTransChange: (key: string, value: string) => void;
   onConfigChange: (key: string, value: unknown) => void;
   themeColors?: Record<string, string>;
 }
@@ -52,9 +58,21 @@ const TARGET_OPTIONS = [
 
 export function ButtonInspector({
   config: c,
+  translations,
+  mode,
+  activeLang,
   onConfigChange,
+  onTransChange,
   themeColors,
 }: ButtonInspectorProps) {
+  // The label is text: per language in the builders that translate text.
+  const label =
+    (translatedField({ config: c, translations }, mode, activeLang, "label") as
+      string | undefined) ?? "";
+  const setLabel = (v: string) =>
+    usesTranslations(mode)
+      ? onTransChange("label", v)
+      : onConfigChange("label", v);
   return (
     <div>
       <div className="px-4 py-3 border-b border-(--color-border) bg-(--color-bg-surface)">
@@ -69,8 +87,8 @@ export function ButtonInspector({
           <p className={sLabel}>Label</p>
           <input
             type="text"
-            value={(c.label as string) ?? ""}
-            onChange={(e) => onConfigChange("label", e.target.value)}
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
             placeholder="Button text..."
             className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
           />

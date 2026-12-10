@@ -5,6 +5,7 @@
 import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
 import { translatedField } from "./blockText";
+import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
 
@@ -484,7 +485,7 @@ function blockToHtmlInner(
     case "video":
       return videoToHtml(block, activeLang, mode);
     case "button":
-      return buttonToHtml(block);
+      return buttonToHtml(block, activeLang, mode);
     case "contact-form":
       return contactFormToHtml(block, activeLang, mode);
     case "rich-text":
@@ -1966,9 +1967,9 @@ function textToHtml(
 
 // ── Button ─────────────────────────────────────────────────────────────────────
 
-function buttonToHtml(block: RenderBlock): string {
+function buttonToHtml(block: RenderBlock, lang: string, mode: BuilderMode): string {
   const c = block.config;
-  const label = (c.label as string) || "Button";
+  const label = (translatedField(block, mode, lang, "label") as string) || "Button";
   const href = (c.href as string) || "#";
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
