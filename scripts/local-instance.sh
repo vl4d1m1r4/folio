@@ -3,6 +3,9 @@
 # Never touches backend/blog.db or the default dev port 8080, and ignores .env.
 # Also runs the commerce service on FOLIO_LOCAL_COMMERCE_PORT (default 18090);
 # FOLIO_LOCAL_COMMERCE=0 starts Folio without it (blog-only / catalog-only).
+# FOLIO_LOCAL_DIR (default .local, relative to the repo) and FOLIO_LOCAL_PORT
+# run a second instance side by side, e.g. FOLIO_LOCAL_DIR=.local-dma
+# FOLIO_LOCAL_PORT=18180 FOLIO_LOCAL_COMMERCE=0 (each with its own data).
 #
 # Usage: scripts/local-instance.sh start|stop|reset|rebuild
 #        scripts/local-instance.sh api <METHOD> <path> [json-body]
@@ -10,7 +13,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LOCAL="$ROOT/.local"
+LOCAL="${FOLIO_LOCAL_DIR:-.local}"
+case "$LOCAL" in /*) ;; *) LOCAL="$ROOT/$LOCAL" ;; esac
 PORT="${FOLIO_LOCAL_PORT:-18080}"
 BASE="http://localhost:$PORT"
 ADMIN_USER="admin"
@@ -182,7 +186,7 @@ cmd_stop() {
   stop_pid "$COMMERCE_PIDFILE"
 }
 
-# reset removes everything under .local/, the commerce DB included.
+# reset removes everything under the instance folder, the commerce DB included.
 cmd_reset() {
   cmd_stop
   rm -rf "$LOCAL"

@@ -36,3 +36,4 @@ Thumbs.db
 
 # Local isolated instance (scripts/local-instance.sh)
 .local/
+.local-*/
