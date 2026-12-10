@@ -18,7 +18,11 @@
 {%- if _gSource === "featured" -%}
   {%- set _gridArticles = _allArticles | selectattr("is_featured") | list -%}
 {%- elif _gSource === "tag" and _gTagFilter -%}
-  {%- set _gridArticles = _allArticles | selectattr("tag", _gTagFilter) | list -%}
+  {#- selectattr ignores a test argument: filter in a loop (push, as a set would not leave it). -#}
+  {%- set _gridArticles = [] -%}
+  {%- for _a in _allArticles -%}
+    {%- if _a.tag === _gTagFilter -%}{%- set _gridArticles = (_gridArticles.push(_a), _gridArticles) -%}{%- endif -%}
+  {%- endfor -%}
 {%- else -%}
   {%- set _gridArticles = _allArticles -%}
 {%- endif -%}
