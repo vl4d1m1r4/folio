@@ -743,7 +743,7 @@ export function WysiwygShell({
               navSnapshot: stableNavSnapshot,
               shopCurrency,
               categoryNames,
-              prepare: (p) => preparePattern(p) as any,
+              prepare: preparePattern,
             }}
             pageSettingsNode={pageSettingsNode}
             catalogEnabled={catalogEnabled}

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { BlockPattern, CustomCode } from "../../../api/types";
 import {
@@ -62,7 +62,6 @@ export function PatternPreview({
         categoryNames,
       ),
     // One build per shown pattern; the panel closes before inputs change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [pattern.id],
   );
   const send = () =>
@@ -72,16 +71,30 @@ export function PatternPreview({
     );
   useEffect(send, [viewportHeight]);
 
+  // The iframe reports where its blocks end (the canvas's own message), so the
+  // panel can fit short content instead of leaving blank space.
+  const [contentHeight, setContentHeight] = useState(PANEL_H);
+  useEffect(() => {
+    function onMessage(e: MessageEvent) {
+      if (e.source !== iframeRef.current?.contentWindow) return;
+      if (e.data?.type === "height" && typeof e.data.value === "number")
+        setContentHeight(e.data.value * (PANEL_W / FRAME_W));
+    }
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+  const panelH = Math.min(Math.ceil(contentHeight), PANEL_H);
+
   const scale = PANEL_W / FRAME_W;
   const left = Math.min(anchorRect.right + 8, window.innerWidth - PANEL_W - 8);
   const top = Math.max(
     8,
-    Math.min(anchorRect.top, window.innerHeight - PANEL_H - 8),
+    Math.min(anchorRect.top, window.innerHeight - panelH - 8),
   );
   return createPortal(
     <div
       className="fixed z-50 overflow-hidden rounded-md border border-(--color-border) bg-white shadow-xl pointer-events-none"
-      style={{ left, top, width: PANEL_W, height: PANEL_H }}
+      style={{ left, top, width: PANEL_W, height: panelH }}
       role="img"
       aria-label={`Preview of ${pattern.name}`}
     >

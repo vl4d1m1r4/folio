@@ -694,7 +694,12 @@ function PatternTile({
       title={error ?? undefined}
       onMouseEnter={(e) => onPreview?.(pattern, e.currentTarget.getBoundingClientRect())}
       onMouseLeave={onPreviewEnd}
-      onFocus={(e) => onPreview?.(pattern, e.currentTarget.getBoundingClientRect())}
+      onFocus={(e) => {
+        // Keyboard focus only: a click focuses the tile, and must not reopen
+        // the preview it just closed.
+        if (e.target.matches(":focus-visible"))
+          onPreview?.(pattern, e.currentTarget.getBoundingClientRect());
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onPreviewEnd();
       }}
@@ -717,6 +722,7 @@ function PatternTile({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation();
+            onPreviewEnd();
             setDraft(pattern.name);
             setError(null);
             done.current = false;
@@ -733,6 +739,7 @@ function PatternTile({
           onPointerDown={(e) => e.stopPropagation()}
           onClick={async (e) => {
             e.stopPropagation();
+            onPreviewEnd();
             if (!confirm(`Delete the pattern "${pattern.name}"?`)) return;
             try {
               await onDelete(pattern.id);
