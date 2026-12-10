@@ -282,6 +282,14 @@ export interface CustomCode {
   site_html: string;
 }
 
+export interface BlockPattern {
+  id: string;
+  name: string;
+  mode: "home" | "page" | "article" | "product";
+  created_at: string;
+  block: HomeBlock | PageBlock;
+}
+
 export interface AllSettings {
   site: SiteSettingsData | null;
   theme: ThemeSettings | null;
@@ -300,6 +308,8 @@ export interface AllSettings {
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
   email_status: { provider: string; configured: boolean } | null;
+  /** Saved block patterns. Writes never move settings_updated_at. */
+  block_patterns?: BlockPattern[] | null;
   /** Global version stamp for optimistic concurrency. Returned by GET, sent back on PUT. */
   settings_updated_at?: string;
 }
