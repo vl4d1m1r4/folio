@@ -116,12 +116,12 @@ export function prepareForInsert<T extends TreeBlock>(
     : copy;
 }
 
-function childAllowed(parent: string, child: string): boolean {
-  if (parent === "article-grid" || parent === "article-card")
-    return child === "article-card" || child.startsWith("article-");
-  if (parent === "product-grid" || parent === "product-card")
-    return child === "product-card" || child.startsWith("product-");
-  return false;
+type Family = "article" | "product";
+
+function familyOf(type: string): Family | null {
+  if (type === "article-grid" || type === "article-card") return "article";
+  if (type === "product-grid" || type === "product-card") return "product";
+  return null;
 }
 
 /** Whether a saved pattern can be inserted given the builder's palette rules. */
@@ -130,13 +130,24 @@ export function isPatternUsable(
   allowedAtTop: (type: string) => boolean,
 ): boolean {
   if (!allowedAtTop(block.type)) return false;
-  const check = (parent: TreeBlock): boolean =>
+  const check = (parent: TreeBlock, family: Family | null): boolean =>
     (parent.children ?? []).every((c) => {
-      const ok =
-        parent.type === "container" || parent.type === "slideshow"
-          ? allowedAtTop(c.type)
-          : childAllowed(parent.type, c.type);
-      return ok && check(c);
+      let childFamily: Family | null;
+      if (family) {
+        // Inside a grid or card: a container (keeping the family) or a family
+        // block, but never a nested grid.
+        const ok =
+          c.type === "container" ||
+          (c.type.startsWith(`${family}-`) && c.type !== `${family}-grid`);
+        if (!ok) return false;
+        childFamily = c.type === "container" ? family : familyOf(c.type);
+      } else if (parent.type === "container" || parent.type === "slideshow") {
+        if (!allowedAtTop(c.type)) return false;
+        childFamily = familyOf(c.type);
+      } else {
+        return false;
+      }
+      return check(c, childFamily);
     });
-  return check(block);
+  return check(block, familyOf(block.type));
 }

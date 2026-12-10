@@ -128,3 +128,25 @@ test("isPatternUsable follows the palette rules at the top and nesting inside gr
   const allowGrid = (t: string) => t === "product-grid" || allowed(t);
   assert.equal(isPatternUsable(grid, allowGrid), true);
 });
+
+test("isPatternUsable allows card containers inside a family and rejects nested grids", () => {
+  const allowed = (t: string) =>
+    !t.startsWith("product-") && !t.startsWith("article-");
+  const allowGrids = (t: string) =>
+    t === "product-grid" || t === "article-grid" || allowed(t);
+  for (const f of ["product", "article"]) {
+    const grid = b("g", `${f}-grid`, {
+      children: [
+        b("c", `${f}-card`, {
+          children: [
+            b("i", `${f}-image`),
+            b("k", "container", { children: [b("t", `${f}-title`)] }),
+          ],
+        }),
+      ],
+    });
+    assert.equal(isPatternUsable(grid, allowGrids), true);
+  }
+  const bad = b("c", "article-card", { children: [b("g", "article-grid")] });
+  assert.equal(isPatternUsable(bad, (t) => t !== "x"), false);
+});
