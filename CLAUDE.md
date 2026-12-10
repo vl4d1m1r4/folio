@@ -36,7 +36,7 @@ Commerce: `cd commerce && go vet ./... && go test -race ./...` (a separate Go mo
 
 `scripts/local-instance.sh start|stop|reset|rebuild|api|sql` runs an isolated instance on :18080 under `.local/` (own DB, uploads and site build; login `admin` / `local-admin`; `api <METHOD> <path> [json]` makes authenticated calls). It also starts commerce on :18090 (secret in `.local/commerce_secret`, log in `.local/commerce.log`) unless `FOLIO_LOCAL_COMMERCE=0`. It never touches `backend/blog.db` or :8080. Build `admin` first so `/admin` works.
 
-Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint and there are no admin tests. Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
+Admin: `npm run build` runs `tsc -b`, which is the only type check/lint step. There is no ESLint. `npm test` runs `node --test` on `admin/tests/` (pure helpers only, no component tests). Site: `npm test` (`node --test`) runs the unit tests in `site/lib/`.
 
 Site: `npm run build` builds Tailwind CSS and then Eleventy. The build fetches all its data from a running backend (`BACKEND_URL`, default `http://localhost:8080`), so start the backend first.
 
