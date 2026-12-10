@@ -38,6 +38,7 @@ interface CanvasProps {
   onPaletteDrop: (type: BlockType, targetId: string | null) => void;
   paletteDragType: BlockType | null;
   onDelete: () => void;
+  onDuplicate: () => void;
   onMoveToContainer: (fromId: string, containerId: string) => void;
   onMoveToRoot: (fromId: string) => void;
   articleCtx?: ArticleCtx;
@@ -66,6 +67,7 @@ export function Canvas({
   onPaletteDrop,
   paletteDragType,
   onDelete,
+  onDuplicate,
   onMoveToContainer,
   onMoveToRoot,
   articleCtx,
@@ -270,6 +272,7 @@ export function Canvas({
         onContentChange(msg.id, msg.html);
       }
       if (msg.type === "deleteSelected") onDelete();
+      if (msg.type === "duplicateSelected") onDuplicate();
       if (msg.type === "moveToContainer")
         onMoveToContainer(msg.fromId, msg.containerId);
       if (msg.type === "moveToRoot") onMoveToRoot(msg.fromId);
@@ -303,6 +306,7 @@ export function Canvas({
     onReorder,
     onContentChange,
     onDelete,
+    onDuplicate,
     onMoveToContainer,
     onMoveToRoot,
     onPaletteDrop,

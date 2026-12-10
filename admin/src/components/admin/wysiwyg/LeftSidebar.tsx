@@ -24,6 +24,7 @@ interface LeftSidebarProps {
   onRemoveBlock: (id: string) => void;
   onToggleVisibility: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  onDuplicate: (id: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
@@ -207,6 +208,7 @@ export function LeftSidebar({
   onRemoveBlock,
   onToggleVisibility,
   onRename,
+  onDuplicate,
   onReorder,
   onStartDrag,
   onEndDrag,
@@ -301,6 +303,7 @@ export function LeftSidebar({
             onRemove={onRemoveBlock}
             onToggleVisibility={onToggleVisibility}
             onRename={onRename}
+            onDuplicate={onDuplicate}
             onReorder={onReorder}
             collapsedIds={collapsedIds}
             onToggleCollapsed={onToggleCollapsed}
@@ -480,6 +483,7 @@ function LayersTab({
   onRemove,
   onToggleVisibility,
   onRename,
+  onDuplicate,
   onReorder,
   collapsedIds,
   onToggleCollapsed,
@@ -491,6 +495,7 @@ function LayersTab({
   onRemove: (id: string) => void;
   onToggleVisibility: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  onDuplicate: (id: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
@@ -522,6 +527,7 @@ function LayersTab({
           onRemove={onRemove}
           onToggleVisibility={onToggleVisibility}
           onRename={onRename}
+          onDuplicate={onDuplicate}
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
@@ -540,6 +546,7 @@ function LayerRow({
   onRemove,
   onToggleVisibility,
   onRename,
+  onDuplicate,
   onReorder,
   collapsedIds,
   onToggleCollapsed,
@@ -552,6 +559,7 @@ function LayerRow({
   onRemove: (id: string) => void;
   onToggleVisibility: (id: string) => void;
   onRename: (id: string, name: string) => void;
+  onDuplicate: (id: string) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
@@ -725,6 +733,23 @@ function LayerRow({
             {block.visible ? <EyeIcon size={12} /> : <EyeOffIcon size={12} />}
           </button>
 
+          {/* Duplicate */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDuplicate(block.id);
+            }}
+            title="Duplicate (Ctrl+D)"
+            className={`opacity-0 group-hover:opacity-100 p-1 rounded transition-opacity ${
+              isSelected
+                ? "text-white/80 hover:text-white"
+                : "text-(--color-muted) hover:text-(--color-text)"
+            }`}
+          >
+            <DuplicateIcon size={12} />
+          </button>
+
           {/* Delete */}
           <button
             type="button"
@@ -764,6 +789,7 @@ function LayerRow({
           onRemove={onRemove}
           onToggleVisibility={onToggleVisibility}
           onRename={onRename}
+          onDuplicate={onDuplicate}
           onReorder={onReorder}
           collapsedIds={collapsedIds}
           onToggleCollapsed={onToggleCollapsed}
@@ -1415,6 +1441,22 @@ function GripIcon({ size = 12 }: { size?: number }) {
       <circle cx="7" cy="6" r="1" />
       <circle cx="3" cy="10" r="1" />
       <circle cx="7" cy="10" r="1" />
+    </svg>
+  );
+}
+
+function DuplicateIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+      <path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1" />
     </svg>
   );
 }

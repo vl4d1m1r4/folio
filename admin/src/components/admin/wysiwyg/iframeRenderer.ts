@@ -2590,6 +2590,14 @@ function buildInteractionScript(): string {
     if(ae&&ae.getAttribute('contenteditable')==='true')return;
     if(selectedId) window.parent.postMessage({type:'deleteSelected',id:selectedId},'*');
   });
+  // Ctrl/Cmd+D duplicates the selected block (when not editing text)
+  document.addEventListener('keydown',function(e){
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||(e.key!=='d'&&e.key!=='D'))return;
+    e.preventDefault();
+    var ae=document.activeElement;
+    if(ae&&ae.getAttribute('contenteditable')==='true')return;
+    if(selectedId) window.parent.postMessage({type:'duplicateSelected',id:selectedId},'*');
+  });
   // Prevent links and buttons from navigating / submitting in the preview
   document.addEventListener('click',function(e){
     var t=e.target;

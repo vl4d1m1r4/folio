@@ -30,9 +30,11 @@ import {
   removeFromBlocks,
   withNormalizedOrder,
   withNormalizedOrderDeep,
+  uniqueId,
   flattenVisible,
   type AnyBlock,
 } from "./blockUtils";
+import { duplicateInTree } from "./blockTree";
 import { buildNavPreset, buildFooterPreset } from "./presets";
 import { usesTranslations } from "./blockText";
 import type { NavSnapshot, ArticleCtx, ProductCtx } from "./iframeRenderer";
@@ -380,6 +382,20 @@ export function WysiwygShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBlockId, blocks]);
 
+  function duplicateBlock(blockId: string) {
+    const res = duplicateInTree(anyBlocks(), blockId, (t) =>
+      uniqueId(t as BlockType),
+    );
+    if (!res) return;
+    commit(withNormalizedOrderDeep(res.blocks));
+    setSelectedBlockId(res.copyId);
+  }
+
+  const handleDuplicate = useCallback(() => {
+    if (selectedBlockId) duplicateBlock(selectedBlockId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBlockId, blocks]);
+
   // Keyboard shortcuts for the layers panel
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -391,6 +407,19 @@ export function WysiwygShell({
         target.isContentEditable
       )
         return;
+
+      // Ctrl/Cmd+D — duplicate the selected block
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "d"
+      ) {
+        if (!selectedBlockId) return;
+        e.preventDefault();
+        duplicateBlock(selectedBlockId);
+        return;
+      }
 
       // Alt+ArrowUp / Alt+ArrowDown — move selected block within its siblings
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -644,6 +673,7 @@ export function WysiwygShell({
             onRemoveBlock={removeBlock}
             onToggleVisibility={toggleVisibility}
             onRename={renameBlock}
+            onDuplicate={duplicateBlock}
             onReorder={handleReorder}
             onStartDrag={(type) => setPaletteDragType(type)}
             onEndDrag={() => setPaletteDragType(null)}
@@ -674,6 +704,7 @@ export function WysiwygShell({
           }}
           paletteDragType={paletteDragType}
           onDelete={handleDelete}
+          onDuplicate={handleDuplicate}
           onMoveToContainer={handleMoveToContainer}
           onMoveToRoot={handleMoveToRoot}
           navSnapshot={stableNavSnapshot}
