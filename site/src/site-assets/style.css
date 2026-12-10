@@ -439,6 +439,8 @@ img {
     width: 100%;
     height: 100%;
     opacity: 0;
+    /* Hidden slides are stacked over the visible one: they must not take its clicks. */
+    pointer-events: none;
     transition: opacity var(--slide-duration, 500ms) var(--slide-easing, ease-in-out),
         transform var(--slide-duration, 500ms) var(--slide-easing, ease-in-out);
 }
@@ -446,6 +448,7 @@ img {
 .slideshow-slide.slide-active {
     opacity: 1;
     transform: none;
+    pointer-events: auto;
 }
 
 /* Enter states — applied by JS before adding slide-active */

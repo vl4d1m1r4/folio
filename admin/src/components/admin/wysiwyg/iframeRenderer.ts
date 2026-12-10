@@ -61,7 +61,7 @@ export function buildSrcdoc(
   categoryNames?: Record<number, string>,
 ): string {
   const themeStyle = canvasThemeCss(themeVars);
-  const customCss = escapeStyleContent(customCode?.css ?? "");
+  const customCss = canvasCustomCss(customCode?.css ?? "");
   const customJs = (customCode?.js ?? "").trim()
     ? escapeScriptContent(customCode!.js)
     : "";
@@ -77,7 +77,7 @@ export function buildSrcdoc(
   );
 
   return `<!DOCTYPE html>
-<html lang="${esc(activeLang)}">
+<html lang="${esc(activeLang)}" data-folio-canvas>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -102,11 +102,16 @@ export function buildSrcdoc(
     .prose a { color: var(--color-accent, #3b82f6); text-decoration: underline; }
     /* Editor mode: keep animation children fully visible; only hide them during preview */
     body:not([data-anim-preview]) .anim-child { opacity: 1 !important; animation: none !important; }
-    /* In editor preview h-screen would expand the iframe unboundedly; cap it */
-    .h-screen { height: 1080px !important; max-height: 1080px !important; }
+    /* The iframe grows to fit its content, so 100vh in here would be the whole
+       canvas. Viewport heights use --folio-vh instead: one hundredth of the
+       editor's visible area, sent by the editor ("viewport" message). */
+    :root { --folio-vh: 9px; }
+    .h-screen { height: calc(100 * var(--folio-vh)) !important; }
+    .min-h-screen { min-height: calc(100 * var(--folio-vh)) !important; }
+    .max-h-screen { max-height: calc(100 * var(--folio-vh)) !important; }
     /* Slideshow — embedded so the admin never depends on tailwind.css being rebuilt */
-    .slideshow-slide { position:absolute; inset:0; width:100%; height:100%; opacity:0; transition-property:opacity,transform; transition-duration:500ms; transition-timing-function:ease-in-out; }
-    .slideshow-slide.slide-active { opacity:1; transform:none; }
+    .slideshow-slide { position:absolute; inset:0; width:100%; height:100%; opacity:0; pointer-events:none; transition-property:opacity,transform; transition-duration:500ms; transition-timing-function:ease-in-out; }
+    .slideshow-slide.slide-active { opacity:1; transform:none; pointer-events:auto; }
     .slideshow-slide.slide-enter-right  { transform:translateX(100%);  opacity:0; }
     .slideshow-slide.slide-enter-left   { transform:translateX(-100%); opacity:0; }
     .slideshow-slide.slide-enter-bottom { transform:translateY(100%);  opacity:0; }
@@ -186,13 +191,46 @@ export function renderBlocksHtml(
   // Rendering is synchronous, so the mock prices and the grid badge read these.
   renderCurrency = shopCurrency || "MKD";
   renderCategoryNames = categoryNames ?? {};
-  return [...blocks]
+  const html = [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((b) =>
       blockToHtml(b, activeLang, mode, navSnapshot, articleCtx, productCtx),
     )
     .join("\n");
+  return canvasViewportUnitsInHtml(html);
+}
+
+// ── Viewport height in the canvas ────────────────────────────────────────────
+// The canvas iframe is as tall as its content, so inside it 100vh is the whole
+// canvas: a block sized in vh grows the iframe, which grows the block, without
+// end. In the canvas, vh (and svh, lvh, dvh) refer to --folio-vh instead, one
+// hundredth of the editor's visible area, so a 100vh slide fills one screen of
+// the editor as it fills one screen of the site.
+
+const VH_UNIT = /(^|[^\w.-])(-?(?:\d+\.?\d*|\.\d+))[sld]?vh(?![\w-])/g;
+
+/** Rewrites viewport-height units in CSS text to use --folio-vh. */
+export function canvasViewportUnits(css: string): string {
+  if (!css.includes("vh")) return css;
+  return css.replace(
+    VH_UNIT,
+    (_m, before: string, n: string) => `${before}calc(${n} * var(--folio-vh))`,
+  );
+}
+
+/** Settings → Custom Code CSS as the canvas gets it. */
+export function canvasCustomCss(css: string): string {
+  return escapeStyleContent(canvasViewportUnits(css));
+}
+
+/** Rewrites viewport-height units in style attributes and style elements. */
+function canvasViewportUnitsInHtml(html: string): string {
+  if (!html.includes("vh")) return html;
+  return html
+    .replace(/(\sstyle=")([^"]*)(")/g, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b)
+    .replace(/(\sstyle=')([^']*)(')/g, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b)
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b);
 }
 
 // ── Article ctx ──────────────────────────────────────────────────────────────
@@ -2523,6 +2561,12 @@ function buildInteractionScript(): string {
       var ts=document.getElementById('wysiwyg-theme-vars');
       if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.insertBefore(ts,document.getElementById('folio-custom-css'));}
       ts.textContent=msg.css;
+    }
+    if(msg.type==='viewport'){
+      // One hundredth of the editor's visible height: what vh means in here.
+      document.documentElement.style.setProperty('--folio-vh',(msg.height/100)+'px');
+      reportHeightFresh();
+      return;
     }
     if(msg.type==='updateCustomCss'){
       var cs=document.getElementById('folio-custom-css');

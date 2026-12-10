@@ -2,7 +2,7 @@ import { useRef, useEffect, useCallback, useState } from "react";
 import type { BlockType, CustomCode } from "../../../api/types";
 import {
   buildSrcdoc,
-  escapeStyleContent,
+  canvasCustomCss,
   renderBlocksHtml,
   type RenderBlock,
   type NavSnapshot,
@@ -12,6 +12,9 @@ import {
 import { RichTextEditor } from "../RichTextEditor";
 import { translatedField } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
+
+/** Padding around the page in the editing area, in px. */
+const CANVAS_PADDING = 32;
 import {
   PALETTE_DROP_EVENT,
   PALETTE_MOVE_EVENT,
@@ -184,7 +187,7 @@ export function Canvas({
   // Custom CSS changed: swap the style tag in place.
   useEffect(() => {
     iframeRef.current?.contentWindow?.postMessage(
-      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      { type: "updateCustomCss", css: canvasCustomCss(customCss) },
       "*",
     );
   }, [customCss]);
@@ -318,17 +321,40 @@ export function Canvas({
     );
   }, [themeVars]);
 
+  // What vh means inside the canvas: the visible height of the editing area
+  // (less its padding), the screen the page is previewed on. The iframe itself
+  // is as tall as its content, so its own vh would grow with every block.
+  const viewportHeight = useCallback(() => {
+    const area = areaRef.current;
+    return area ? Math.max(area.clientHeight - 2 * CANVAS_PADDING, 320) : 900;
+  }, []);
+  const sentViewportRef = useRef(0);
+  const sendViewport = useCallback((force = false) => {
+    const h = viewportHeight();
+    if (!force && h === sentViewportRef.current) return;
+    sentViewportRef.current = h;
+    iframeRef.current?.contentWindow?.postMessage({ type: "viewport", height: h }, "*");
+  }, [viewportHeight]);
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => sendViewport());
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [sendViewport]);
+
   // After iframe loads, flush the latest blocks (may have arrived before the
   // iframe's message listener was ready) and send current selection state.
   const handleLoad = useCallback(() => {
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
+    sendViewport(true);
     iframe.contentWindow.postMessage(
       { type: "updateTheme", css: canvasThemeCss(themeVars) },
       "*",
     );
     iframe.contentWindow.postMessage(
-      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      { type: "updateCustomCss", css: canvasCustomCss(customCss) },
       "*",
     );
     iframe.contentWindow.postMessage(
@@ -339,7 +365,7 @@ export function Canvas({
       { type: "select", id: selectedBlockId },
       "*",
     );
-  }, [selectedBlockId, themeVars, customCss]);
+  }, [selectedBlockId, themeVars, customCss, sendViewport]);
 
   // Palette drags (pointer-driven, see LeftSidebar's PaletteItem): highlight
   // the canvas while the pointer is over it, and on release ask the sandboxed
@@ -402,7 +428,7 @@ export function Canvas({
     <div
       ref={areaRef}
       className="flex-1 overflow-auto relative bg-(--color-bg-surface) bg-[radial-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[20px_20px]">
-      <div className="flex justify-center p-8 min-h-full">
+      <div className="flex justify-center min-h-full" style={{ padding: CANVAS_PADDING }}>
         <div
           className="shadow-xl min-h-full relative transition-all duration-200"
           style={{
