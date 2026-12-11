@@ -1,0 +1,40 @@
+<div class="max-w-5xl mx-auto px-6 py-12">
+  <h1 class="text-4xl font-extrabold mb-2" style="color: var(--color-text);">{{ _heading }}</h1>
+  <p class="mb-8" style="color: var(--color-muted);">{{ i18n[lang].products_intro }}</p>
+
+  {% set _cats = product_categories.byLang[lang] %}
+  {% if _cats | length %}
+  <div class="flex flex-wrap gap-2 mb-8">
+    {% if _activeCategory %}
+      <a href="/{{ lang }}/products/" class="px-4 py-1.5 text-sm font-medium transition-colors" style="border: 1px solid var(--color-border); color: var(--color-muted); border-radius: var(--radius-button);">{{ i18n[lang].products_all_filter }}</a>
+    {% else %}
+      <a href="/{{ lang }}/products/" class="px-4 py-1.5 text-sm font-medium transition-colors" style="background: var(--color-accent); color: #fff; border-radius: var(--radius-button);">{{ i18n[lang].products_all_filter }}</a>
+    {% endif %}
+    {% for c in _cats %}
+      {% if _activeCategory and c.id == _activeCategory.id %}
+        <a href="/{{ lang }}/products/category/{{ c.slug }}/" class="px-4 py-1.5 text-sm font-medium transition-colors" style="background: var(--color-accent); color: #fff; border-radius: var(--radius-button);">{{ c.name }}</a>
+      {% else %}
+        <a href="/{{ lang }}/products/category/{{ c.slug }}/" class="px-4 py-1.5 text-sm font-medium transition-colors" style="border: 1px solid var(--color-border); color: var(--color-muted); border-radius: var(--radius-button);">{{ c.name }}</a>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {#- The Product Card design when one is set, else the built-in card. -#}
+  {% set _cardDesign = product_card.byLang[lang] if product_card and product_card.byLang and product_card.byLang[lang] else [] %}
+  {% if _products | length %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for product in _products %}
+        {% if _cardDesign | length %}
+          {% set _productCtx = product %}
+          {% include "partials/product-card-design.njk" %}
+          {% set _productCtx = null %}
+        {% else %}
+          {% include "partials/product-card.njk" %}
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <p style="color: var(--color-muted);">{{ i18n[lang].products_no_products }}</p>
+  {% endif %}
+</div>

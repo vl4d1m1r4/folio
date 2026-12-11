@@ -1,0 +1,27 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+  addAllPagesToCollections: true
+---
+{#- The cart page: shop.js renders the lines into [data-shop-cart] with the
+    drawer's line renderer. Emitted only while the shop is selling
+    (cart.11tydata.js). -#}
+{% extends "layouts/base.njk" %}
+
+{% set langCode = lang.code %}
+{% set dir = lang.dir %}
+{% set lang = langCode %}
+
+{% block title %}{{ i18n[lang].cart_title }} · {{ site.name }}{% endblock %}
+{% block noindex %}<meta name="robots" content="noindex" />{% endblock %}
+
+{% block content %}
+<div class="folio-shop-page max-w-3xl mx-auto px-6 py-16">
+  <h1 class="text-4xl font-extrabold mb-8" style="color: var(--color-text);">{{ i18n[lang].cart_title }}</h1>
+  <div data-shop-cart class="folio-cart-page">
+    <div class="folio-cart-loading" aria-hidden="true"></div>
+  </div>
+</div>
+{% endblock %}

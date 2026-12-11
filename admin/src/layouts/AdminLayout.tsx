@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { adminApi } from "../api/client";
 import { applyThemeToDocument } from "../utils/theme";
+import { useShopConfig } from "../components/admin/shopShared";
 
 /** Fetches the saved theme from the DB and applies it to the document on mount. */
 function useThemeSync() {
@@ -20,7 +22,13 @@ function useThemeSync() {
   }, []);
 }
 
-const links = [
+type NavItem = {
+  label: string;
+  to: string | null;
+  section: boolean;
+};
+
+const links: readonly NavItem[] = [
   { label: "Dashboard", to: "/admin", section: false },
   { label: "Content", to: null, section: true },
   { label: "Articles", to: "/admin/articles", section: false },
@@ -35,11 +43,54 @@ const links = [
   { label: "Footer Layout", to: "/admin/footer-builder", section: false },
   { label: "Article Layout", to: "/admin/article-builder", section: false },
   { label: "Settings", to: "/admin/settings", section: false },
-] as const;
+];
+
+const shopSection: NavItem = { label: "Shop", to: null, section: true };
+const catalogLinks: readonly NavItem[] = [
+  { label: "Products", to: "/admin/products", section: false },
+  { label: "Categories", to: "/admin/product-categories", section: false },
+  { label: "Product Layout", to: "/admin/product-builder", section: false },
+  { label: "Product Card", to: "/admin/product-card-builder", section: false },
+];
+const ordersLink: NavItem = { label: "Orders", to: "/admin/orders", section: false };
+const shopSettingsLink: NavItem = {
+  label: "Shop settings",
+  to: "/admin/shop-settings",
+  section: false,
+};
+
+/** Nav entries: the Shop section goes before Customization. It lists the
+ *  catalog pages when the catalog is on, and Orders / Shop settings while the
+ *  shop is selling. With selling off, Orders stays while the shop service has
+ *  any order, so existing orders can still be shipped or cancelled. */
+function useNavLinks(): readonly NavItem[] {
+  const { data: settings } = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminApi.getSettings,
+  });
+  const { data: shopConfig } = useShopConfig();
+  const selling = !!shopConfig?.selling;
+  const { data: hasOrders = false } = useQuery({
+    queryKey: ["admin", "shop", "has-orders"],
+    queryFn: () => adminApi.shop.listOrders({ page: 1 }),
+    select: (d) => d.total > 0,
+    enabled: !!shopConfig?.commerce && !selling,
+    retry: false,
+  });
+  const shop = [
+    ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
+    ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
+    ...(selling ? [shopSettingsLink] : []),
+  ];
+  if (shop.length === 0) return links;
+  const i = links.findIndex((l) => l.label === "Customization");
+  return [...links.slice(0, i), shopSection, ...shop, ...links.slice(i)];
+}
 
 /** Grouped navigation (Content / Data / Customization) shared by the desktop
  *  sidebar and the mobile drawer. */
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
+  const links = useNavLinks();
   return (
     <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1">
       {links.map((item, i) => {
@@ -89,7 +140,7 @@ function LogoutButton({ onLogout }: { onLogout: () => void }) {
 }
 
 /** Label of the nav entry matching the current route, shown in the mobile top bar. */
-function currentPageLabel(pathname: string): string {
+function currentPageLabel(pathname: string, links: readonly NavItem[]): string {
   let best: string = "Dashboard";
   let bestLen = 0;
   for (const item of links) {
@@ -111,6 +162,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useThemeSync();
+  const navLinks = useNavLinks();
 
   // Close the mobile menu on route change (covers browser back/forward too)
   useEffect(() => {
@@ -184,7 +236,7 @@ export default function AdminLayout() {
           Blog Admin
         </Link>
         <span className="ml-auto text-sm text-white/70 truncate">
-          {currentPageLabel(location.pathname)}
+          {currentPageLabel(location.pathname, navLinks)}
         </span>
       </header>
 

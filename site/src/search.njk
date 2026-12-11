@@ -1,0 +1,62 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+  addAllPagesToCollections: true
+---
+{#- The search results page: one static page per language. search.js reads
+    ?q=, ?category= and ?sale=1, loads /{lang}/search.json and fills the
+    results with copies of the product card in <template data-search-card>. ?sale=1 alone lists the
+    products on sale. Emitted only while the catalog is on
+    (search.11tydata.js). -#}
+{% extends "layouts/base.njk" %}
+
+{% set langCode = lang.code %}
+{% set dir = lang.dir %}
+{% set lang = langCode %}
+{% set s = i18n[lang] %}
+
+{% block title %}{{ s.search_title }} · {{ site.name }}{% endblock %}
+{% block noindex %}<meta name="robots" content="noindex" />{% endblock %}
+
+{% block content %}
+<div class="folio-search-page max-w-5xl mx-auto px-6 py-12" data-search-page>
+  <h1 class="text-4xl font-extrabold mb-6" style="color: var(--color-text);" data-search-heading data-sale-title="{{ s.search_sale_title }}">{{ s.search_title }}</h1>
+
+  <form role="search" action="/{{ lang }}/search/" method="get" class="folio-search-filters" data-search-form>
+    <input type="search" name="q" class="folio-search-query" placeholder="{{ s.search_placeholder }}" aria-label="{{ s.search_title }}" autocomplete="off" />
+    <select name="category" aria-label="{{ s.search_all_categories }}" data-search-category>
+      <option value="">{{ s.search_all_categories }}</option>
+    </select>
+    <label class="folio-search-sale">
+      <input type="checkbox" name="sale" value="1" />
+      <span>{{ s.search_sale_filter }}</span>
+    </label>
+    <button type="submit" class="folio-search-submit">{{ s.search_title }}</button>
+  </form>
+
+  <p class="folio-search-status" role="status" data-search-status>{{ s.search_loading }}</p>
+  <noscript><p class="folio-search-status">{{ s.search_no_js }} <a href="/{{ lang }}/products/">{{ s.products_view_all }}</a></p></noscript>
+
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" data-search-results></div>
+  <div class="folio-search-more-wrap"><button type="button" class="folio-search-more" data-search-more hidden>{{ s.search_more }}</button></div>
+
+  {#- The card every result is drawn with: the Product Card design (or the
+      built-in card) rendered for searchCardProduct, whose fields are
+      __f<name>__ tokens search.js fills in. -#}
+  <template data-search-card>
+    {%- set _cardTemplate = true -%}
+    {%- set _cardDesign = product_card.byLang[lang] if product_card and product_card.byLang and product_card.byLang[lang] else [] -%}
+    {%- if _cardDesign | length -%}
+      {%- set _productCtx = searchCardProduct -%}
+      {%- include "partials/product-card-design.njk" -%}
+      {%- set _productCtx = null -%}
+    {%- else -%}
+      {%- set product = searchCardProduct -%}
+      {%- include "partials/product-card.njk" -%}
+    {%- endif -%}
+    {%- set _cardTemplate = false -%}
+  </template>
+</div>
+{% endblock %}

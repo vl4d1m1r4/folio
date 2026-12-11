@@ -51,6 +51,19 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "article-date": "Article Date",
   "article-tag": "Article Tag",
   "article-body": "Article Body",
+  "product-grid": "Product Grid",
+  "product-card": "Product Card",
+  "product-image": "Product Image",
+  "product-title": "Product Title",
+  "product-price": "Product Price",
+  "product-excerpt": "Product Excerpt",
+  "product-category": "Product Category",
+  "product-sku": "Product SKU",
+  "product-gallery": "Product Gallery",
+  "product-description": "Product Description",
+  "product-buy": "Buy Box",
+  "cart-icon": "Cart Icon",
+  search: "Search",
 };
 
 export function applyGalleryDefaults(config: Record<string, unknown>): void {
@@ -254,6 +267,9 @@ export function applySubnavLinksDefaults(
   config.parent_key = "";
   config.layout = "vertical"; // "vertical" | "horizontal" | "grid"
   config.link_color = null;
+  config.children = "hide"; // "hide" | "show" | "expand"
+  config.elementId = "";
+  config.customClass = "";
 }
 
 export function applySingleNavItemDefaults(
@@ -322,8 +338,9 @@ export function applyArticleCardDefaults(
   config.textColor = null;
   config.customStyle = null;
   config.elementId = null;
-  // Standalone article binding — slug of the article to show when not inside a grid
-  config.articleSlug = null;
+  // Standalone article binding — id of the article to show when not inside a
+  // grid (older layouts may carry articleSlug instead; the site falls back to it)
+  config.articleId = null;
 }
 
 export function applyArticleImageDefaults(
@@ -445,6 +462,128 @@ export function applyArticleTagDefaults(config: Record<string, unknown>): void {
   config.marginBottom = 0;
   config.marginLeft = 0;
   config.marginRight = 0;
+}
+
+// ── Product blocks (defaults match the site partials' fallbacks) ─────────────
+
+export function applyProductGridDefaults(
+  config: Record<string, unknown>,
+): void {
+  config.source = "latest"; // "latest" | "featured" | "category"
+  // Used when source="category". An id, not a slug: slugs differ per language.
+  // (Older layouts may carry category_slug instead; the site falls back to it.)
+  config.category_id = null;
+  config.max_count = 6;
+  config.grid_cols = 3;
+  config.gap = 6;
+  config.show_view_all = true;
+  config.padding_top = 10;
+  config.padding_bottom = 10;
+}
+
+export function applyProductCardDefaults(
+  config: Record<string, unknown>,
+): void {
+  // Same container layout as an article card
+  applyArticleCardDefaults(config);
+  delete config.articleId;
+  // Standalone product binding — id of the product to show when not inside a
+  // grid (older layouts may carry productSlug instead; the site falls back to it)
+  config.productId = null;
+}
+
+export function applyProductImageDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyArticleImageDefaults(config);
+  config.aspectRatio = "1/1";
+}
+
+/** Text-style product fields: the text block's config with a bound content. */
+function applyProductTextDefaults(
+  config: Record<string, unknown>,
+  tag: string,
+): void {
+  applyTextDefaults(config);
+  delete config.content;
+  config.tag = tag;
+}
+
+export function applyProductTitleDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "h3");
+  config.fontWeight = "bold";
+}
+
+export function applyProductPriceDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.fontWeight = "semibold";
+}
+
+export function applyProductExcerptDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+  config.lineClamp = 3; // 0 = no clamp
+}
+
+export function applyProductCategoryDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
+export function applyProductSkuDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
+/** product-buy: options, quantity and "Add to cart" (shop.js wires it). */
+export function applyProductBuyDefaults(config: Record<string, unknown>): void {
+  config.buttonStyle = "primary"; // "primary" | "outline"
+  config.showQuantity = true;
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** cart-icon: opens the cart drawer, with the item count badge. */
+export function applyCartIconDefaults(config: Record<string, unknown>): void {
+  config.size = "md"; // "sm" | "md" | "lg"
+  config.color = null; // null = inherit
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** search: a product search box with a dropdown of matches (search.js). */
+export function applySearchDefaults(config: Record<string, unknown>): void {
+  config.size = "md"; // "sm" | "md" | "lg": the box's width
+  config.elementId = "";
+  config.customClass = "";
+}
+
+export function applyProductGalleryDefaults(
+  config: Record<string, unknown>,
+): void {
+  config.height = 480; // px
+  config.thumbs = true;
+  config.rounded = "xl"; // none | sm | md | lg | xl | 2xl | full
+  config.elementId = null;
+  config.customStyle = null;
+}
+
+export function applyProductDescriptionDefaults(
+  config: Record<string, unknown>,
+): void {
+  // Same container layout as the article body; direction "col" matters: the
+  // partial lays out as a row otherwise.
+  applyArticleBodyDefaults(config);
 }
 
 // ── Icon toggle button (used inside ContainerBlockEditor) ───────────────────

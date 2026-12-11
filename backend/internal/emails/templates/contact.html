@@ -1,0 +1,9 @@
+{{/* The owner's notification of a contact form message. Data: emails.contactData. */ -}}
+{{define "content" -}}
+<h2>{{.Subject}}</h2>
+<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse">
+{{- range .Rows}}
+<tr><th style="text-align:left;vertical-align:top">{{.Label}}</th><td style="white-space:pre-wrap">{{.Value}}</td></tr>
+{{- end}}
+</table>
+{{- end}}

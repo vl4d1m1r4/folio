@@ -132,6 +132,22 @@ export function NavBlockInspector({
               </p>
             )}
           </div>
+          {!(c.parent_key as string) && (
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Children
+              </label>
+              <select
+                value={(c.children as string) ?? "hide"}
+                onChange={(e) => onConfigChange("children", e.target.value)}
+                className={sel}
+              >
+                <option value="hide">Hide</option>
+                <option value="show">Show</option>
+                <option value="expand">Expand (click to open)</option>
+              </select>
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium mb-1">Layout</label>
             <select

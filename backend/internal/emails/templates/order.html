@@ -1,0 +1,25 @@
+{{/* The order emails: buyer confirmation, owner notification, shipped and
+cancelled. Data: emails.orderData. */ -}}
+{{define "content" -}}
+<h2>{{.Subject}}</h2>
+{{- if .Intro}}
+<p>{{.Intro}}</p>
+{{- end}}
+<h3>{{.T.email_items}}</h3>
+<table cellpadding="6" cellspacing="0" style="border-collapse:collapse">
+{{- range .Lines}}
+<tr><td>{{.Title}}</td><td>× {{.Qty}}</td><td style="text-align:right">{{.Total}}</td></tr>
+{{- end}}
+<tr><td colspan="2">{{.T.email_shipping}}</td><td style="text-align:right">{{.Shipping}}</td></tr>
+<tr><td colspan="2"><strong>{{.T.email_total}}</strong></td><td style="text-align:right"><strong>{{.Total}}</strong></td></tr>
+<tr><td colspan="2">{{.T.email_vat_included}}</td><td style="text-align:right">{{.VAT}}</td></tr>
+</table>
+{{- if .COD}}
+<p>{{.T.email_payment_cod}}</p>
+{{- end}}
+<h3>{{.T.email_shipping_address}}</h3>
+<p>{{range $i, $line := .Address}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
+{{- if .Note}}
+<p style="white-space:pre-wrap">{{.Note}}</p>
+{{- end}}
+{{- end}}

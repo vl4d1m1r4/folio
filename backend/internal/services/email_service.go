@@ -5,9 +5,12 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"mime"
+	"net"
 	"net/http"
 	"net/smtp"
 	"net/url"
@@ -19,6 +22,12 @@ import (
 // EmailSender is the common interface for all email transport implementations.
 type EmailSender interface {
 	SendEmail(ctx context.Context, to, subject, htmlBody string) error
+}
+
+// logSkipped records a send skipped because the provider has no credentials.
+// The body is never logged: order emails hold the buyer's address.
+func logSkipped(to, subject string) {
+	log.Printf("[email skipped] to=%s subject=%s", to, subject)
 }
 
 // ── MS Graph ──────────────────────────────────────────────────────────────────
@@ -93,7 +102,7 @@ func (s *MSGraphEmailService) getToken(ctx context.Context) (string, error) {
 // Returns nil immediately if no credentials are configured.
 func (s *MSGraphEmailService) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
 	if s.tenantID == "" && s.clientID == "" {
-		log.Println("[email] not configured — skipping send")
+		logSkipped(to, subject)
 		return nil
 	}
 
@@ -168,75 +177,102 @@ func NewSMTPEmailService(host, port, user, pass, sender string) EmailSender {
 	return &SMTPEmailService{host: host, port: port, user: user, pass: pass, sender: sender}
 }
 
-// SendEmail sends an HTML email via SMTP.
-// Returns nil immediately if no host is configured.
-func (s *SMTPEmailService) SendEmail(_ context.Context, to, subject, htmlBody string) error {
-	if s.host == "" {
-		log.Println("[email] SMTP not configured — skipping send")
-		return nil
-	}
+// smtpDefaultTimeout bounds a send whose context has no deadline.
+const smtpDefaultTimeout = 30 * time.Second
 
-	addr := s.host + ":" + s.port
-
+// buildSMTPMessage returns the RFC 5322 message. A non-ASCII subject is
+// RFC 2047 encoded; an ASCII one is left as is.
+func buildSMTPMessage(sender, to, subject, htmlBody string) []byte {
 	// Format addresses as "addr <addr>" as required by Gmail and other strict MTAs.
 	fmtAddr := func(a string) string { return a + " <" + a + ">" }
-
-	// Build RFC 2822 message.
 	var msg strings.Builder
-	msg.WriteString("From: " + fmtAddr(s.sender) + "\r\n")
+	msg.WriteString("From: " + fmtAddr(sender) + "\r\n")
 	msg.WriteString("To: " + fmtAddr(to) + "\r\n")
-	msg.WriteString("Subject: " + subject + "\r\n")
+	msg.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	msg.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n")
 	msg.WriteString("\r\n")
 	msg.WriteString(htmlBody)
+	return []byte(msg.String())
+}
 
-	raw := []byte(msg.String())
+// SendEmail sends an HTML email via SMTP.
+// Returns nil immediately if no host is configured. The whole exchange is
+// bounded by ctx's deadline (30 s when it has none) and stops when ctx is
+// cancelled.
+func (s *SMTPEmailService) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
+	if s.host == "" {
+		logSkipped(to, subject)
+		return nil
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, smtpDefaultTimeout)
+		defer cancel()
+	}
+	deadline, _ := ctx.Deadline()
+	addr := net.JoinHostPort(s.host, s.port)
+	raw := buildSMTPMessage(s.sender, to, subject, htmlBody)
 
-	if s.port == "465" {
-		// Implicit TLS (SMTPS).
-		tlsCfg := &tls.Config{ServerName: s.host} //nolint:gosec
-		conn, err := tls.Dial("tcp", addr, tlsCfg)
-		if err != nil {
-			return fmt.Errorf("smtp: dial TLS: %w", err)
-		}
-		defer conn.Close()
+	implicitTLS := s.port == "465"
+	var conn net.Conn
+	var err error
+	if implicitTLS {
+		d := &tls.Dialer{Config: &tls.Config{ServerName: s.host}}
+		conn, err = d.DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return fmt.Errorf("smtp: dial: %w", err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(deadline); err != nil {
+		return fmt.Errorf("smtp: set deadline: %w", err)
+	}
+	// Cancelling ctx before the deadline also aborts the exchange.
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Now()) })
+	defer stop()
 
-		c, err := smtp.NewClient(conn, s.host)
-		if err != nil {
-			return fmt.Errorf("smtp: new client: %w", err)
-		}
-		defer c.Close()
+	c, err := smtp.NewClient(conn, s.host)
+	if err != nil {
+		return fmt.Errorf("smtp: new client: %w", err)
+	}
+	defer c.Close()
 
-		if s.user != "" {
-			auth := smtp.PlainAuth("", s.user, s.pass, s.host)
-			if err := c.Auth(auth); err != nil {
-				return fmt.Errorf("smtp: auth: %w", err)
+	// STARTTLS (port 587) when offered, as smtp.SendMail does.
+	if !implicitTLS {
+		if ok, _ := c.Extension("STARTTLS"); ok {
+			if err := c.StartTLS(&tls.Config{ServerName: s.host}); err != nil {
+				return fmt.Errorf("smtp: STARTTLS: %w", err)
 			}
 		}
-		if err := c.Mail(s.sender); err != nil {
-			return fmt.Errorf("smtp: MAIL FROM: %w", err)
-		}
-		if err := c.Rcpt(to); err != nil {
-			return fmt.Errorf("smtp: RCPT TO: %w", err)
-		}
-		w, err := c.Data()
-		if err != nil {
-			return fmt.Errorf("smtp: DATA: %w", err)
-		}
-		if _, err = w.Write(raw); err != nil {
-			return fmt.Errorf("smtp: write body: %w", err)
-		}
-		return w.Close()
 	}
-
-	// STARTTLS (port 587) or plain (port 25).
-	var auth smtp.Auth
 	if s.user != "" {
-		auth = smtp.PlainAuth("", s.user, s.pass, s.host)
+		if ok, _ := c.Extension("AUTH"); !ok && !implicitTLS {
+			return errors.New("smtp: server doesn't support AUTH")
+		}
+		if err := c.Auth(smtp.PlainAuth("", s.user, s.pass, s.host)); err != nil {
+			return fmt.Errorf("smtp: auth: %w", err)
+		}
 	}
-	if err := smtp.SendMail(addr, auth, s.sender, []string{to}, raw); err != nil {
+	if err := c.Mail(s.sender); err != nil {
+		return fmt.Errorf("smtp: MAIL FROM: %w", err)
+	}
+	if err := c.Rcpt(to); err != nil {
+		return fmt.Errorf("smtp: RCPT TO: %w", err)
+	}
+	w, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("smtp: DATA: %w", err)
+	}
+	if _, err := w.Write(raw); err != nil {
+		return fmt.Errorf("smtp: write body: %w", err)
+	}
+	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp: send: %w", err)
 	}
+	// The message is accepted; a failed QUIT must not cause a resend.
+	_ = c.Quit()
 	return nil
 }

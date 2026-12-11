@@ -741,11 +741,15 @@ func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// blockPatternsKey holds the editor's saved block patterns. They are editor
+// data, saved mid-edit, so they must not make a builder's save stale.
+const blockPatternsKey = "block_patterns"
+
 // GetSettingsMaxUpdatedAt returns MAX(updated_at) across all site_settings rows
-// as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
+// (except block_patterns) as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
 func (r *Repository) GetSettingsMaxUpdatedAt(ctx context.Context) (string, error) {
 	var ns sql.NullString
-	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns)
+	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns)
 	if err != nil {
 		return "", err
 	}
@@ -764,7 +768,7 @@ func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpd
 
 	if knownUpdatedAt != "" {
 		var ns sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns); err != nil {
 			return err
 		}
 		if ns.String != knownUpdatedAt {
@@ -1068,4 +1072,47 @@ func (r *Repository) PageSlugConflictExists(ctx context.Context, slug, langCode 
 		slug, langCode, excludePageID,
 	).Scan(&count)
 	return count > 0, err
+}
+
+// ── Commerce events ───────────────────────────────────────────────────────────
+
+// CommerceEventSeen reports whether a commerce event was fully handled.
+func (r *Repository) CommerceEventSeen(ctx context.Context, id string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commerce_events WHERE id = ?`, id).Scan(&n)
+	return n > 0, err
+}
+
+// RecordCommerceEvent marks a commerce event as handled and drops its
+// per-email records, in one transaction.
+func (r *Repository) RecordCommerceEvent(ctx context.Context, id, typ string, at time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO commerce_events (id, type, received_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		id, typ, at.UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM commerce_event_emails WHERE event_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CommerceEventEmailSent reports whether the email kind was sent for the event.
+func (r *Repository) CommerceEventEmailSent(ctx context.Context, eventID, kind string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM commerce_event_emails WHERE event_id = ? AND kind = ?`, eventID, kind).Scan(&n)
+	return n > 0, err
+}
+
+// MarkCommerceEventEmailSent records that the email kind was sent for the event.
+func (r *Repository) MarkCommerceEventEmailSent(ctx context.Context, eventID, kind string) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO commerce_event_emails (event_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING`, eventID, kind)
+	return err
 }

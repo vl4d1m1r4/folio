@@ -1,0 +1,153 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/labstack/echo/v4"
+)
+
+// CommerceConfig describes the commerce service Folio proxies to. It is read
+// once in main.go from COMMERCE_ENABLED, COMMERCE_SECRET and COMMERCE_URL.
+type CommerceConfig struct {
+	Enabled bool
+	Secret  string
+	URL     *url.URL
+}
+
+const (
+	shopPrefix      = "/shop/"
+	adminShopPrefix = "/api/v1/admin/shop/"
+	internalAdmin   = "/internal/admin/"
+)
+
+// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (sameOrigin on
+// writes), POST /shop/api/cart/items with cartLimit as well (each add can
+// create a cart row), POST /shop/api/checkout with checkoutGuards as well,
+// and /shop/* on the admin group, which must already apply sameOrigin and
+// the JWT check. open (ShopOpen) runs first on every public route. A nil
+// open, sameOrigin or cartLimit is skipped (tests).
+func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
+	open, sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
+	var base []echo.MiddlewareFunc
+	for _, m := range []echo.MiddlewareFunc{open, sameOrigin} {
+		if m != nil {
+			base = append(base, m)
+		}
+	}
+	with := func(extra ...echo.MiddlewareFunc) []echo.MiddlewareFunc {
+		out := append([]echo.MiddlewareFunc{}, base...)
+		for _, m := range extra {
+			if m != nil {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	shop := ShopProxy(cfg)
+	e.POST("/shop/api/cart/items", shop, with(cartLimit)...)
+	e.POST("/shop/api/checkout", shop, with(checkoutGuards...)...)
+	e.Any("/shop/*", shop, base...)
+	admin.Any("/shop/*", AdminShopProxy(cfg))
+}
+
+// canonicalPath returns the request path if it is already canonical (no
+// percent-encoding, "." / ".." segments, "//" or trailing slash) and starts
+// with prefix. Only canonical paths are proxied, so the path Echo routed on is
+// exactly the path commerce sees: a variant such as /shop/api/checkout/ can't
+// reach commerce's checkout while skipping the guards on Folio's route.
+func canonicalPath(r *http.Request, prefix string) (string, bool) {
+	p := r.URL.Path
+	if r.URL.RawPath != "" || path.Clean(p) != p || !strings.HasPrefix(p, prefix) {
+		return "", false
+	}
+	return p, true
+}
+
+// ShopProxy forwards /shop/* to the commerce service. Non-canonical paths
+// (see canonicalPath), including any that would leave /shop/, are a 404 that
+// never reaches commerce.
+func ShopProxy(cfg CommerceConfig) echo.HandlerFunc {
+	proxy := newCommerceProxy(cfg, func(pr *httputil.ProxyRequest) {
+		pr.Out.Header.Del("Authorization")
+	})
+	return func(c echo.Context) error {
+		p, ok := canonicalPath(c.Request(), shopPrefix)
+		if !ok {
+			return echo.ErrNotFound
+		}
+		return serveProxy(c, proxy, p)
+	}
+}
+
+// AdminShopProxy forwards /api/v1/admin/shop/* to commerce's
+// /internal/admin/*, authenticated with the shared secret. It must sit behind
+// the admin JWT group. The browser's cookies and Authorization header are
+// never passed on.
+func AdminShopProxy(cfg CommerceConfig) echo.HandlerFunc {
+	proxy := newCommerceProxy(cfg, func(pr *httputil.ProxyRequest) {
+		pr.Out.Header.Del("Cookie")
+		pr.Out.Header.Set("Authorization", "Bearer "+cfg.Secret)
+	})
+	// Commerce answers 401 only when the shared secret is wrong. The admin UI
+	// treats a 401 as an expired session and logs out, so report it as a
+	// gateway error instead.
+	proxy.ModifyResponse = func(res *http.Response) error {
+		if res.StatusCode != http.StatusUnauthorized {
+			return nil
+		}
+		log.Printf("[commerce proxy] %s %s: commerce rejected the shared secret", res.Request.Method, res.Request.URL.Path)
+		body := []byte(`{"error":"the shop service rejected the shared secret"}` + "\n")
+		res.Body.Close()
+		res.StatusCode = http.StatusBadGateway
+		res.Status = "502 Bad Gateway"
+		res.Header = http.Header{"Content-Type": {"application/json"}}
+		res.ContentLength = int64(len(body))
+		res.Header.Set("Content-Length", strconv.Itoa(len(body)))
+		res.Body = io.NopCloser(bytes.NewReader(body))
+		return nil
+	}
+	return func(c echo.Context) error {
+		p, ok := canonicalPath(c.Request(), adminShopPrefix)
+		if !ok {
+			return echo.ErrNotFound
+		}
+		return serveProxy(c, proxy, internalAdmin+strings.TrimPrefix(p, adminShopPrefix))
+	}
+}
+
+// outPathKey carries the rewritten upstream path from the handler to Rewrite.
+type outPathKey struct{}
+
+func serveProxy(c echo.Context, proxy *httputil.ReverseProxy, outPath string) error {
+	req := c.Request()
+	ctx := context.WithValue(req.Context(), outPathKey{}, outPath)
+	proxy.ServeHTTP(c.Response(), req.WithContext(ctx))
+	return nil
+}
+
+func newCommerceProxy(cfg CommerceConfig, headers func(*httputil.ProxyRequest)) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			p, _ := pr.In.Context().Value(outPathKey{}).(string)
+			pr.Out.URL.Path = p
+			pr.Out.URL.RawPath = ""
+			pr.SetURL(cfg.URL)
+			headers(pr)
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			log.Printf("[commerce proxy] %s %s: %v", r.Method, r.URL.Path, err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":"the shop service is unavailable"}` + "\n"))
+		},
+	}
+}

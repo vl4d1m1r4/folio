@@ -3,14 +3,14 @@
  * used by the iframe renderer as well as the inspectors.
  */
 
-export type BuilderMode = "home" | "page" | "article";
+export type BuilderMode = "home" | "page" | "article" | "product";
 
 /**
- * Home and Article layout blocks keep their text per language in
+ * Home, Article and Product layout blocks keep their text per language in
  * `translations[lang]`; page blocks keep it in `config`.
  */
 export function usesTranslations(mode: BuilderMode): boolean {
-  return mode === "home" || mode === "article";
+  return mode === "home" || mode === "article" || mode === "product";
 }
 
 /**

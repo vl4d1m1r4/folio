@@ -5,7 +5,9 @@
 import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
 import { translatedField } from "./blockText";
+import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
+import { formatPrice } from "../../../utils/price";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -26,6 +28,7 @@ function spClass(
 export interface RenderBlock {
   id: string;
   type: string;
+  name?: string;
   visible?: boolean;
   order?: number;
   config: Record<string, unknown>;
@@ -34,13 +37,25 @@ export interface RenderBlock {
   translations?: Record<string, Record<string, unknown>>;
 }
 
+export interface NavSnapLink {
+  type?: string;
+  label: string;
+  labels?: Record<string, string>;
+  url: string;
+  order?: number;
+  children?: NavSnapLink[];
+}
+
 export interface NavSnapshot {
   navLinks?: Array<{
+    type?: string;
     label: string;
     url: string;
-    children?: Array<{ label: string; url: string }>;
+    labels?: Record<string, string>;
+    order?: number;
+    children?: NavSnapLink[];
   }>;
-  footerLinks?: Array<{ label: string; url: string }>;
+  footerLinks?: NavSnapLink[];
   socialLinks?: Array<{ platform: string; url: string }>;
 }
 
@@ -51,13 +66,16 @@ export function buildSrcdoc(
   blocks: RenderBlock[],
   themeVars: Record<string, string>,
   activeLang = "en",
-  mode: "home" | "page" | "article" = "page",
+  mode: "home" | "page" | "article" | "product" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
   customCode?: CustomCode,
+  productCtx?: ProductCtx,
+  shopCurrency?: string,
+  categoryNames?: Record<number, string>,
 ): string {
   const themeStyle = canvasThemeCss(themeVars);
-  const customCss = escapeStyleContent(customCode?.css ?? "");
+  const customCss = canvasCustomCss(customCode?.css ?? "");
   const customJs = (customCode?.js ?? "").trim()
     ? escapeScriptContent(customCode!.js)
     : "";
@@ -67,10 +85,13 @@ export function buildSrcdoc(
     mode,
     navSnapshot,
     articleCtx,
+    productCtx,
+    shopCurrency,
+    categoryNames,
   );
 
   return `<!DOCTYPE html>
-<html lang="${esc(activeLang)}">
+<html lang="${esc(activeLang)}" data-folio-canvas>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -95,11 +116,16 @@ export function buildSrcdoc(
     .prose a { color: var(--color-accent, #3b82f6); text-decoration: underline; }
     /* Editor mode: keep animation children fully visible; only hide them during preview */
     body:not([data-anim-preview]) .anim-child { opacity: 1 !important; animation: none !important; }
-    /* In editor preview h-screen would expand the iframe unboundedly; cap it */
-    .h-screen { height: 1080px !important; max-height: 1080px !important; }
+    /* The iframe grows to fit its content, so 100vh in here would be the whole
+       canvas. Viewport heights use --folio-vh instead: one hundredth of the
+       editor's visible area, sent by the editor ("viewport" message). */
+    :root { --folio-vh: 9px; }
+    .h-screen { height: calc(100 * var(--folio-vh)) !important; }
+    .min-h-screen { min-height: calc(100 * var(--folio-vh)) !important; }
+    .max-h-screen { max-height: calc(100 * var(--folio-vh)) !important; }
     /* Slideshow — embedded so the admin never depends on tailwind.css being rebuilt */
-    .slideshow-slide { position:absolute; inset:0; width:100%; height:100%; opacity:0; transition-property:opacity,transform; transition-duration:500ms; transition-timing-function:ease-in-out; }
-    .slideshow-slide.slide-active { opacity:1; transform:none; }
+    .slideshow-slide { position:absolute; inset:0; width:100%; height:100%; opacity:0; pointer-events:none; transition-property:opacity,transform; transition-duration:500ms; transition-timing-function:ease-in-out; }
+    .slideshow-slide.slide-active { opacity:1; transform:none; pointer-events:auto; }
     .slideshow-slide.slide-enter-right  { transform:translateX(100%);  opacity:0; }
     .slideshow-slide.slide-enter-left   { transform:translateX(-100%); opacity:0; }
     .slideshow-slide.slide-enter-bottom { transform:translateY(100%);  opacity:0; }
@@ -153,6 +179,8 @@ export function buildSrcdoc(
     .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
     .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
+    button.folio-subnav-toggle:not([data-wysiwyg-id]) { pointer-events: auto; }
+    .folio-subnav-children[hidden], .folio-subnav-toggle[hidden] { display: none !important; }
     .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
   </style>
 </head>
@@ -169,15 +197,56 @@ export function buildSrcdoc(
 export function renderBlocksHtml(
   blocks: RenderBlock[],
   activeLang = "en",
-  mode: "home" | "page" | "article" = "page",
+  mode: "home" | "page" | "article" | "product" = "page",
   navSnapshot: NavSnapshot = {},
   articleCtx?: ArticleCtx,
+  productCtx?: ProductCtx,
+  shopCurrency?: string,
+  categoryNames?: Record<number, string>,
 ): string {
-  return [...blocks]
+  // Rendering is synchronous, so the mock prices and the grid badge read these.
+  renderCurrency = shopCurrency || "MKD";
+  renderCategoryNames = categoryNames ?? {};
+  const html = [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((b) => blockToHtml(b, activeLang, mode, navSnapshot, articleCtx))
+    .map((b) =>
+      blockToHtml(b, activeLang, mode, navSnapshot, articleCtx, productCtx),
+    )
     .join("\n");
+  return canvasViewportUnitsInHtml(html);
+}
+
+// ── Viewport height in the canvas ────────────────────────────────────────────
+// The canvas iframe is as tall as its content, so inside it 100vh is the whole
+// canvas: a block sized in vh grows the iframe, which grows the block, without
+// end. In the canvas, vh (and svh, lvh, dvh) refer to --folio-vh instead, one
+// hundredth of the editor's visible area, so a 100vh slide fills one screen of
+// the editor as it fills one screen of the site.
+
+const VH_UNIT = /(^|[^\w.-])(-?(?:\d+\.?\d*|\.\d+))[sld]?vh(?![\w-])/g;
+
+/** Rewrites viewport-height units in CSS text to use --folio-vh. */
+export function canvasViewportUnits(css: string): string {
+  if (!css.includes("vh")) return css;
+  return css.replace(
+    VH_UNIT,
+    (_m, before: string, n: string) => `${before}calc(${n} * var(--folio-vh))`,
+  );
+}
+
+/** Settings → Custom Code CSS as the canvas gets it. */
+export function canvasCustomCss(css: string): string {
+  return escapeStyleContent(canvasViewportUnits(css));
+}
+
+/** Rewrites viewport-height units in style attributes and style elements. */
+function canvasViewportUnitsInHtml(html: string): string {
+  if (!html.includes("vh")) return html;
+  return html
+    .replace(/(\sstyle=")([^"]*)(")/g, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b)
+    .replace(/(\sstyle=')([^']*)(')/g, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b)
+    .replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi, (_m, a: string, v: string, b: string) => a + canvasViewportUnits(v) + b);
 }
 
 // ── Article ctx ──────────────────────────────────────────────────────────────
@@ -261,9 +330,10 @@ function animAttrs(c: Record<string, unknown>): {
 function blockToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle | ArticleCtx,
+  productCtx?: ProductCtx,
 ): string {
   if (block.visible === false) return "";
   const html = blockToHtmlInner(
@@ -272,19 +342,69 @@ function blockToHtml(
     mode,
     navSnapshot,
     articleCtx,
+    productCtx,
   );
   // Text-like blocks, buttons and images put elementId/customClass on their
   // inner element themselves (where the site puts them); everything else on
   // the root, as the site templates do.
+  const named = withBlockName(html, block.name);
   return INNER_CLASS_TYPES.has(block.type)
-    ? html
+    ? named
     : withRootAttrs(
-        html,
+        named,
         typeof block.config.elementId === "string"
           ? block.config.elementId.trim()
           : "",
         customClassOf(block.config),
       );
+}
+
+const VOID_TAGS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+  "meta", "source", "track", "wbr",
+]);
+
+/**
+ * Show a block's editor name in its canvas label. The label is the block's
+ * own `.wysiwyg-label`, a direct child of the root element (most renderers
+ * emit it first, the container last, so "first in the string" is wrong:
+ * descendants' labels can come before it).
+ */
+function withBlockName(html: string, name: string | undefined): string {
+  const n = name?.trim();
+  if (!n) return html;
+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][\w-]*)\b[^>]*?(\/?)>/g;
+  let depth = 0;
+  let start = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html))) {
+    if (m[0].startsWith("<!--")) continue;
+    const closing = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    if (!closing && (tag === "script" || tag === "style")) {
+      const end = html.toLowerCase().indexOf(`</${tag}`, tagRe.lastIndex);
+      if (end === -1) break;
+      tagRe.lastIndex = end;
+      continue;
+    }
+    if (closing) {
+      depth--;
+      if (start !== -1 && depth === 1) {
+        return `${html.slice(0, start)}<span class="wysiwyg-label">${esc(n)}</span>${html.slice(m.index + m[0].length)}`;
+      }
+      continue;
+    }
+    if (
+      start === -1 &&
+      depth === 1 &&
+      tag === "span" &&
+      m[0].startsWith('<span class="wysiwyg-label">')
+    ) {
+      start = m.index;
+    }
+    if (!VOID_TAGS.has(tag) && m[3] !== "/") depth++;
+  }
+  return html;
 }
 
 /** Block types whose renderer applies customClass to an inner element. */
@@ -304,6 +424,13 @@ const INNER_CLASS_TYPES = new Set<string>([
   "single-social-link",
   "article-grid",
   "article-card",
+  "product-title",
+  "product-price",
+  "product-excerpt",
+  "product-category",
+  "product-sku",
+  "product-image",
+  "product-grid",
 ]);
 
 /** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
@@ -339,15 +466,30 @@ function withRootAttrs(html: string, id: string, cls: string): string {
 function blockToHtmlInner(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
   articleCtx?: MockArticle | ArticleCtx,
+  productCtx?: ProductCtx,
 ): string {
   switch (block.type) {
     case "container":
-      return containerToHtml(block, activeLang, mode, navSnapshot, articleCtx);
+      return containerToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        articleCtx,
+        productCtx,
+      );
     case "slideshow":
-      return slideshowToHtml(block, activeLang, mode, navSnapshot, articleCtx);
+      return slideshowToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        articleCtx,
+        productCtx,
+      );
     case "gallery":
       return galleryToHtml(block);
     case "text":
@@ -357,7 +499,7 @@ function blockToHtmlInner(
     case "video":
       return videoToHtml(block, activeLang, mode);
     case "button":
-      return buttonToHtml(block);
+      return buttonToHtml(block, activeLang, mode);
     case "contact-form":
       return contactFormToHtml(block, activeLang, mode);
     case "rich-text":
@@ -367,7 +509,7 @@ function blockToHtmlInner(
     case "single-nav-item":
     case "social-links":
     case "single-social-link":
-      return navBlockHtml(block, navSnapshot);
+      return navBlockHtml(block, navSnapshot, activeLang);
     case "article-grid":
       return articleGridToHtml(block, activeLang, mode, navSnapshot);
     case "article-card":
@@ -390,6 +532,34 @@ function blockToHtmlInner(
       return articleTagHtml(block, articleCtx);
     case "article-body":
       return articleBodyHtml(block, articleCtx);
+    case "product-grid":
+      return productGridToHtml(block, activeLang, mode, navSnapshot);
+    case "product-card":
+      return productCardToHtml(
+        block,
+        activeLang,
+        mode,
+        navSnapshot,
+        productCtx,
+      );
+    case "product-image":
+      return productImageHtml(block, productCtx);
+    case "product-title":
+    case "product-price":
+    case "product-excerpt":
+    case "product-category":
+    case "product-sku":
+      return productTextHtml(block, productCtx);
+    case "product-gallery":
+      return productGalleryHtml(block, productCtx);
+    case "product-description":
+      return productDescriptionHtml(block, productCtx);
+    case "product-buy":
+      return productBuyHtml(block, productCtx);
+    case "cart-icon":
+      return cartIconHtml(block);
+    case "search":
+      return searchHtml(block);
     default:
       return templatePlaceholderHtml(block);
   }
@@ -398,7 +568,7 @@ function blockToHtmlInner(
 function videoToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const title =
@@ -475,9 +645,10 @@ function galleryToHtml(block: RenderBlock): string {
 function containerToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle,
+  productCtx?: ProductCtx,
 ): string {
   const c = block.config;
   const baseCls = containerClassNames(c);
@@ -516,7 +687,9 @@ function containerToHtml(
   let inner = [...(block.children ?? [])]
     .filter((ch) => ch.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-    .map((ch) => blockToHtml(ch, activeLang, mode, navSnapshot, articleCtx))
+    .map((ch) =>
+      blockToHtml(ch, activeLang, mode, navSnapshot, articleCtx, productCtx),
+    )
     .join("\n");
 
   if (inner === "") {
@@ -539,9 +712,10 @@ function containerToHtml(
 function slideshowToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot = {},
   articleCtx?: MockArticle,
+  productCtx?: ProductCtx,
 ): string {
   const c = block.config;
   const width = (c.width as string) ?? "w-full";
@@ -593,6 +767,7 @@ function slideshowToHtml(
           mode,
           navSnapshot,
           articleCtx,
+          productCtx,
         );
         return `<div data-slide-index="${i}" class="slideshow-slide${isActive ? " slide-active" : ""}" style="transition-duration:${duration}ms;transition-timing-function:${easing};" aria-hidden="${isActive ? "false" : "true"}">${innerHtml}</div>`;
       })
@@ -640,7 +815,7 @@ ${dotsHtml}
 function articleCardToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
   articleCtx?: MockArticle,
 ): string {
@@ -681,7 +856,7 @@ function articleCardToHtml(
 function articleGridToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
   navSnapshot: NavSnapshot,
 ): string {
   const c = block.config;
@@ -1021,6 +1196,25 @@ function articleBodyHtml(
   block: RenderBlock,
   ctx?: MockArticle | ArticleCtx,
 ): string {
+  return proseBodyHtml(
+    block,
+    "article-body",
+    "↗ Article Body",
+    (ctx as ArticleCtx | undefined)?.body ??
+      `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Article body will appear here</p>`,
+  );
+}
+
+/**
+ * Container-style div holding an HTML body (article-body.njk and
+ * product-description.njk share this markup).
+ */
+function proseBodyHtml(
+  block: RenderBlock,
+  type: string,
+  labelText: string,
+  bodyHtml: string,
+): string {
   const c = block.config;
   const id = escAttr(block.id);
   const baseCls = containerClassNames(c);
@@ -1056,14 +1250,521 @@ function articleBodyHtml(
     .join("");
   const styleAttr = fullStyle ? ` style="${escAttr(fullStyle)}"` : "";
   const animDataAttr = anim.data ? ` ${anim.data}` : "";
-  const label = `<span class="wysiwyg-label">↗ Article Body</span>`;
-  const bodyHtml =
-    (ctx as ArticleCtx | undefined)?.body ??
-    `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Article body will appear here</p>`;
-  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="article-body" class="${escAttr(cls)}"${styleAttr}${animDataAttr}>
+  const label = `<span class="wysiwyg-label">${escHtml(labelText)}</span>`;
+  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="${escAttr(type)}" class="${escAttr(cls)}"${styleAttr}${animDataAttr}>
   ${label}
   ${bodyHtml}
 </div>`;
+}
+
+// ── Product blocks (canvas preview) ──────────────────────────────────────────
+// Mirrors site/src/_includes/partials/blocks/product-*.njk. Grids and
+// standalone cards show MOCK_PRODUCTS; the Product Layout builder passes the
+// sample product as productCtx. Nothing here fetches data from the iframe.
+
+/** Product context passed from the Product Layout builder for live preview. */
+export interface ProductCtx {
+  slug: string;
+  title: string;
+  excerpt: string;
+  /** HTML */
+  description: string;
+  /** First variant's SKU; empty when the product has options (as the site). */
+  sku: string;
+  /** First category name; empty when none. */
+  category: string;
+  /** Absolute image URLs */
+  images: string[];
+  /** Formatted current (lowest) price */
+  price: string;
+  /** Formatted regular price, only for a single price on sale */
+  regular: string | null;
+  /** Variant prices differ: show the "From" prefix */
+  from: boolean;
+  fromLabel: string;
+  /** Option names and value labels (buy box preview); none when absent. */
+  options?: { name: string; values: string[] }[];
+}
+
+/** Shop currency for the mock prices; set by renderBlocksHtml. */
+let renderCurrency = "MKD";
+/** Product category names by id (grid source badge); set by renderBlocksHtml. */
+let renderCategoryNames: Record<number, string> = {};
+
+const MOCK_PRODUCTS: {
+  title: string;
+  excerpt: string;
+  category: string;
+  sku: string;
+  minor: number;
+  regularMinor: number | null;
+  from: boolean;
+  options?: { name: string; values: string[] }[];
+}[] = [
+  {
+    title: "Classic cotton tee",
+    excerpt:
+      "A soft, everyday tee in heavyweight organic cotton with a relaxed fit.",
+    category: "Apparel",
+    sku: "TEE-001",
+    minor: 90000,
+    regularMinor: 120000,
+    from: false,
+    options: [
+      { name: "Size", values: ["S", "M", "L"] },
+      { name: "Colour", values: ["White", "Black"] },
+    ],
+  },
+  {
+    title: "Canvas tote bag",
+    excerpt:
+      "Sturdy canvas tote with reinforced handles and an inside pocket.",
+    category: "Accessories",
+    sku: "BAG-002",
+    minor: 150000,
+    regularMinor: null,
+    from: false,
+  },
+  {
+    title: "Ceramic mug",
+    excerpt: "Hand-glazed stoneware mug, available in three colours.",
+    category: "Home",
+    sku: "",
+    minor: 80000,
+    regularMinor: null,
+    from: true,
+  },
+];
+
+/** MOCK_PRODUCTS as ProductCtx, prices formatted in the shop currency. */
+function mockProducts(lang: string): ProductCtx[] {
+  const fmt = (minor: number) => {
+    try {
+      return formatPrice(minor, renderCurrency, lang);
+    } catch {
+      return formatPrice(minor, "MKD", "en");
+    }
+  };
+  return MOCK_PRODUCTS.map((m, i) => ({
+    slug: `sample-product-${i + 1}`,
+    title: m.title,
+    excerpt: m.excerpt,
+    description: "",
+    sku: m.sku,
+    category: m.category,
+    images: [],
+    price: fmt(m.minor),
+    regular: m.regularMinor !== null ? fmt(m.regularMinor) : null,
+    from: m.from,
+    fromLabel: "From",
+    options: m.options ?? [],
+  }));
+}
+
+const PRODUCT_LABELS: Record<string, string> = {
+  "product-title": "↗ Product Title",
+  "product-price": "↗ Product Price",
+  "product-excerpt": "↗ Product Excerpt",
+  "product-category": "↗ Product Category",
+  "product-sku": "↗ Product SKU",
+};
+
+/** Margin class as text.njk / image.njk build it (negative values: "-mt-N"). */
+function marginClass(val: unknown, prefix: string): string {
+  if (typeof val === "number" && val < 0) return `-${prefix}-${-val}`;
+  return spClass(val, prefix);
+}
+
+/**
+ * The element text.njk renders for a config + content: same tag, classes,
+ * inline style and animation attributes.
+ */
+function siteTextElement(c: Record<string, unknown>, content: string): string {
+  const tagCfg = c.tag as string;
+  const tag = ["h1", "h2", "h3", "h4", "span", "code", "time"].includes(tagCfg)
+    ? tagCfg
+    : "p";
+  const cls: string[] = [];
+  let dyn = "";
+  const tagSize: Record<string, string> = {
+    h1: "text-4xl",
+    h2: "text-3xl",
+    h3: "text-2xl",
+    h4: "text-xl",
+  };
+  if (c.fontSize) dyn += `font-size:${c.fontSize}px;`;
+  else cls.push(tagSize[tag] ?? "text-base");
+  cls.push(twWeightMap[c.fontWeight as string] ?? "font-normal");
+  cls.push(twAlignMap[c.textAlign as string] ?? "text-left");
+  if (c.italic) cls.push("italic");
+  if (c.color) dyn += `color:${c.color};`;
+  if (c.letterSpacing) dyn += `letter-spacing:${Number(c.letterSpacing) / 100}em;`;
+  if (c.lineHeight) dyn += `line-height:${c.lineHeight};`;
+  const transform: Record<string, string> = {
+    uppercase: "uppercase",
+    lowercase: "lowercase",
+    capitalize: "capitalize",
+  };
+  if (transform[c.textTransform as string])
+    cls.push(transform[c.textTransform as string]);
+  if (c.textDecoration === "underline") cls.push("underline");
+  else if (c.textDecoration === "line-through") cls.push("line-through");
+  if (c.bgColor) dyn += `background-color:${c.bgColor};`;
+  if (c.maxWidth) dyn += `max-width:${c.maxWidth};`;
+  if (Number(c.minHeight) > 0) dyn += `min-height:${c.minHeight}px;`;
+  cls.push(spClass(c.paddingTop, "pt"));
+  cls.push(spClass(c.paddingBottom, "pb"));
+  cls.push(spClass(c.paddingLeft, "pl"));
+  cls.push(spClass(c.paddingRight, "pr"));
+  cls.push(marginClass(c.marginTop, "mt"));
+  cls.push(marginClass(c.marginBottom, "mb"));
+  cls.push(marginClass(c.marginLeft, "ml"));
+  cls.push(marginClass(c.marginRight, "mr"));
+  const anim = animAttrs(c);
+  if (anim.cls) cls.push(anim.cls);
+  const custom = customClassOf(c);
+  if (custom) cls.push(custom);
+  const style = anim.style + dyn + ((c.customStyle as string) || "");
+  const elementId = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  return `<${tag}${elementId ? ` id="${escAttr(elementId)}"` : ""} class="${escAttr(cls.join(" "))}"${style ? ` style="${escAttr(style)}"` : ""}${anim.cls ? ` ${anim.data}` : ""}>${content}</${tag}>`;
+}
+
+/** Text-style product fields (title, price, excerpt, category, SKU). */
+function productTextHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  let content: string | null = null;
+  let cfg: Record<string, unknown> = { ...c, tag: c.tag || "p" };
+  let missing = "";
+  switch (block.type) {
+    case "product-title":
+      content = `<a href="#" style="color:inherit;text-decoration:none;">${escHtml(p.title)}</a>`;
+      cfg = { ...c, tag: c.tag || "h3" };
+      break;
+    case "product-price":
+      content =
+        (p.from
+          ? `<span style="color:var(--color-muted);">${escHtml(p.fromLabel)}</span> `
+          : "") +
+        (p.regular
+          ? `<s style="color:var(--color-muted);">${escHtml(p.regular)}</s> `
+          : "") +
+        escHtml(p.price);
+      break;
+    case "product-excerpt": {
+      if (!p.excerpt) {
+        missing = "This product has no excerpt";
+        break;
+      }
+      // Same rule as product-excerpt.njk (null → 3, 0 → no clamp).
+      const lc = c.lineClamp === null ? 3 : (c.lineClamp as number | undefined);
+      const lcStyle =
+        lc && lc > 0
+          ? `overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${lc};`
+          : "";
+      content = escHtml(p.excerpt);
+      cfg = {
+        ...c,
+        tag: "p",
+        customStyle: lcStyle + ((c.customStyle as string) || ""),
+      };
+      break;
+    }
+    case "product-category":
+      if (!p.category) {
+        missing = "This product has no category";
+        break;
+      }
+      content = `<a href="#" style="color:inherit;text-decoration:none;">${escHtml(p.category)}</a>`;
+      break;
+    case "product-sku":
+      if (!p.sku) {
+        missing = "No SKU shown (no SKU, or the product has options)";
+        break;
+      }
+      content = escHtml(p.sku);
+      break;
+  }
+  const label = `<span class="wysiwyg-label">${escHtml(PRODUCT_LABELS[block.type] ?? block.type)}</span>`;
+  const inner =
+    content !== null
+      ? siteTextElement(cfg, content)
+      : `<p style="margin:0;font-size:12px;font-style:italic;color:#9ca3af;">${escHtml(missing)}</p>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="${escAttr(block.type)}" style="position:relative">${label}${inner}</div>`;
+}
+
+/** product-image: first image, as image.njk renders it with an aspect ratio. */
+function productImageHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const src = p.images[0] ?? "";
+  const ratio = (c.aspectRatio as string) || "1/1";
+  const br = Number(c.borderRadius) || 0;
+  const fit: Record<string, string> = {
+    contain: "object-contain",
+    fill: "object-fill",
+    none: "object-none",
+  };
+  const fitCls = fit[c.objectFit as string] ?? "object-cover";
+  const anim = animAttrs(c);
+  const wrapCls = [
+    (c.width as string) || "w-full",
+    (c.height as string) || "h-auto",
+    spClass(c.paddingTop, "pt"),
+    spClass(c.paddingBottom, "pb"),
+    spClass(c.paddingLeft, "pl"),
+    spClass(c.paddingRight, "pr"),
+    marginClass(c.marginTop, "mt"),
+    marginClass(c.marginBottom, "mb"),
+    marginClass(c.marginLeft, "ml"),
+    marginClass(c.marginRight, "mr"),
+    anim.cls,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const elementId = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const customStyle = (c.customStyle as string) || "";
+  const img = src
+    ? `<a href="#" tabindex="-1" aria-hidden="true"><img${elementId ? ` id="${escAttr(elementId)}"` : ""} src="${escAttr(src)}" alt="${escAttr(p.title)}" class="${escAttr(["w-full h-full block", fitCls, customClassOf(c)].filter(Boolean).join(" "))}"${customStyle ? ` style="${escAttr(customStyle)}"` : ""} /></a>`
+    : `<div style="width:100%;height:100%;background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:#9ca3af;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-image" class="${escAttr(wrapCls)}" style="position:relative;${escAttr(anim.style)}"${anim.cls ? ` ${anim.data}` : ""}><span class="wysiwyg-label">↗ Product Image</span><div style="aspect-ratio:${escAttr(ratio)};overflow:hidden;border-radius:${br}px;">${img}</div></div>`;
+}
+
+const GALLERY_ROUNDED: Record<string, string> = {
+  none: "rounded-none",
+  sm: "rounded-sm",
+  md: "rounded-md",
+  lg: "rounded-lg",
+  xl: "rounded-xl",
+  "2xl": "rounded-2xl",
+  full: "rounded-full",
+};
+
+/** product-gallery: scroll-snap strip of all images + thumbnail links. */
+function productGalleryHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const h = Number(c.height) || 480;
+  const thumbs = c.thumbs !== false;
+  const rounded = GALLERY_ROUNDED[(c.rounded as string) || "xl"] ?? "rounded-xl";
+  const gid = `pg-${block.id || "x"}`;
+  const customStyle = (c.customStyle as string) || "";
+  const alt = escAttr(p.title);
+  const slides = p.images.length
+    ? p.images
+        .map(
+          (src, i) =>
+            `<div id="${escAttr(`${gid}-${i + 1}`)}" class="flex-none w-full h-full snap-start"><img src="${escAttr(src)}" alt="${alt}" class="w-full h-full object-cover block" /></div>`,
+        )
+        .join("")
+    : `<div class="flex-none w-full h-full" style="background:#e5e7eb;display:flex;align-items:center;justify-content:center;color:#9ca3af;font-size:12px;">Product images appear here</div>`;
+  const thumbsHtml =
+    thumbs && p.images.length > 1
+      ? `<div class="flex flex-wrap gap-2 mt-3">${p.images
+          .map(
+            (src, i) =>
+              `<a href="#${escAttr(`${gid}-${i + 1}`)}" class="block w-16 h-16 overflow-hidden rounded-lg" style="border:1px solid var(--color-border);"><img src="${escAttr(src)}" alt="${alt}" class="w-full h-full object-cover block" /></a>`,
+          )
+          .join("")}</div>`
+      : "";
+  // elementId and customClass are added to the root by withRootAttrs.
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-gallery" class="w-full" style="position:relative;${escAttr(customStyle)}"><div class="flex overflow-x-auto snap-x snap-mandatory ${rounded}" style="height:${h}px;">${slides}</div>${thumbsHtml}<span class="wysiwyg-label">↗ Product Gallery</span></div>`;
+}
+
+/** product-description: the product's HTML description in a prose body div. */
+function productDescriptionHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  return proseBodyHtml(
+    block,
+    "product-description",
+    "↗ Product Description",
+    ctx?.description ||
+      `<p style="color:#9ca3af;font-size:13px;text-align:center;padding:24px;">Product description will appear here</p>`,
+  );
+}
+
+/** English defaults of the ui_strings the buy box and cart icon show. */
+const SHOP_STRINGS = {
+  cartTitle: "Cart",
+  cartAdd: "Add to cart",
+  cartQty: "Quantity",
+  searchTitle: "Search",
+  searchPlaceholder: "Search products…",
+};
+
+/**
+ * product-buy: mirrors product-buy.njk (same classes, from site/style.css),
+ * with the options as disabled buttons and a disabled "Add to cart". The
+ * site wires it with shop.js; the canvas never loads shop.js nor calls the
+ * shop API. Disabled controls get pointer-events:none so a click selects the
+ * block. elementId and customClass go on the root via withRootAttrs.
+ */
+function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const c = block.config;
+  const btn = c.buttonStyle === "outline" ? "outline" : "primary";
+  const off = ` disabled style="pointer-events:none"`;
+  const options = (p.options ?? [])
+    .map(
+      (o, oi) =>
+        `<fieldset class="folio-buy-option"><legend>${escHtml(o.name)}</legend><div class="folio-buy-values">${o.values
+          .map(
+            (v) =>
+              `<label class="folio-buy-value"><input type="radio" name="opt-${oi}-${escAttr(block.id)}"${off} /><span>${escHtml(v)}</span></label>`,
+          )
+          .join("")}</div></fieldset>`,
+    )
+    .join("");
+  const price =
+    (p.from
+      ? `<span class="folio-buy-from">${escHtml(p.fromLabel)}</span> `
+      : "") +
+    (p.regular ? `<s>${escHtml(p.regular)}</s> ` : "") +
+    escHtml(p.price);
+  const qty =
+    c.showQuantity !== false
+      ? `<label class="folio-buy-qty"><span class="sr-only">${escHtml(SHOP_STRINGS.cartQty)}</span><input type="number" value="1"${off} /></label>`
+      : "";
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span>${options}<p class="folio-buy-price">${price}</p><div class="folio-buy-row">${qty}<button type="button" class="folio-btn folio-btn-${btn}"${off}>${escHtml(SHOP_STRINGS.cartAdd)}</button></div><p class="folio-buy-msg"></p></div>`;
+}
+
+/**
+ * search: mirrors search.njk. The canvas never loads search.js, so the box
+ * stays an inert input.
+ */
+function searchHtml(block: RenderBlock): string {
+  const c = block.config;
+  const size = c.size === "sm" || c.size === "lg" ? c.size : "md";
+  const id =
+    typeof c.elementId === "string" && c.elementId
+      ? ` id="${escAttr(c.elementId)}"`
+      : "";
+  const cls =
+    typeof c.customClass === "string" && c.customClass
+      ? ` ${escAttr(c.customClass)}`
+      : "";
+  return `<form role="search"${id} data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="search" class="folio-search folio-search-${size}${cls}" onsubmit="return false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" name="q" placeholder="${escAttr(SHOP_STRINGS.searchPlaceholder)}" aria-label="${escAttr(SHOP_STRINGS.searchTitle)}" tabindex="-1" readonly /><span class="wysiwyg-label">Search</span></form>`;
+}
+
+/** cart-icon: mirrors cart-icon.njk, with a 0 badge (no cart in the canvas). */
+function cartIconHtml(block: RenderBlock): string {
+  const c = block.config;
+  const size = c.size === "sm" || c.size === "lg" ? c.size : "md";
+  const color =
+    typeof c.color === "string" && c.color ? `color:${c.color};` : "";
+  return `<button type="button" data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="cart-icon" class="folio-cart-icon folio-cart-icon-${size}" style="position:relative;${escAttr(color)}" aria-label="${escAttr(SHOP_STRINGS.cartTitle)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg><span class="folio-cart-count">0</span><span class="wysiwyg-label">Cart Icon</span></button>`;
+}
+
+/**
+ * product-card: rendered exactly like a container (product-card.njk includes
+ * container.njk) with the product in context for its fields.
+ */
+function productCardToHtml(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article" | "product",
+  navSnapshot: NavSnapshot,
+  productCtx?: ProductCtx,
+): string {
+  const ctx = productCtx ?? mockProducts(activeLang)[0];
+  let html = containerToHtml(
+    block,
+    activeLang,
+    mode,
+    navSnapshot,
+    undefined,
+    ctx,
+  );
+  html = html.replace(
+    'data-wysiwyg-type="container"',
+    'data-wysiwyg-type="product-card"',
+  );
+  // The card's own label is the last one (children come before it).
+  const containerLabel = `<span class="wysiwyg-label">▣ Container</span>`;
+  const at = html.lastIndexOf(containerLabel);
+  if (at !== -1) {
+    const badge = productCtx
+      ? ""
+      : `<span style="position:absolute;top:2px;right:2px;background:#8b5cf6;color:#fff;font-size:9px;padding:1px 5px;border-radius:3px;font-weight:600;pointer-events:none;z-index:1;">standalone</span>`;
+    html =
+      html.slice(0, at) +
+      badge +
+      `<span class="wysiwyg-label">⧫ Product Card</span>` +
+      html.slice(at + containerLabel.length);
+  }
+  return html;
+}
+
+/** English defaults of the ui_strings product-grid.njk uses
+ *  (products_view_all / products_none_found); the canvas shows these. */
+const PRODUCT_GRID_STRINGS = {
+  viewAll: "View all →",
+  noneFound: "No products found.",
+};
+
+/** product-grid: same section/grid markup as product-grid.njk, mock products. */
+function productGridToHtml(
+  block: RenderBlock,
+  activeLang: string,
+  mode: "home" | "page" | "article" | "product",
+  navSnapshot: NavSnapshot,
+): string {
+  const c = block.config;
+  const cols = (c.grid_cols as number) || 3;
+  const gap = (c.gap as number) || 6;
+  const pt = (c.padding_top as number) ?? 10;
+  const pb = (c.padding_bottom as number) ?? 10;
+  const max = (c.max_count as number) || 6;
+  const showViewAll = c.show_view_all ?? true;
+  const source = (c.source as string) || "latest";
+  const sourceBadge =
+    source === "featured"
+      ? "Featured"
+      : source === "category"
+        ? `Category: ${
+            c.category_id
+              ? (renderCategoryNames[Number(c.category_id)] ??
+                `#${c.category_id}`)
+              : (c.category_slug ?? "")
+          }`
+        : "Latest";
+
+  const cardTemplate = [...(block.children ?? [])]
+    .filter((ch) => ch.visible !== false)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .find((ch) => ch.type === "product-card");
+
+  const products = mockProducts(activeLang).slice(0, max);
+  // The first card is the editable template; copies are display-only
+  // (display:contents keeps them direct grid items, as on the site).
+  const cards = !products.length
+    ? `<p class="text-sm col-span-${cols}" style="color:var(--color-muted);">${escHtml(PRODUCT_GRID_STRINGS.noneFound)}</p>`
+    : cardTemplate
+    ? products
+        .map((p, i) => {
+          // Root id/class as blockToHtml adds them (container.njk does too).
+          const card = withRootAttrs(
+            productCardToHtml(cardTemplate, activeLang, mode, navSnapshot, p),
+            typeof cardTemplate.config.elementId === "string"
+              ? cardTemplate.config.elementId.trim()
+              : "",
+            customClassOf(cardTemplate.config),
+          );
+          return i === 0
+            ? card
+            : `<div style="display:contents;pointer-events:none;">${card}</div>`;
+        })
+        .join("\n")
+    : `<div style="padding:12px;font-size:13px;color:#9ca3af;border:1px dashed #d1d5db;border-radius:8px;">Add a <strong>Product Card</strong> child to define the card layout</div>`;
+
+  const viewAll =
+    showViewAll && products.length
+      ? `<div class="flex justify-end mb-${gap}"><a href="#" class="text-sm" style="color:var(--color-accent);">${escHtml(PRODUCT_GRID_STRINGS.viewAll)}</a></div>`
+      : "";
+
+  return `<section data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-grid" class="pt-${pt} pb-${pb}" style="position:relative;">
+    <div class="max-w-5xl mx-auto px-6">${viewAll}<div class="grid grid-cols-1 md:grid-cols-${cols} gap-${gap}">${cards}</div></div>
+    <span class="wysiwyg-label">◈ Product Grid <span style="background:#3b82f6;color:#fff;font-size:9px;padding:1px 5px;border-radius:3px;font-weight:600;vertical-align:middle;">${escHtml(sourceBadge)}</span></span>
+  </section>`;
 }
 
 function containerClassNames(c: Record<string, unknown>): string {
@@ -1170,7 +1871,7 @@ function containerExtraStyle(c: Record<string, unknown>): string {
 function textToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
 
@@ -1280,9 +1981,9 @@ function textToHtml(
 
 // ── Button ─────────────────────────────────────────────────────────────────────
 
-function buttonToHtml(block: RenderBlock): string {
+function buttonToHtml(block: RenderBlock, lang: string, mode: BuilderMode): string {
   const c = block.config;
-  const label = (c.label as string) || "Button";
+  const label = (translatedField(block, mode, lang, "label") as string) || "Button";
   const href = (c.href as string) || "#";
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
@@ -1429,7 +2130,7 @@ function imageToHtml(block: RenderBlock): string {
 function richTextToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const content =
@@ -1477,7 +2178,7 @@ function richTextToHtml(
 function contactFormToHtml(
   block: RenderBlock,
   activeLang: string,
-  mode: "home" | "page" | "article",
+  mode: "home" | "page" | "article" | "product",
 ): string {
   const c = block.config;
   const text = (key: string, fallback: string): string => {
@@ -1559,7 +2260,89 @@ function templatePlaceholderHtml(block: RenderBlock): string {
 
 // ── Nav-aware blocks ──────────────────────────────────────────────────────────
 
-function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
+// Mirrors partials/blocks/subnav-links.njk (children = show | expand). The
+// canvas starts collapsed in expand mode, like nav.js does on the site; the
+// canvas script toggles `.folio-subnav-toggle`. Nothing is "current" here.
+function subnavTreeHtml(
+  block: RenderBlock,
+  links: NavSnapLink[],
+  lang: string,
+  id: string,
+  label: string,
+  mode: string,
+): string {
+  const c = block.config;
+  const layout = (c.layout as string) ?? "vertical";
+  const linkColor = (c.link_color as string) || "var(--color-muted)";
+  const color = escAttr(linkColor);
+  const layoutClass =
+    layout === "horizontal"
+      ? "flex flex-wrap gap-4"
+      : layout === "grid"
+        ? "grid grid-cols-2 gap-2"
+        : "space-y-2";
+  const chevron = `<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>`;
+  const sorted = (list: NavSnapLink[] | undefined) =>
+    (Array.isArray(list) ? list : [])
+      .map((l, i) => [l, i] as const)
+      .sort((a, b) => (a[0].order ?? 0) - (b[0].order ?? 0) || a[1] - b[1])
+      .map(([l]) => l);
+  const items = (list: NavSnapLink[] | undefined, prefix: string): string =>
+    sorted(list)
+      .map((l, i) => {
+        if (l.type === "divider")
+          return `<li class="folio-subnav-divider" role="separator"></li>`;
+        const raw = (l.labels && l.labels[lang]) || l.label || "";
+        const text = escHtml(raw);
+        const kids = sorted(l.children).length;
+        const kidsId = `${prefix}-${i + 1}`;
+        const isLink =
+          l.type !== "group" &&
+          (l.type === "builtin" || l.type === "page" || l.type === "external") &&
+          !!l.url;
+        const expand = kids > 0 && mode === "expand";
+        let head: string;
+        if (!isLink) {
+          head = expand
+            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}</button>`
+            : `<span class="folio-subnav-link" style="color:${color};">${text}</span>`;
+        } else {
+          const ext =
+            l.type === "external"
+              ? ` target="_blank" rel="noopener noreferrer"`
+              : "";
+          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};">${text}</a>`;
+          if (expand)
+            head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(raw)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
+        }
+        const kidsHtml = kids
+          ? `<ul class="folio-subnav-children space-y-2 pl-4 pt-2"${expand ? " hidden" : ""} id="${escAttr(kidsId)}">${items(l.children, kidsId)}</ul>`
+          : "";
+        return `<li class="folio-subnav-item${kids ? " has-children" : ""}">${head}${kidsHtml}</li>`;
+      })
+      .join("");
+  const body = items(links, `subnav-${block.id || "x"}`);
+  const cls = [
+    "folio-subnav",
+    mode === "expand" ? "folio-subnav--js" : "",
+    layoutClass,
+    "text-sm",
+    c.customClass,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
+  const inner = body
+    ? `<ul class="${escAttr(cls)}"${elId} data-subnav="${escAttr(mode)}">${body}</ul>`
+    : `<span style="color:#9ca3af;font-size:12px;">No links configured</span>`;
+  return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}${inner}</div>`;
+}
+
+function navBlockHtml(
+  block: RenderBlock,
+  snap: NavSnapshot,
+  lang = "en",
+): string {
   const c = block.config;
   const id = escAttr(block.id);
   const labelText = navBlockLabel(block.type);
@@ -1573,7 +2356,9 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
       const linksHtml = links
         .map(
           (l) =>
-            `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;">${escHtml(l.label)}</a>`,
+            l.type === "group"
+              ? `<span style="color:${escAttr(linkColor)};">${escHtml(l.label)}</span>`
+              : `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;">${escHtml(l.label)}</a>`,
         )
         .join("\n");
       return `<nav data-wysiwyg-id="${id}" data-wysiwyg-type="nav-links"
@@ -1592,6 +2377,10 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
         source === "footer" ? (snap.footerLinks ?? []) : (snap.navLinks ?? []);
       const layout = (c.layout as string) ?? "vertical";
       const linkColor = (c.link_color as string) || "var(--color-muted)";
+      const childrenMode = (c.children as string) ?? "hide";
+      if (!parentKey && (childrenMode === "show" || childrenMode === "expand")) {
+        return subnavTreeHtml(block, links, lang, id, label, childrenMode);
+      }
       const flexDir = layout === "vertical" ? "column" : "row";
       const flexWrap = layout === "grid" ? "wrap" : "nowrap";
 
@@ -1606,13 +2395,16 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
 
       const childHtml = renderLinks.length
         ? renderLinks
-            .map(
-              (ch) =>
-                `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}">${escHtml(ch.label)}</a>`,
-            )
+            .filter((ch) => (ch as any).type !== "divider")
+            .map((ch) => {
+              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}`;
+              return (ch as any).type === "group"
+                ? `<span style="${st}">${escHtml(ch.label)}</span>`
+                : `<a href="#" style="${st}">${escHtml(ch.label)}</a>`;
+            })
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
-      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"
+      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
         style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:8px;padding:12px;">
         ${label}${childHtml}
       </div>`;
@@ -1637,7 +2429,9 @@ function navBlockHtml(block: RenderBlock, snap: NavSnapshot): string {
           : rawColor || "#3b82f6";
       const label2 = found?.label ?? (linkKey || "— select a link —");
       const btnHtml =
-        renderAs === "button"
+        found?.type === "group"
+          ? `<span style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
+          : renderAs === "button"
           ? `<a href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
           : `<a href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-nav-item" style="display:inline-block;padding:4px;">
@@ -1904,6 +2698,20 @@ function buildInteractionScript(): string {
     if(ae&&ae.getAttribute('contenteditable')==='true')return;
     if(selectedId) window.parent.postMessage({type:'deleteSelected',id:selectedId},'*');
   });
+  // Ctrl/Cmd+D duplicates the selected block (when not editing text)
+  document.addEventListener('keydown',function(e){
+    if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||(e.key!=='d'&&e.key!=='D'))return;
+    var ae=document.activeElement;
+    if(ae&&ae.getAttribute('contenteditable')==='true'){
+      // Editing text: block only the browser bookmark shortcut (Cmd on Mac,
+      // Ctrl elsewhere); Ctrl+D on a Mac is forward-delete.
+      var mac=/Mac|iPhone|iPad/i.test(navigator.platform||'');
+      if(mac?e.metaKey:e.ctrlKey)e.preventDefault();
+      return;
+    }
+    e.preventDefault();
+    if(selectedId) window.parent.postMessage({type:'duplicateSelected',id:selectedId},'*');
+  });
   // Prevent links and buttons from navigating / submitting in the preview
   document.addEventListener('click',function(e){
     var t=e.target;
@@ -1911,6 +2719,20 @@ function buildInteractionScript(): string {
       if(t.tagName==='A'||t.tagName==='BUTTON'||t.tagName==='FORM'){e.preventDefault();break;}
       t=t.parentElement;
     }
+  },true);
+  // Sub-navigation expand mode: toggle a group like nav.js does on the site
+  document.addEventListener('click',function(e){
+    var tg=e.target&&e.target.closest?e.target.closest('.folio-subnav-toggle'):null;
+    if(!tg)return;
+    var li=tg.closest('li.folio-subnav-item');
+    var kids=li&&li.querySelector(':scope > .folio-subnav-children');
+    if(!kids)return;
+    var open=kids.hidden;
+    kids.hidden=!open;
+    li.classList.toggle('is-open',open);
+    li.querySelectorAll(':scope > .folio-subnav-toggle').forEach(function(t){t.setAttribute('aria-expanded',open?'true':'false');});
+    var ch=li.querySelector(':scope > .folio-subnav-toggle [data-chevron]');
+    if(ch)ch.style.transform=open?'rotate(180deg)':'';
   },true);
   document.addEventListener('click',function(){window.parent.postMessage({type:'select',id:null},'*');});
   window.addEventListener('message',function(e){
@@ -1925,6 +2747,12 @@ function buildInteractionScript(): string {
       var ts=document.getElementById('wysiwyg-theme-vars');
       if(!ts){ts=document.createElement('style');ts.id='wysiwyg-theme-vars';document.head.insertBefore(ts,document.getElementById('folio-custom-css'));}
       ts.textContent=msg.css;
+    }
+    if(msg.type==='viewport'){
+      // One hundredth of the editor's visible height: what vh means in here.
+      document.documentElement.style.setProperty('--folio-vh',(msg.height/100)+'px');
+      reportHeightFresh();
+      return;
     }
     if(msg.type==='updateCustomCss'){
       var cs=document.getElementById('folio-custom-css');

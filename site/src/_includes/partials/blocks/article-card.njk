@@ -3,7 +3,8 @@
   Renders an article-card block.
 
   When inside an article-grid loop, _articleCtx is already set by the grid.
-  When standalone, looks up the article by config.articleSlug from articles.byLang[lang].
+  When standalone, looks up the article by config.articleId (same in every language) from
+  articles.byLang[lang], falling back to config.articleSlug for older layouts.
 
   After resolving _articleCtx, the block renders exactly like a container —
   all layout config (direction, padding, gap, borderRadius, etc.) is applied the same way,
@@ -15,8 +16,16 @@
 {%- set _articleHero = false -%}
 
 {# Resolve article context for standalone use #}
-{%- if not _articleCtx and _acc.articleSlug -%}
-  {%- set _articleCtx = articles.byLang[lang] | selectattr("slug", "equalto", _acc.articleSlug) | first -%}
+{#- (Nunjucks' selectattr ignores a test argument, so match in a loop; a set
+    inside the loop would not leave it, hence the push.) -#}
+{%- if not _articleCtx and (_acc.articleId or _acc.articleSlug) -%}
+  {%- set _acMatch = [] -%}
+  {%- for _a in articles.byLang[lang] -%}
+    {%- if (_acc.articleId and _a.id == _acc.articleId) or (not _acc.articleId and _a.slug === _acc.articleSlug) -%}
+      {%- set _acMatch = (_acMatch.push(_a), _acMatch) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set _articleCtx = _acMatch[0] -%}
 {%- endif -%}
 
 {# Now render as a container so all layout config applies #}

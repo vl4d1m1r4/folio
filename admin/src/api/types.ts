@@ -134,8 +134,8 @@ export type PaginatedPages = Paginated<Page>;
 // ── Settings ──────────────────────────────────────────────────────────────────
 
 export interface NavLink {
-  /** "builtin" | "page" | "external" | "divider" */
-  type: "builtin" | "page" | "external" | "divider";
+  /** "builtin" | "page" | "external" | "divider" | "group" (label only, no URL) */
+  type: "builtin" | "page" | "external" | "divider" | "group";
   label: string;
   /** Per-language label overrides. Falls back to `label` if not set. */
   labels?: Record<string, string>;
@@ -204,6 +204,8 @@ export interface SiteSettingsData {
 export interface PageBlock {
   id: string;
   type: BlockType;
+  /** Optional editor-only name shown in Layers and the inspector */
+  name?: string;
   visible: boolean;
   order: number;
   config: Record<string, unknown>;
@@ -243,11 +245,26 @@ export type BlockType =
   | "article-excerpt"
   | "article-date"
   | "article-tag"
-  | "article-body";
+  | "article-body"
+  | "product-grid"
+  | "product-card"
+  | "product-image"
+  | "product-title"
+  | "product-price"
+  | "product-excerpt"
+  | "product-category"
+  | "product-sku"
+  | "product-gallery"
+  | "product-description"
+  | "product-buy"
+  | "cart-icon"
+  | "search";
 
 export interface HomeBlock {
   id: string;
   type: BlockType;
+  /** Optional editor-only name shown in Layers and the inspector */
+  name?: string;
   visible: boolean;
   order: number;
   /** Block-specific non-text config (counts, layout flags, etc.) */
@@ -265,6 +282,14 @@ export interface CustomCode {
   site_html: string;
 }
 
+export interface BlockPattern {
+  id: string;
+  name: string;
+  mode: "home" | "page" | "article" | "product";
+  created_at: string;
+  block: HomeBlock | PageBlock;
+}
+
 export interface AllSettings {
   site: SiteSettingsData | null;
   theme: ThemeSettings | null;
@@ -275,10 +300,193 @@ export interface AllSettings {
   header_sections: HomeBlock[] | null;
   footer_sections: HomeBlock[] | null;
   article_sections: HomeBlock[] | null;
+  shop: ShopSettings | null;
+  product_sections: HomeBlock[] | null;
+  /** Product Card builder: the listing and search card ([]/null = built-in). */
+  product_card?: HomeBlock[] | null;
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
   email_status: { provider: string; configured: boolean } | null;
+  /** Saved block patterns. Writes never move settings_updated_at. */
+  block_patterns?: BlockPattern[] | null;
   /** Global version stamp for optimistic concurrency. Returned by GET, sent back on PUT. */
   settings_updated_at?: string;
+}
+
+// ── Shop ──────────────────────────────────────────────────────────────────────
+
+export interface ProductTranslation {
+  lang_code: string;
+  slug: string;
+  title: string;
+  excerpt: string;
+  description: string;
+  meta_title: string;
+  meta_description: string;
+}
+export interface ProductOptionValue {
+  key: string;
+  sort: number;
+  labels: Record<string, string>;
+}
+export interface ProductOption {
+  key: string;
+  sort: number;
+  names: Record<string, string>;
+  values: ProductOptionValue[];
+}
+export interface ProductVariant {
+  id: number;
+  sku: string;
+  price_minor: number;
+  sale_price_minor: number | null;
+  vat_rate_bp: number;
+  enabled: boolean;
+  sort: number;
+  value_keys: string[];
+}
+export interface Product {
+  id: number;
+  is_featured: boolean;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  translations: ProductTranslation[];
+  images: string[];
+  category_ids: number[];
+  options: ProductOption[];
+  variants: ProductVariant[];
+  /** Present on create/update responses when the site rebuild failed. */
+  rebuild_warning?: string;
+  /** Set by the client when the product was saved but the shop sync failed (502). */
+  shop_warning?: string;
+}
+export interface PaginatedProducts {
+  items: Product[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface ProductCategory {
+  id: number;
+  sort: number;
+  translations: { lang_code: string; slug: string; name: string }[];
+  /** Products in the category, drafts included (list responses only). */
+  product_count?: number;
+}
+/** Public GET /config/shop. */
+export interface ShopConfig {
+  catalog: boolean;
+  /** The commerce service runs (Orders, Shop settings). */
+  commerce: boolean;
+  /** Buyers can order: commerce, the catalog and "Sell online" are all on. */
+  selling: boolean;
+  currency: string;
+  default_vat_rate_bp: number;
+}
+export interface ShopSettings {
+  catalog_enabled: boolean;
+  /** "Sell online": cart, checkout and orders on the site. Needs the
+   *  catalog and the commerce service. */
+  selling_enabled?: boolean;
+  currency: string;
+  default_vat_rate_bp: number;
+  /** Receives new-order emails; empty falls back to the site's contact email. */
+  owner_email?: string;
+}
+
+// ── Commerce (admin, proxied to the shop service) ─────────────────────────────
+
+export type OrderStatus =
+  | "awaiting_fulfillment"
+  | "shipped"
+  | "completed"
+  | "cancelled"
+  | "refunded";
+
+export interface OrderSummary {
+  id: number;
+  number: number;
+  status: OrderStatus;
+  buyer_name: string;
+  email: string;
+  total_minor: number;
+  currency: string;
+  payment_method: string;
+  created_at: string;
+}
+export interface PaginatedOrders {
+  items: OrderSummary[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface OrderLine {
+  title: string;
+  sku: string;
+  qty: number;
+  unit_price_minor: number;
+  line_total_minor: number;
+  vat_rate_bp: number;
+  vat_minor: number;
+  variant_id: number;
+  product_id: number;
+}
+export interface OrderEvent {
+  from_status: OrderStatus | null;
+  to_status: OrderStatus;
+  note: string;
+  created_at: string;
+}
+export interface Order {
+  id: number;
+  number: number;
+  token: string;
+  status: OrderStatus;
+  lang: string;
+  currency: string;
+  payment_method: string;
+  created_at: string;
+  buyer: { name: string; email: string; phone: string };
+  address: {
+    line1: string;
+    line2: string;
+    city: string;
+    postal_code: string;
+    country: string;
+  };
+  note: string;
+  shipping_zone: string;
+  lines: OrderLine[];
+  subtotal_minor: number;
+  shipping_minor: number;
+  shipping_vat_minor: number;
+  vat_total_minor: number;
+  total_minor: number;
+  internal_note: string;
+  paid_at: string | null;
+  events: OrderEvent[];
+}
+export interface CommerceSettings {
+  shipping_vat_rate_bp: number;
+  cod_enabled: boolean;
+  /** Read-only: comes from Folio's shop.currency. */
+  currency: string;
+}
+export interface ShippingZone {
+  id: number;
+  name: string;
+  countries: string[];
+  rate_minor: number;
+  free_over_minor: number | null;
+  sort: number;
+}
+export interface StockRow {
+  /** Set on reads; absent on a PUT response. */
+  product_id?: number;
+  variant_id: number;
+  track_stock: boolean;
+  on_hand: number;
+  reserved: number;
 }

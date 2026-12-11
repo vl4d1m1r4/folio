@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { jsonScript, productBuyData, regionNames, shopStrings } from "./shopData.js";
+
+test("shopStrings keeps only the shop keys", () => {
+  assert.deepEqual(
+    shopStrings({
+      cart_title: "Cart",
+      checkout_title: "Checkout",
+      order_title: "Order",
+      shop_error_generic: "Oops",
+      product_sold_out: "Sold out",
+      product_choose_options: "Choose",
+      product_back: "Back",
+      contact_title: "Contact",
+    }),
+    {
+      cart_title: "Cart",
+      checkout_title: "Checkout",
+      order_title: "Order",
+      shop_error_generic: "Oops",
+      product_sold_out: "Sold out",
+      product_choose_options: "Choose",
+    },
+  );
+  assert.deepEqual(shopStrings(undefined), {});
+});
+
+test("jsonScript cannot close its script tag", () => {
+  const s = jsonScript({ t: "</script><b>&\u2028" });
+  assert.ok(!s.includes("<") && !s.includes(">") && !s.includes("&"));
+  assert.ok(!s.includes("\u2028"));
+  assert.deepEqual(JSON.parse(s), { t: "</script><b>&\u2028" });
+});
+
+test("productBuyData keeps options and variant prices only", () => {
+  const data = productBuyData({
+    title: "Tee",
+    options: [{ key: "size", name: "Size", values: [{ key: "s", label: "S", extra: 1 }] }],
+    variants: [
+      { id: 4, sku: "X", price_minor: 1000, sale_price_minor: null, vat_rate_bp: 1800, value_keys: ["s"] },
+    ],
+  });
+  assert.deepEqual(data, {
+    options: [{ key: "size", name: "Size", values: [{ key: "s", label: "S" }] }],
+    variants: [{ id: 4, value_keys: ["s"], price_minor: 1000, sale_price_minor: null }],
+  });
+});
+
+test("regionNames: country names by code in the build's language", () => {
+  const mk = regionNames("mk");
+  assert.equal(mk.MK, "Северна Македонија");
+  assert.equal(mk.DE, "Германија");
+  assert.ok(Object.keys(mk).length > 200);
+  assert.ok(!("ZZ" in mk) && !("AA" in mk));
+  assert.deepEqual(regionNames("not a locale!"), {});
+});

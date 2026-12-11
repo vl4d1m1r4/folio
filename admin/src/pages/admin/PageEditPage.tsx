@@ -32,6 +32,9 @@ function slugify(s: string) {
     .replace(/(^-|-$)/g, "");
 }
 
+/** Built-in site pages; keep in sync with backend reserved_slugs.go. */
+const BUILT_IN_PAGE_SLUGS = ["articles", "contact", "unsubscribe", "products", "search"];
+
 export default function PageEditPage() {
   const { id } = useParams<{ id: string }>();
   const isNew = id === "new";
@@ -193,6 +196,13 @@ function PageForm({
       const t = translations[defaultLang];
       if (!t.title) errs[`${defaultLang}.title`] = "Required";
       if (!t.slug) errs[`${defaultLang}.slug`] = "Required";
+    }
+    // A built-in page's address would make two pages write the same file
+    // and fail the site build (the backend rejects it too).
+    for (const [code, tr] of Object.entries(translations)) {
+      if (BUILT_IN_PAGE_SLUGS.includes(tr.slug))
+        errs[`${code}.slug`] =
+          `"${tr.slug}" is the address of a built-in page. Choose another slug.`;
     }
     return errs;
   }
@@ -390,6 +400,8 @@ function PageForm({
       pageSettingsNode={pageSettingsNode}
       activeLeftTab={leftTab}
       onLeftTabChange={setLeftTab}
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

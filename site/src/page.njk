@@ -56,6 +56,14 @@ permalink: "/{{ item.lang.code }}/{{ item.page.slug }}/index.html"
         {% include "partials/blocks/article-grid.njk" %}
       {% elif block.type === "article-card" %}
         {% include "partials/blocks/article-card.njk" %}
+      {% elif block.type === "product-grid" %}
+        {% include "partials/blocks/product-grid.njk" %}
+      {% elif block.type === "product-card" %}
+        {% include "partials/blocks/product-card.njk" %}
+      {% elif block.type === "cart-icon" %}
+        {% include "partials/blocks/cart-icon.njk" %}
+      {% elif block.type === "search" %}
+        {% include "partials/blocks/search.njk" %}
       {% elif block.type === "slideshow" %}
         {% include "partials/blocks/slideshow.njk" %}
       {% endif %}

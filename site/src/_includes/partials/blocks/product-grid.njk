@@ -1,0 +1,81 @@
+{#
+  product-grid.njk
+  b.children contains one product-card block (type === "product-card") used as the card template.
+  _productCtx is set for each product iteration; nested includes inherit scope.
+#}
+{%- set _gc = b.config -%}
+{%- set _gSource = _gc.source if _gc.source else "latest" -%}
+{%- set _gMax = _gc.max_count if _gc.max_count else 6 -%}
+{%- set _gCols = _gc.grid_cols if _gc.grid_cols else 3 -%}
+{%- set _gGap = _gc.gap if _gc.gap else 6 -%}
+{%- set _gPt = _gc.padding_top if _gc.padding_top is not none else 10 -%}
+{%- set _gPb = _gc.padding_bottom if _gc.padding_bottom is not none else 10 -%}
+{%- set _gShowViewAll = _gc.show_view_all if _gc.show_view_all is not none else true -%}
+{#- Category source: matched by id (same in every language); category_slug is
+    the fallback for layouts saved before category_id existed. -#}
+{%- set _gCategoryId = _gc.category_id if _gc.category_id else null -%}
+{%- set _gCategorySlug = _gc.category_slug if _gc.category_slug else "" -%}
+
+{# Build the product list based on source #}
+{%- set _allProducts = products.byLang[lang] if products.byLang and products.byLang[lang] else [] -%}
+{%- if _gSource === "featured" -%}
+  {%- set _gridProducts = _allProducts | selectattr("is_featured") | list -%}
+{%- elif _gSource === "category" and (_gCategoryId or _gCategorySlug) -%}
+  {%- set _gridProducts = [] -%}
+  {%- for _p in _allProducts -%}
+    {#- A product links each category once, so at most one push per product. -#}
+    {%- for _c in _p.categories -%}
+      {%- if (_gCategoryId and _c.id == _gCategoryId) or (not _gCategoryId and _c.slug === _gCategorySlug) -%}{%- set _gridProducts = (_gridProducts.push(_p), _gridProducts) -%}{%- endif -%}
+    {%- endfor -%}
+  {%- endfor -%}
+{%- else -%}
+  {%- set _gridProducts = _allProducts -%}
+{%- endif -%}
+{%- set _gridProducts = _gridProducts | limit(_gMax) -%}
+
+{# The first visible product-card child defines the card layout (as in the canvas) #}
+{%- set _cardTpl = null -%}
+{%- for _child in b.children | sort(attribute="order") -%}
+  {%- if not _cardTpl and _child.type === "product-card" and _child.visible !== false -%}
+    {%- set _cardTpl = _child -%}
+  {%- endif -%}
+{%- endfor -%}
+
+{#- "View all" goes to the category page (current language) for a category grid. -#}
+{%- set _gViewAllHref = "/" + lang + "/products/" -%}
+{%- if _gSource === "category" and (_gCategoryId or _gCategorySlug) -%}
+  {%- for _c in (product_categories.byLang[lang] if product_categories and product_categories.byLang and product_categories.byLang[lang] else []) -%}
+    {%- if (_gCategoryId and _c.id == _gCategoryId) or (not _gCategoryId and _c.slug === _gCategorySlug) -%}
+      {%- set _gViewAllHref = "/" + lang + "/products/category/" + _c.slug + "/" -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+
+{#- Each item sets _productCtx/_productHero, and those writes reach the
+    caller's frame; restore them after the loop. -#}
+{%- set _gSavedCtx = _productCtx -%}
+{%- set _gSavedHero = _productHero -%}
+
+<section class="pt-{{ _gPt }} pb-{{ _gPb }}">
+  <div class="max-w-5xl mx-auto px-6">
+    {%- if _gShowViewAll and _gridProducts | length -%}
+    <div class="flex justify-end mb-{{ _gGap }}">
+      <a href="{{ _gViewAllHref }}" class="text-sm" style="color:var(--color-accent);">{{ i18n[lang].products_view_all }}</a>
+    </div>
+    {%- endif -%}
+    <div class="grid grid-cols-1 md:grid-cols-{{ _gCols }} gap-{{ _gGap }}">
+      {%- for _product in _gridProducts -%}
+        {%- set _productCtx = _product -%}
+        {%- set _productHero = false -%}
+        {%- if _cardTpl -%}
+          {%- set b = _cardTpl -%}
+          {%- include "partials/blocks/product-card.njk" -%}
+        {%- endif -%}
+      {%- else -%}
+        <p class="text-sm col-span-{{ _gCols }}" style="color:var(--color-muted);">{{ i18n[lang].products_none_found }}</p>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>
+{%- set _productCtx = _gSavedCtx -%}
+{%- set _productHero = _gSavedHero -%}

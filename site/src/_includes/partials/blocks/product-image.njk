@@ -1,0 +1,29 @@
+{#
+  product-image.njk — sets src/alt/linkUrl/aspectRatio from the first product image, then
+  delegates to image.njk. When _productHero is true (set by product.njk) it renders the full
+  image (fetchpriority=high); otherwise a card image (thumbnail + srcset, lazy).
+  All image block properties (objectFit, borderRadius, spacing, etc.) apply via image.njk.
+#}
+{%- set _pi = _productCtx.images[0] | mediaImage if _productCtx and _productCtx.images and _productCtx.images.length else null -%}
+{%- if _pi -%}
+{%- if _cardTemplate %}<div data-s="image" style="display:contents">{% endif -%}
+{%- if _productHero -%}
+{%- set b = b | merge({config: b.config | merge({
+  src: _pi.src, imgWidth: _pi.width, imgHeight: _pi.height, eager: true,
+  alt: _productCtx.title,
+  linkUrl: "/" + lang + "/products/" + _productCtx.slug + ".html",
+  aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "1/1"
+})}) -%}
+{%- else -%}
+{%- set b = b | merge({config: b.config | merge({
+  src: _pi.thumb, srcset: _pi.srcset,
+  sizes: "(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw",
+  imgWidth: _pi.thumbWidth, imgHeight: _pi.thumbHeight, eager: false,
+  alt: _productCtx.title,
+  linkUrl: "/" + lang + "/products/" + _productCtx.slug + ".html",
+  aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "1/1"
+})}) -%}
+{%- endif -%}
+{%- include "partials/blocks/image.njk" -%}
+{%- if _cardTemplate %}</div>{% endif -%}
+{%- endif -%}

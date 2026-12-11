@@ -3,33 +3,80 @@
 {%- set parentKey = cfg.parent_key or "" -%}
 {%- set layout = cfg.layout or "vertical" -%}
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}
+{%- set childrenMode = cfg.children or "hide" -%}
 {%- set sourceLinks = footer.byLang[lang] if source === "footer" else nav.byLang[lang] -%}
-{%- set renderLinks = [] -%}
-{% if parentKey %}
-  {%- set parent = null -%}
-  {% for l in sourceLinks %}
-    {% if l.label === parentKey %}
-      {%- set parent = l -%}
+{%- set layoutClass = "flex flex-wrap gap-4" if layout === "horizontal" else ("grid grid-cols-2 gap-2" if layout === "grid" else "space-y-2") -%}
+{%- set hoverIn = "this.style.color='var(--color-text)'" -%}
+{%- set hoverOut = "this.style.color='" + linkColor + "'" -%}
+
+{#- Nested rendering (children = show | expand). Only for the top level; the server never hides children, nav.js collapses them in expand mode. -#}
+{% macro subnavItems(items, mode, linkColor, prefix, hoverIn, hoverOut) %}
+  {% for item in items %}
+    {% if item.divider %}
+      <li class="folio-subnav-divider" role="separator"></li>
+    {% else %}
+      {%- set hasKids = item.children | length -%}
+      {%- set kidsId = prefix + "-" + loop.index -%}
+      <li class="folio-subnav-item{% if item.current %} is-current{% endif %}{% if item.open %} is-open{% endif %}{% if hasKids %} has-children{% endif %}">
+        {% if item.isGroup or not item.href %}
+          {% if hasKids and mode === "expand" %}
+            <button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:{{ linkColor }};" aria-expanded="true" aria-controls="{{ kidsId }}" onmouseover="{{ hoverIn }}" onmouseout="{{ hoverOut }}">{{ item.label }}</button>
+          {% else %}
+            <span class="folio-subnav-link" style="color:{{ linkColor }};">{{ item.label }}</span>
+          {% endif %}
+        {% else %}
+          <a class="folio-subnav-link{% if item.current %} font-semibold{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}{% if item.external %} target="_blank" rel="noopener noreferrer"{% endif %} style="color:{{ linkColor }};" onmouseover="{{ hoverIn }}" onmouseout="{{ hoverOut }}">{{ item.label }}</a>
+          {% if hasKids and mode === "expand" %}
+            <button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" hidden aria-label="{{ item.label }}" aria-expanded="true" aria-controls="{{ kidsId }}" style="color:{{ linkColor }};"><svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg></button>
+          {% endif %}
+        {% endif %}
+        {% if hasKids %}
+          <ul class="folio-subnav-children space-y-2 pl-4 pt-2" id="{{ kidsId }}">
+            {{ subnavItems(item.children, mode, linkColor, kidsId, hoverIn, hoverOut) }}
+          </ul>
+        {% endif %}
+      </li>
     {% endif %}
   {% endfor %}
-  {% if parent and parent.children %}
-    {%- set renderLinks = parent.children -%}
+{% endmacro %}
+
+{% if not parentKey and (childrenMode === "show" or childrenMode === "expand") %}
+  {%- set tree = sourceLinks | navItems(lang, page.url) -%}
+  {% if tree | length %}
+    <ul class="folio-subnav {{ layoutClass }} text-sm{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} data-subnav="{{ childrenMode }}">
+      {{ subnavItems(tree, childrenMode, linkColor, "subnav-" + (block.id or "x"), hoverIn, hoverOut) }}
+    </ul>
   {% endif %}
 {% else %}
-  {%- set renderLinks = sourceLinks -%}
-{% endif %}
-{% if renderLinks | length %}
-  <ul class="{% if layout === 'horizontal' %}flex flex-wrap gap-4{% elif layout === 'grid' %}grid grid-cols-2 gap-2{% else %}space-y-2{% endif %} text-sm">
-    {% for item in renderLinks %}
-      {% if item.type !== "divider" %}
-        <li>
-          {% if item.type === "builtin" or item.type === "page" %}
-            <a href="/{{ lang }}{{ item.url }}" style="color:{{ linkColor }};" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
-          {% else %}
-            <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" style="color:{{ linkColor }};" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
-          {% endif %}
-        </li>
+  {%- set renderLinks = [] -%}
+  {% if parentKey %}
+    {%- set parent = null -%}
+    {% for l in sourceLinks %}
+      {% if l.label === parentKey %}
+        {%- set parent = l -%}
       {% endif %}
     {% endfor %}
-  </ul>
+    {% if parent and parent.children %}
+      {%- set renderLinks = parent.children -%}
+    {% endif %}
+  {% else %}
+    {%- set renderLinks = sourceLinks -%}
+  {% endif %}
+  {% if renderLinks | length %}
+    <ul class="{{ layoutClass }} text-sm{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %}>
+      {% for item in renderLinks %}
+        {% if item.type !== "divider" %}
+          <li>
+            {% if item.type === "group" %}
+              <span style="color:{{ linkColor }};">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</span>
+            {% elif item.type === "builtin" or item.type === "page" %}
+              <a href="/{{ lang }}{{ item.url }}" style="color:{{ linkColor }};" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+            {% else %}
+              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" style="color:{{ linkColor }};" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+            {% endif %}
+          </li>
+        {% endif %}
+      {% endfor %}
+    </ul>
+  {% endif %}
 {% endif %}

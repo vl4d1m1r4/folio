@@ -1,0 +1,241 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  createSequencer,
+  findVariant,
+  optionStates,
+  formatMoney,
+  replaceNumber,
+  zoneFor,
+  checkoutTotals,
+  regionName,
+  keepCountry,
+} from "../src/site-assets/shop-core.js";
+import { formatPrice, moneyFormat } from "./price.js";
+
+const OPTIONS = [
+  {
+    key: "size",
+    name: "Size",
+    values: [
+      { key: "s", label: "S" },
+      { key: "m", label: "M" },
+    ],
+  },
+  {
+    key: "colour",
+    name: "Colour",
+    values: [
+      { key: "red", label: "Red" },
+      { key: "blue", label: "Blue" },
+    ],
+  },
+];
+// S·Red, S·Blue and M·Red only (M·Blue is disabled, so absent).
+const VARIANTS = [
+  { id: 1, value_keys: ["s", "red"] },
+  { id: 2, value_keys: ["s", "blue"] },
+  { id: 3, value_keys: ["m", "red"] },
+];
+
+test("findVariant: a product without options returns its single variant", () => {
+  const only = { id: 9, value_keys: [] };
+  assert.equal(findVariant([only], {}), only);
+  assert.equal(findVariant([only], {}, []), only);
+});
+
+test("findVariant: a complete selection matches its variant", () => {
+  assert.equal(findVariant(VARIANTS, { size: "s", colour: "blue" }, OPTIONS), VARIANTS[1]);
+  assert.equal(findVariant(VARIANTS, { size: "m", colour: "red" }, OPTIONS), VARIANTS[2]);
+  // Selection order does not matter: options give the order.
+  assert.equal(findVariant(VARIANTS, { colour: "red", size: "s" }, OPTIONS), VARIANTS[0]);
+});
+
+test("findVariant: no fallback to the first variant for a product with options", () => {
+  assert.equal(findVariant(VARIANTS, {}, OPTIONS), null);
+  // Several option-less variants are ambiguous only with options missing.
+  assert.equal(findVariant(VARIANTS, { size: "s", colour: "red" }), null);
+});
+
+test("findVariant: a partial selection is null", () => {
+  assert.equal(findVariant(VARIANTS, { size: "s" }, OPTIONS), null);
+  assert.equal(findVariant(VARIANTS, {}, OPTIONS), null);
+});
+
+test("findVariant: a disabled (absent) combination is null", () => {
+  assert.equal(findVariant(VARIANTS, { size: "m", colour: "blue" }, OPTIONS), null);
+});
+
+test("optionStates: none, soldout and available", () => {
+  const stock = {
+    1: { available: true, qty: null },
+    2: { available: true, qty: 4 },
+    3: { available: false, qty: 0 },
+  };
+  const st = optionStates(OPTIONS, VARIANTS, { size: "m" }, stock);
+  assert.deepEqual(st.colour, { red: "soldout", blue: "none" });
+  // The size option itself ignores its own selection.
+  assert.deepEqual(st.size, { s: "available", m: "soldout" });
+});
+
+test("optionStates: no selection and unknown stock count as available", () => {
+  const st = optionStates(OPTIONS, VARIANTS, {}, {});
+  assert.deepEqual(st, {
+    size: { s: "available", m: "available" },
+    colour: { red: "available", blue: "available" },
+  });
+});
+
+test("formatMoney matches formatPrice", () => {
+  for (const [minor, cur, lang] of [
+    [120000, "MKD", "en"],
+    [1999, "EUR", "en"],
+    [120000, "MKD", "mk"],
+  ]) {
+    assert.equal(formatMoney(minor, cur, lang), formatPrice(minor, cur, lang));
+  }
+});
+
+test("formatMoney with the build's moneyFormat matches formatPrice", () => {
+  for (const lang of ["mk", "en", "de", "sq", "sr"]) {
+    for (const cur of ["MKD", "EUR"]) {
+      const fmt = moneyFormat(cur, lang);
+      for (const minor of [0, 5, 120000, 2151000, 123456789, 1999]) {
+        assert.equal(
+          formatMoney(minor, cur, "xx-no-such-locale", fmt),
+          formatPrice(minor, cur, lang),
+          `${lang} ${cur} ${minor}`,
+        );
+      }
+    }
+  }
+});
+
+test("moneyFormat for mk is 21.510 ден.", () => {
+  assert.equal(formatMoney(2151000, "MKD", "en", moneyFormat("MKD", "mk")), "21.510\u00a0ден.");
+});
+
+test("replaceNumber fills {number}", () => {
+  assert.equal(replaceNumber("Order #{number}", 1001), "Order #1001");
+  assert.equal(replaceNumber("No placeholder", 5), "No placeholder");
+});
+
+test("createSequencer: a GET that started before an add is dropped", () => {
+  const seq = createSequencer();
+  const get = seq.begin(); // page-load GET
+  const add = seq.begin(true); // Add to cart, answered first
+  assert.equal(seq.end(add, true), true);
+  assert.equal(seq.end(get), false);
+});
+
+test("createSequencer: a GET answered while a write is in flight is dropped", () => {
+  const seq = createSequencer();
+  const patch = seq.begin(true);
+  const get = seq.begin(); // e.g. pageshow refresh, served before the PATCH
+  assert.equal(seq.end(get), false);
+  assert.equal(seq.end(patch, true), true); // the write still applies
+});
+
+test("createSequencer: an older write loses to a later one; reads apply once", () => {
+  const seq = createSequencer();
+  const w1 = seq.begin(true);
+  const w2 = seq.begin(true);
+  assert.equal(seq.end(w2, true), true);
+  assert.equal(seq.end(w1, true), false);
+  const r1 = seq.begin();
+  const r2 = seq.begin();
+  assert.equal(seq.end(r2), true);
+  assert.equal(seq.end(r1), false);
+});
+
+test("createSequencer: overlapping writes where the later one fails ask for a reload", () => {
+  const seq = createSequencer();
+  const w1 = seq.begin(true);
+  const w2 = seq.begin(true);
+  assert.equal(seq.end(w2, true, true), false); // later write fails
+  assert.equal(seq.stale(), false); // w1 still in flight
+  assert.equal(seq.end(w1, true), false); // older response is dropped
+  assert.equal(seq.stale(), true); // nothing newer applied: reload
+  const get = seq.begin();
+  assert.equal(seq.end(get), true);
+  assert.equal(seq.stale(), false);
+});
+
+test("createSequencer: an applied write leaves nothing stale", () => {
+  const seq = createSequencer();
+  const w = seq.begin(true);
+  assert.equal(seq.end(w, true), true);
+  assert.equal(seq.stale(), false);
+});
+
+// Task 5's numbers: one line of 360000, a 15000 flat rate, free over 300000.
+const CART = { currency: "MKD", count: 2, subtotal_minor: 360000, items: [] };
+const ZONES = [
+  { id: 1, name: "North Macedonia", countries: ["MK"], rate_minor: 15000, free_over_minor: null },
+  { id: 2, name: "Region", countries: ["RS", "MK", "AL"], rate_minor: 40000, free_over_minor: 300000 },
+];
+
+test("zoneFor: the first zone that lists the country, or null", () => {
+  assert.equal(zoneFor(ZONES, "MK").id, 1);
+  assert.equal(zoneFor(ZONES, "AL").id, 2);
+  assert.equal(zoneFor(ZONES, "DE"), null);
+  assert.equal(zoneFor(null, "MK"), null);
+});
+
+test("checkoutTotals: flat rate is added to the subtotal", () => {
+  assert.deepEqual(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: null }), {
+    subtotal_minor: 360000,
+    shipping_minor: 15000,
+    total_minor: 375000,
+  });
+});
+
+test("checkoutTotals: free at or over the threshold", () => {
+  assert.deepEqual(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 300000 }), {
+    subtotal_minor: 360000,
+    shipping_minor: 0,
+    total_minor: 360000,
+  });
+  assert.equal(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 360000 }).shipping_minor, 0);
+  assert.equal(checkoutTotals(CART, { rate_minor: 15000, free_over_minor: 360001 }).shipping_minor, 15000);
+});
+
+test("checkoutTotals: no zone means no shipping figure and total = subtotal", () => {
+  assert.deepEqual(checkoutTotals(CART, null), {
+    subtotal_minor: 360000,
+    shipping_minor: null,
+    total_minor: 360000,
+  });
+  assert.deepEqual(checkoutTotals(null, null), {
+    subtotal_minor: 0,
+    shipping_minor: null,
+    total_minor: 0,
+  });
+});
+
+// After cart_changed the checkout re-fetches the zones: the expected total
+// must follow the new rate / threshold, not the ones loaded with the page.
+test("checkoutTotals: refreshed zones change the expected total", () => {
+  const before = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: null }];
+  const rateUp = [{ id: 1, countries: ["MK"], rate_minor: 25000, free_over_minor: null }];
+  const freeNow = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: 300000 }];
+  const freeGone = [{ id: 1, countries: ["MK"], rate_minor: 15000, free_over_minor: 400000 }];
+  assert.equal(checkoutTotals(CART, zoneFor(before, "MK")).total_minor, 375000);
+  assert.equal(checkoutTotals(CART, zoneFor(rateUp, "MK")).total_minor, 385000);
+  assert.equal(checkoutTotals(CART, zoneFor(freeNow, "MK")).total_minor, 360000);
+  assert.equal(checkoutTotals(CART, zoneFor(freeGone, "MK")).total_minor, 375000);
+});
+
+test("keepCountry: the current country while still offered; none once it is gone", () => {
+  assert.equal(keepCountry(["MK", "AL"], "AL"), "AL");
+  assert.equal(keepCountry(["MK", "AL"], "RS"), "");
+  assert.equal(keepCountry(["MK"], ""), "MK");
+  assert.equal(keepCountry([], "MK"), "");
+  assert.equal(keepCountry(null, "MK"), "");
+});
+
+test("regionName: localised country name, code as fallback", () => {
+  assert.equal(regionName("MK", "en"), "North Macedonia");
+  assert.equal(regionName("DE", "de"), "Deutschland");
+  assert.equal(regionName("MK", "not a locale!"), "North Macedonia");
+});

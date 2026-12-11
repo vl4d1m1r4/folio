@@ -1,0 +1,31 @@
+{#
+  product-card.njk
+  Renders a product-card block.
+
+  When inside a product-grid loop, _productCtx is already set by the grid.
+  When standalone, looks up the product by config.productSlug from products.byLang[lang].
+
+  After resolving _productCtx, the block renders exactly like a container —
+  all layout config applies the same way, and children (product-image, product-title,
+  product-price, product-excerpt, product-category, product-sku) are dispatched via
+  the same include chain as container.njk.
+#}
+{%- set _pcc = b.config -%}
+{#- Cards always render card images, even on a product page. -#}
+{%- set _productHero = false -%}
+
+{# Resolve product context for standalone use: by id (same in every language),
+   falling back to productSlug for layouts saved before productId existed. #}
+{#- (Nunjucks' selectattr ignores a test argument, so match in a loop; a set
+    inside the loop would not leave it, hence the push.) -#}
+{%- if not _productCtx and (_pcc.productId or _pcc.productSlug) -%}
+  {%- set _pcMatch = [] -%}
+  {%- for _p in products.byLang[lang] -%}
+    {%- if (_pcc.productId and _p.id == _pcc.productId) or (not _pcc.productId and _p.slug === _pcc.productSlug) -%}
+      {%- set _pcMatch = (_pcMatch.push(_p), _pcMatch) -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {%- set _productCtx = _pcMatch[0] -%}
+{%- endif -%}
+
+{%- include "partials/blocks/container.njk" -%}

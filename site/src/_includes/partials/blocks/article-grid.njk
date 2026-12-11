@@ -18,7 +18,11 @@
 {%- if _gSource === "featured" -%}
   {%- set _gridArticles = _allArticles | selectattr("is_featured") | list -%}
 {%- elif _gSource === "tag" and _gTagFilter -%}
-  {%- set _gridArticles = _allArticles | selectattr("tag", _gTagFilter) | list -%}
+  {#- selectattr ignores a test argument: filter in a loop (push, as a set would not leave it). -#}
+  {%- set _gridArticles = [] -%}
+  {%- for _a in _allArticles -%}
+    {%- if _a.tag === _gTagFilter -%}{%- set _gridArticles = (_gridArticles.push(_a), _gridArticles) -%}{%- endif -%}
+  {%- endfor -%}
 {%- else -%}
   {%- set _gridArticles = _allArticles -%}
 {%- endif -%}
@@ -32,6 +36,10 @@
   {%- endif -%}
 {%- endfor -%}
 
+{#- Each item sets _articleCtx/_articleHero, and those writes reach the
+    caller's frame; restore them after the loop. -#}
+{%- set _gSavedCtx = _articleCtx -%}
+{%- set _gSavedHero = _articleHero -%}
 <section class="pt-{{ _gPt }} pb-{{ _gPb }}">
   <div class="max-w-5xl mx-auto px-6">
     {%- if _gShowViewAll and _gridArticles | length -%}
@@ -53,3 +61,5 @@
     </div>
   </div>
 </section>
+{%- set _articleCtx = _gSavedCtx -%}
+{%- set _articleHero = _gSavedHero -%}

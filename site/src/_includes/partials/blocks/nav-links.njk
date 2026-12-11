@@ -29,7 +29,9 @@
                 <div class="grid grid-cols-2 gap-1 p-4">
                   {% for child in link.children %}
                     {% if child.type !== "divider" %}
-                      {% if child.type === "builtin" or child.type === "page" %}
+                      {% if child.type === "group" %}
+                        <span class="block px-4 py-2 text-sm rounded" style="color:var(--color-text);">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</span>
+                      {% elif child.type === "builtin" or child.type === "page" %}
                         <a href="/{{ lang }}{{ child.url }}" class="block px-4 py-2 text-sm rounded transition-colors"
                            style="color:var(--color-text);"
                            onmouseover="this.style.background='var(--color-border)'" onmouseout="this.style.background=''">
@@ -66,7 +68,9 @@
                   {% if child.type === "divider" %}
                     <div style="border-top:1px solid var(--color-border);margin:4px 8px;"></div>
                   {% else %}
-                    {% if child.type === "builtin" or child.type === "page" %}
+                    {% if child.type === "group" %}
+                      <span class="block px-4 py-2 text-sm" style="color:var(--color-text);">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</span>
+                    {% elif child.type === "builtin" or child.type === "page" %}
                       <a href="/{{ lang }}{{ child.url }}" class="block px-4 py-2 text-sm transition-colors" style="color:var(--color-text);" onmouseover="this.style.background='var(--color-border)'" onmouseout="this.style.background=''">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</a>
                     {% else %}
                       <a href="{{ child.url }}" target="_blank" rel="noopener noreferrer" class="block px-4 py-2 text-sm transition-colors" style="color:var(--color-text);" onmouseover="this.style.background='var(--color-border)'" onmouseout="this.style.background=''">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</a>
@@ -77,7 +81,9 @@
             </div>
           {% endif %}
         {% else %}
-          {% if link.type === "builtin" or link.type === "page" %}
+          {% if link.type === "group" %}
+            <span style="color:{{ linkColor }};">{{ link.labels[lang] if (link.labels and link.labels[lang]) else link.label }}</span>
+          {% elif link.type === "builtin" or link.type === "page" %}
             <a href="/{{ lang }}{{ link.url }}" style="color:{{ linkColor }};" class="transition-colors">{{ link.labels[lang] if (link.labels and link.labels[lang]) else link.label }}</a>
           {% else %}
             <a href="{{ link.url }}" style="color:{{ linkColor }};" class="transition-colors" target="_blank" rel="noopener noreferrer">{{ link.labels[lang] if (link.labels and link.labels[lang]) else link.label }}</a>
@@ -126,6 +132,8 @@
               {% for child in link.children %}
                 {% if child.type === "divider" %}
                   <div style="border-top:1px solid var(--color-border);"></div>
+                {% elif child.type === "group" %}
+                  <span class="block py-0.5" style="color:{{ linkColor }};">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</span>
                 {% elif child.type === "builtin" or child.type === "page" %}
                   <a href="/{{ lang }}{{ child.url }}" class="block py-0.5" style="color:{{ linkColor }};">{{ child.labels[lang] if (child.labels and child.labels[lang]) else child.label }}</a>
                 {% else %}
@@ -134,6 +142,8 @@
               {% endfor %}
             </div>
           </div>
+        {% elif link.type === "group" %}
+          <span class="block" style="color:{{ linkColor }};">{{ link.labels[lang] if (link.labels and link.labels[lang]) else link.label }}</span>
         {% elif link.type === "builtin" or link.type === "page" %}
           <a href="/{{ lang }}{{ link.url }}" class="block" style="color:{{ linkColor }};">{{ link.labels[lang] if (link.labels and link.labels[lang]) else link.label }}</a>
         {% else %}

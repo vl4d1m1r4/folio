@@ -4,6 +4,12 @@ import { videoAspectRatio, videoEmbedUrl } from "./lib/video.js";
 import { escapeStyleContent, fetchCustomCode } from "./lib/customCode.js";
 import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
+import { mediaImage } from "./lib/mediaImage.js";
+import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
+import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
+import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
+import { navItems } from "./lib/navTree.js";
+import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
@@ -100,6 +106,8 @@ export default function (eleventyConfig) {
       const langCode = item?.lang?.code;
       const key = item?.article?.id != null ? `article:${item.article.id}`
         : item?.page?.id != null ? `page:${item.page.id}`
+        : item?.product?.id != null ? `product:${item.product.id}`
+        : item?.category?.id != null ? `category:${item.category.id}`
         : null;
       if (!key || !langCode) continue;
       keyByUrl.set(p.url, key);
@@ -149,25 +157,47 @@ export default function (eleventyConfig) {
   // ── Cover image filter — resolves an article's cover and its variants ──────
   // Returns null when the article has no cover. Falls back to cover_image_path
   // when the backend sent no cover_image (older backend / no media row).
-  const THUMB_WIDTH = 600;
-  eleventyConfig.addFilter("coverImage", (article) => {
-    if (!article || !article.cover_image_path) return null;
-    const ci = article.cover_image || {};
-    const main = "/uploads/" + article.cover_image_path;
-    const width = Number(ci.width) || 0;
-    const height = Number(ci.height) || 0;
-    const thumbWidth = width ? Math.min(THUMB_WIDTH, width) : 0;
-    const thumbHeight = width ? Math.max(1, Math.round((height * thumbWidth) / width)) : 0;
-    return {
-      src: main,
-      width,
-      height,
-      thumb: ci.thumb ? "/uploads/" + ci.thumb : main,
-      thumbWidth: ci.thumb ? thumbWidth : width,
-      thumbHeight: ci.thumb ? thumbHeight : height,
-      srcset: ci.thumb && width ? `/uploads/${ci.thumb} ${thumbWidth}w, ${main} ${width}w` : "",
-      og: ci.og ? "/uploads/" + ci.og : "",
-    };
+  eleventyConfig.addFilter("coverImage", (article) =>
+    article
+      ? mediaImage({ src: article.cover_image_path, ...article.cover_image })
+      : null,
+  );
+
+  // Product/media image: {src, thumb, og, width, height} (src = filename).
+  eleventyConfig.addFilter("mediaImage", (img) => mediaImage(img));
+
+  // Prices: {{ 1999 | formatPrice("EUR", lang.code) }}, {{ p | productPrice("EUR", lang.code) }}
+  eleventyConfig.addFilter("formatPrice", formatPrice);
+  eleventyConfig.addFilter("productPrice", productPrice);
+
+  // ── Shop (buy block, #folio-shop config) ────────────────────────────────────
+  // Usage: {{ _productCtx | productBuyData | jsonScript | safe }}
+  eleventyConfig.addFilter("productBuyData", productBuyData);
+  eleventyConfig.addFilter("shopStrings", shopStrings);
+  eleventyConfig.addFilter("moneyFormat", moneyFormat);
+  eleventyConfig.addFilter("regionNames", regionNames);
+  eleventyConfig.addFilter("navItems", navItems);
+  eleventyConfig.addFilter("jsonScript", jsonScript);
+  eleventyConfig.addFilter("searchIndex", searchIndex);
+  eleventyConfig.addFilter("searchStrings", searchStrings);
+  // The import map of base.njk: module scripts import these plain URLs.
+  eleventyConfig.addFilter("siteImportMap", (selling) => {
+    const files = ["/site-assets/search-core.js"];
+    if (selling) files.push("/site-assets/shop-core.js");
+    return { imports: Object.fromEntries(files.map((f) => [f, assetUrl(f, assetsDir)])) };
+  });
+  // The search page's card template product (fields are __f<name>__ tokens).
+  eleventyConfig.addGlobalData("searchCardProduct", () => structuredClone(SEARCH_CARD_PRODUCT));
+  // Changes on every build: cache busting for generated files (search.json).
+  eleventyConfig.addGlobalData("buildId", Date.now().toString(36));
+  // Blog-only and catalog-only sites ship no shop scripts: site-assets is
+  // copied whole, so drop them from the output while the shop is off.
+  eleventyConfig.on("eleventy.after", async ({ directories }) => {
+    const shop = await shopData();
+    if (shop.selling) return;
+    for (const f of ["shop.js", "shop-core.js"]) {
+      fs.rmSync(path.join(directories.output, "site-assets", f), { force: true });
+    }
   });
 
   // ── Absolute URL filter — "" when the site URL is not configured ────────────

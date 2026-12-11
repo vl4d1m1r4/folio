@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
+	"folio/internal/emails"
 	"folio/internal/models"
 	"folio/internal/services"
 
@@ -18,7 +20,14 @@ type SettingsHandler struct {
 	emailProvider   string
 	emailConfigured bool
 	emailSvc        services.EmailSender
+	// afterShopSave resyncs the commerce catalog after a save that changed
+	// the shop currency or the languages; nil when commerce is off.
+	afterShopSave func(ctx context.Context) error
 }
+
+// SetAfterShopSave sets the hook run after a save that changed the shop
+// currency or the languages.
+func (h *SettingsHandler) SetAfterShopSave(fn func(ctx context.Context) error) { h.afterShopSave = fn }
 
 // NewSettingsHandler creates a new SettingsHandler.
 func NewSettingsHandler(repo *models.Repository, emailProvider string, emailConfigured bool, emailSvc services.EmailSender) *SettingsHandler {
@@ -39,6 +48,10 @@ var settingsKeys = []string{
 	"languages",
 	"ui_strings",
 	"custom_code",
+	"block_patterns",
+	"shop",
+	"product_sections",
+	"product_card",
 }
 
 // GetSettings — GET /api/v1/admin/settings
@@ -99,7 +112,28 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 		allowed[k] = struct{}{}
 	}
 
+	// Validate before writing anything so a rejected request stores nothing.
+	if v, ok := raw["shop"]; ok && string(v) != "null" {
+		var shop struct {
+			Currency   string `json:"currency"`
+			OwnerEmail string `json:"owner_email"`
+		}
+		if err := json.Unmarshal(v, &shop); err != nil {
+			return respondError(c, http.StatusUnprocessableEntity, "invalid shop settings")
+		}
+		if !validCurrency(shop.Currency) {
+			return respondError(c, http.StatusUnprocessableEntity, "currency must be a 3-letter ISO code")
+		}
+		if shop.OwnerEmail != "" && !validEmailAddress(shop.OwnerEmail) {
+			return respondError(c, http.StatusUnprocessableEntity, "owner email is not a valid address")
+		}
+	}
+
 	ctx := c.Request().Context()
+	var catalogBefore string
+	if h.afterShopSave != nil {
+		catalogBefore = h.catalogInputs(ctx)
+	}
 	for k, v := range raw {
 		if _, ok := allowed[k]; !ok {
 			continue
@@ -115,7 +149,44 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 		knownUpdatedAt = ""
 	}
 
+	// The commerce catalog depends on the currency and the languages (variant
+	// titles). Resync only when one of them changed; the settings are saved
+	// either way, so a failure is a warning, not an error.
+	if h.afterShopSave != nil && h.catalogInputs(ctx) != catalogBefore {
+		if err := h.afterShopSave(context.WithoutCancel(ctx)); err != nil {
+			return c.JSON(http.StatusOK, map[string]string{
+				"message":          "settings saved",
+				"commerce_warning": syncFailedMessage(err),
+			})
+		}
+	}
+
 	return msgResponse(c, http.StatusOK, "settings saved")
+}
+
+// catalogInputs returns the stored settings the commerce catalog depends on
+// (shop currency and languages) in a canonical form for comparison.
+func (h *SettingsHandler) catalogInputs(ctx context.Context) string {
+	currency := ""
+	if raw, err := h.repo.GetSetting(ctx, "shop"); err == nil && raw != "" {
+		var shop struct {
+			Currency string `json:"currency"`
+		}
+		if json.Unmarshal([]byte(raw), &shop) == nil {
+			currency = shop.Currency
+		}
+	}
+	langs := ""
+	if raw, err := h.repo.GetSetting(ctx, "languages"); err == nil && raw != "" {
+		var v any
+		if json.Unmarshal([]byte(raw), &v) == nil {
+			b, _ := json.Marshal(v) // re-encoded so formatting changes don't count
+			langs = string(b)
+		} else {
+			langs = raw
+		}
+	}
+	return currency + "\x00" + langs
 }
 
 // SendTestEmail — POST /api/v1/admin/settings/test-email
@@ -136,11 +207,16 @@ func (h *SettingsHandler) SendTestEmail(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "valid recipient email is required")
 	}
 
-	const subject = "Test email from your blog"
-	const htmlBody = `<p>This is a test email sent from your blog's admin panel.</p>
-<p>If you received this, your <strong>email delivery is working correctly</strong>.</p>`
-
-	if err := h.emailSvc.SendEmail(c.Request().Context(), body.To, subject, htmlBody); err != nil {
+	ctx := c.Request().Context()
+	site := siteSetting(ctx, h.repo).Name
+	if site == "" {
+		site = "Folio"
+	}
+	subject, htmlBody, err := emails.RenderTest(site, ownerEmailStrings(ctx, h.repo, nil))
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to render test email: "+err.Error())
+	}
+	if err := h.emailSvc.SendEmail(ctx, body.To, subject, htmlBody); err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to send test email: "+err.Error())
 	}
 

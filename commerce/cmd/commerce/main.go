@@ -1,0 +1,53 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"folio-commerce/internal/api"
+	"folio-commerce/internal/db"
+	"folio-commerce/internal/outbox"
+	"folio-commerce/internal/store"
+)
+
+func env(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func main() {
+	secret := os.Getenv("COMMERCE_SECRET")
+	if len(secret) < 32 {
+		log.Println("COMMERCE_SECRET must be at least 32 characters")
+		os.Exit(1)
+	}
+	port := env("COMMERCE_PORT", "8090")
+	dbPath := env("COMMERCE_DB_PATH", "./commerce.db")
+	secure := strings.ToLower(env("COMMERCE_SECURE_COOKIES", "true")) != "false"
+	folioURL := env("FOLIO_URL", "http://127.0.0.1:8080")
+
+	d, err := db.Open(dbPath)
+	if err != nil {
+		log.Fatalf("open db: %v", err)
+	}
+	defer d.Close()
+
+	st := store.New(d)
+	w := &outbox.Worker{Store: st, URL: folioURL, Secret: secret, HTTP: &http.Client{Timeout: 10 * time.Second}}
+	go w.Run(context.Background())
+	// Carts outlive their cookie by nothing: sweep them at start and hourly.
+	go (&store.CartSweeper{Store: st}).Run(context.Background())
+	log.Printf("delivering order events to %s%s", folioURL, outbox.EventsPath)
+
+	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure})
+	addr := net.JoinHostPort("127.0.0.1", port)
+	log.Printf("commerce listening on %s", addr)
+	e.Logger.Fatal(e.Start(addr))
+}

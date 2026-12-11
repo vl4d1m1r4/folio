@@ -54,6 +54,10 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
   {#- The article-image block renders this page's own cover as the hero image. -#}
   {%- set _articleHero = true -%}
   {% for block in _articleSections %}
+    {#- A grid block's per-item `set` writes back to this frame, so restore
+        the page's own context before every block. -#}
+    {%- set _articleCtx = article -%}
+    {%- set _articleHero = true -%}
     {% if block.type === "hero" %}
       {% set b = block %}
       {% include "partials/blocks/hero.njk" %}
@@ -105,6 +109,18 @@ permalink: "/{{ item.lang.code }}/articles/{{ item.article.slug }}.html"
     {% elif block.type === "article-card" %}
       {% set b = block %}
       {% include "partials/blocks/article-card.njk" %}
+    {% elif block.type === "product-grid" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-grid.njk" %}
+    {% elif block.type === "product-card" %}
+      {% set b = block %}
+      {% include "partials/blocks/product-card.njk" %}
+    {% elif block.type === "cart-icon" %}
+      {% set b = block %}
+      {% include "partials/blocks/cart-icon.njk" %}
+    {% elif block.type === "search" %}
+      {% set b = block %}
+      {% include "partials/blocks/search.njk" %}
     {% elif block.type === "article-image" %}
       {% set b = block %}
       {% include "partials/blocks/article-image.njk" %}

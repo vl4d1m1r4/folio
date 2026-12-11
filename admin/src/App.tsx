@@ -15,6 +15,14 @@ const LoginPage = lazy(() => import("./pages/admin/LoginPage"));
 const Dashboard = lazy(() => import("./pages/admin/DashboardPage"));
 const ArticlesPage = lazy(() => import("./pages/admin/ArticlesPage"));
 const ArticleEdit = lazy(() => import("./pages/admin/ArticleEditPage"));
+const ProductsPage = lazy(() => import("./pages/admin/ProductsPage"));
+const ProductEdit = lazy(() => import("./pages/admin/ProductEditPage"));
+const ProductCategoriesPage = lazy(
+  () => import("./pages/admin/ProductCategoriesPage"),
+);
+const OrdersPage = lazy(() => import("./pages/admin/OrdersPage"));
+const OrderDetailPage = lazy(() => import("./pages/admin/OrderDetailPage"));
+const ShopSettingsPage = lazy(() => import("./pages/admin/ShopSettingsPage"));
 const MediaPage = lazy(() => import("./pages/admin/MediaPage"));
 const ContactsPage = lazy(() => import("./pages/admin/ContactsPage"));
 const NewsletterPage = lazy(() => import("./pages/admin/NewsletterPage"));
@@ -26,6 +34,12 @@ const HeaderBuilderPage = lazy(() => import("./pages/admin/HeaderBuilderPage"));
 const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
 const ArticleBuilderPage = lazy(
   () => import("./pages/admin/ArticleBuilderPage"),
+);
+const ProductBuilderPage = lazy(
+  () => import("./pages/admin/ProductBuilderPage"),
+);
+const ProductCardBuilderPage = lazy(
+  () => import("./pages/admin/ProductCardBuilderPage"),
 );
 
 const queryClient = new QueryClient({
@@ -96,6 +110,54 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <ArticleEdit />
+          </Suspense>
+        ),
+      },
+      {
+        path: "products",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "product-categories",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductCategoriesPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "products/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductEdit />
+          </Suspense>
+        ),
+      },
+      {
+        path: "orders",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <OrdersPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "orders/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <OrderDetailPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "shop-settings",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ShopSettingsPage />
           </Suspense>
         ),
       },
@@ -176,6 +238,22 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <ArticleBuilderPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "product-builder",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductBuilderPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "product-card-builder",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <ProductCardBuilderPage />
           </Suspense>
         ),
       },

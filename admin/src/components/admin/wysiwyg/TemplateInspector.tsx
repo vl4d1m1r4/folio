@@ -27,7 +27,7 @@ import {
 
 interface TemplateInspectorProps {
   block: HomeBlock | PageBlock;
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   activeLang: string;
   onConfigChange: (key: string, value: unknown) => void;
   onTransChange: (key: string, value: string) => void;
@@ -630,15 +630,29 @@ function BlockTypeFields({
         type === "single-social-link"
       ) {
         return (
-          <NavBlockInspector
-            type={type}
-            config={block.config}
-            onConfigChange={onConfigChange}
-            themeColors={themeColors}
-            navSnapshot={navSnapshot}
-            footerSnapshot={footerSnapshot}
-            socialSnapshot={socialSnapshot}
-          />
+          <>
+            <NavBlockInspector
+              type={type}
+              config={block.config}
+              onConfigChange={onConfigChange}
+              themeColors={themeColors}
+              navSnapshot={navSnapshot}
+              footerSnapshot={footerSnapshot}
+              socialSnapshot={socialSnapshot}
+            />
+            {type === "subnav-links" && (
+              <div className="mt-3 pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
+                <ElementIdSection
+                  config={block.config}
+                  onChange={onConfigChange}
+                />
+                <CustomClassSection
+                  config={block.config}
+                  onChange={onConfigChange}
+                />
+              </div>
+            )}
+          </>
         );
       }
       return (

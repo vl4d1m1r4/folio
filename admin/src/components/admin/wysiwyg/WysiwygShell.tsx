@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   type ReactNode,
 } from "react";
 import type {
@@ -14,6 +15,8 @@ import type {
   PageBlock,
   SocialLink,
 } from "../../../api/types";
+import { useQuery } from "@tanstack/react-query";
+import { adminApi, api } from "../../../api/client";
 import { Canvas } from "./Canvas";
 import { LeftSidebar } from "./LeftSidebar";
 import { InspectorPanel } from "./InspectorPanel";
@@ -27,19 +30,43 @@ import {
   removeFromBlocks,
   withNormalizedOrder,
   withNormalizedOrderDeep,
+  uniqueId,
   flattenVisible,
   type AnyBlock,
 } from "./blockUtils";
+import { duplicateInTree, prepareForInsert } from "./blockTree";
+import { useBlockPatterns } from "../../../api/blockPatterns";
+import type { BlockPattern } from "../../../api/types";
 import { buildNavPreset, buildFooterPreset } from "./presets";
 import { usesTranslations } from "./blockText";
-import type { NavSnapshot, ArticleCtx } from "./iframeRenderer";
+import type { NavSnapshot, ArticleCtx, ProductCtx } from "./iframeRenderer";
+
+/**
+ * Whether a block of `type` can be placed inside a target of `targetType`:
+ * article-card accepts article-* children (except article-body); article-grid
+ * accepts article-card; product-card / product-grid likewise; container and
+ * slideshow accept anything.
+ */
+function canReceive(targetType: string, type: BlockType): boolean {
+  return (
+    targetType === "container" ||
+    targetType === "slideshow" ||
+    (targetType === "article-card" && type !== "article-body") ||
+    (targetType === "article-grid" && type === "article-card") ||
+    (targetType === "product-card" &&
+      type !== "product-description" &&
+      type !== "product-gallery" &&
+      type !== "product-buy") ||
+    (targetType === "product-grid" && type === "product-card")
+  );
+}
 
 const EMPTY_NAV_SNAPSHOT: NavSnapshot = {};
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
 
 export interface WysiwygShellProps {
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   title: string;
   subtitle?: ReactNode;
   themeVars: Record<string, string>;
@@ -66,10 +93,18 @@ export interface WysiwygShellProps {
   navSnapshot?: NavSnapshot;
   /** Resolved theme color values for ColorRow swatches */
   themeColors?: Record<string, string>;
+  /** Desktop preview width (e.g. "360px" for a card); default the full width. */
+  canvasWidth?: string;
   /** If provided, shows a "Load default template" button in the top bar */
   onLoadDefaultTemplate?: () => void;
   /** Article mode only: article data for live canvas preview */
   articleCtx?: ArticleCtx | null;
+  /** Product mode only: sample product data for live canvas preview */
+  productCtx?: ProductCtx | null;
+  /** Shows the Products palette group (product grid/card) */
+  catalogEnabled?: boolean;
+  /** Shop currency for the mock product prices in the canvas */
+  shopCurrency?: string;
 }
 
 export function WysiwygShell({
@@ -94,8 +129,36 @@ export function WysiwygShell({
   navSnapshot,
   themeColors: themeColorsProp,
   onLoadDefaultTemplate,
+  canvasWidth,
   articleCtx,
+  productCtx,
+  catalogEnabled = false,
+  shopCurrency,
 }: WysiwygShellProps) {
+  // Category names for the product-grid badge (fetched here, never in the iframe)
+  const { data: productCategories } = useQuery({
+    queryKey: ["admin", "product-categories"],
+    queryFn: adminApi.listProductCategories,
+    enabled: catalogEnabled,
+    staleTime: 60_000,
+  });
+  // Public /config/shop: the Shop palette (cart icon, buy box) needs selling.
+  const { data: shopConfig } = useQuery({
+    queryKey: ["shopConfig"],
+    queryFn: api.getShopConfig,
+    staleTime: 60_000,
+  });
+  const commerceEnabled = !!shopConfig?.selling;
+  const categoryNames = useMemo(() => {
+    const out: Record<number, string> = {};
+    for (const cat of productCategories ?? []) {
+      const t =
+        cat.translations.find((tr) => tr.lang_code === activeLang) ??
+        cat.translations[0];
+      if (t) out[cat.id] = t.name;
+    }
+    return out;
+  }, [productCategories, activeLang]);
   // Fall back to themeVars — they have the same `--color-*` key structure
   const themeColors = themeColorsProp ?? themeVars;
   const stableNavSnapshot = navSnapshot ?? EMPTY_NAV_SNAPSHOT;
@@ -194,6 +257,31 @@ export function WysiwygShell({
     commit(withNormalizedOrder(removeFromBlocks(anyBlocks(), blockId)));
   }
 
+  function renameBlock(blockId: string, name: string) {
+    const block = findBlock(anyBlocks(), blockId);
+    if (!block) return;
+    const next = name.trim();
+    if (next === (block.name ?? "")) return;
+    if (next === "") {
+      // Drop the field entirely rather than saving an empty name.
+      const strip = (list: AnyBlock[]): AnyBlock[] =>
+        list.map((b) => {
+          if (b.id === blockId) {
+            const { name: _drop, ...rest } = b;
+            return rest as AnyBlock;
+          }
+          return b.children
+            ? { ...b, children: strip(b.children as AnyBlock[]) }
+            : b;
+        });
+      commit(strip(anyBlocks()));
+      return;
+    }
+    commit(
+      patchBlocks(anyBlocks(), blockId, { name: next } as Partial<AnyBlock>),
+    );
+  }
+
   function toggleVisibility(blockId: string) {
     const block = findBlock(anyBlocks(), blockId);
     if (!block) return;
@@ -229,6 +317,48 @@ export function WysiwygShell({
     if (!opts?.keepParentSelected) setSelectedBlockId(child.id);
   }
 
+  const {
+    patterns,
+    save: savePatternApi,
+    rename: renamePattern,
+    remove: removePattern,
+  } = useBlockPatterns();
+
+  async function savePattern(block: AnyBlock, name: string) {
+    await savePatternApi(name, mode, block);
+  }
+
+  // What an insert of this pattern would add (also used by the hover preview).
+  function preparePattern(pattern: BlockPattern): AnyBlock {
+    const defaultLang =
+      languages.find((l) => l.default)?.code ?? languages[0]?.code ?? activeLang;
+    return prepareForInsert(pattern.block as AnyBlock, {
+      targetMode: mode,
+      lang: activeLang,
+      defaultLang,
+      existing: anyBlocks(),
+      newId: (t) => uniqueId(t as BlockType),
+    });
+  }
+
+  function insertPattern(pattern: BlockPattern, targetId: string | null) {
+    const root = preparePattern(pattern);
+    const target = targetId ? findBlock(anyBlocks(), targetId) : null;
+    if (target && canReceive(target.type, root.type as BlockType)) {
+      const kids = target.children ?? [];
+      root.order = kids.length;
+      commit(
+        patchBlocks(anyBlocks(), target.id, {
+          children: [...kids, root],
+        } as Partial<AnyBlock>),
+      );
+    } else {
+      root.order = anyBlocks().length;
+      commit(withNormalizedOrder([...anyBlocks(), root]));
+    }
+    setSelectedBlockId(root.id);
+  }
+
   function addBlock(type: BlockType, targetId: string | null) {
     // Preset types expand into a complete block tree
     if (type === "preset-nav" || type === "preset-footer") {
@@ -254,14 +384,7 @@ export function WysiwygShell({
     if (targetId) {
       // Try to add as child of the target container
       const target = findBlock(anyBlocks(), targetId);
-      // article-card accepts article-* children (except article-body); article-grid accepts article-card;
-      // container accepts anything
-      const canReceive =
-        target?.type === "container" ||
-        target?.type === "slideshow" ||
-        (target?.type === "article-card" && type !== "article-body") ||
-        (target?.type === "article-grid" && type === "article-card");
-      if (canReceive) {
+      if (target && canReceive(target.type, type)) {
         const childCount = target.children?.length ?? 0;
         const child =
           usesTranslations(mode)
@@ -311,6 +434,20 @@ export function WysiwygShell({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedBlockId, blocks]);
 
+  function duplicateBlock(blockId: string) {
+    const res = duplicateInTree(anyBlocks(), blockId, (t) =>
+      uniqueId(t as BlockType),
+    );
+    if (!res) return;
+    commit(withNormalizedOrderDeep(res.blocks));
+    setSelectedBlockId(res.copyId);
+  }
+
+  const handleDuplicate = useCallback(() => {
+    if (selectedBlockId) duplicateBlock(selectedBlockId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedBlockId, blocks]);
+
   // Keyboard shortcuts for the layers panel
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -322,6 +459,19 @@ export function WysiwygShell({
         target.isContentEditable
       )
         return;
+
+      // Ctrl/Cmd+D — duplicate the selected block
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "d"
+      ) {
+        if (!selectedBlockId) return;
+        e.preventDefault();
+        duplicateBlock(selectedBlockId);
+        return;
+      }
 
       // Alt+ArrowUp / Alt+ArrowDown — move selected block within its siblings
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -524,7 +674,7 @@ export function WysiwygShell({
           >
             {saving
               ? "Saving…"
-              : mode === "home" || mode === "article"
+              : mode === "home" || mode === "article" || mode === "product"
                 ? "Save & Rebuild"
                 : "Save"}
           </button>
@@ -574,11 +724,30 @@ export function WysiwygShell({
             onSelect={setSelectedBlockId}
             onRemoveBlock={removeBlock}
             onToggleVisibility={toggleVisibility}
+            onRename={renameBlock}
+            onDuplicate={duplicateBlock}
             onReorder={handleReorder}
             onStartDrag={(type) => setPaletteDragType(type)}
             onEndDrag={() => setPaletteDragType(null)}
             onAddBlock={(type) => addBlock(type, null)}
+            patterns={patterns}
+            onInsertPattern={(p) => insertPattern(p, selectedBlockId)}
+            onRenamePattern={renamePattern}
+            onDeletePattern={removePattern}
+            onSavePattern={savePattern}
+            patternPreview={{
+              mode,
+              activeLang,
+              themeVars,
+              customCode,
+              navSnapshot: stableNavSnapshot,
+              shopCurrency,
+              categoryNames,
+              prepare: preparePattern,
+            }}
             pageSettingsNode={pageSettingsNode}
+            catalogEnabled={catalogEnabled}
+            commerceEnabled={commerceEnabled}
             collapsedIds={collapsedIds}
             onToggleCollapsed={toggleCollapsed}
           />
@@ -592,20 +761,31 @@ export function WysiwygShell({
           themeVars={themeVars}
           customCode={customCode}
           viewportMode={viewportMode}
+          canvasWidth={canvasWidth}
           onSelect={setSelectedBlockId}
           onReorder={handleReorder}
           onContentChange={handleContentChange}
-          onPaletteDrop={(type, targetId) => {
+          onPaletteDrop={(type, targetId, patternId) => {
             setPaletteDragType(null);
+            if (patternId) {
+              // A pattern deleted mid-drag inserts nothing.
+              const pattern = patterns.find((p) => p.id === patternId);
+              if (pattern) insertPattern(pattern, targetId);
+              return;
+            }
             addBlock(type, targetId);
           }}
           paletteDragType={paletteDragType}
           onDelete={handleDelete}
+          onDuplicate={handleDuplicate}
           onMoveToContainer={handleMoveToContainer}
           onMoveToRoot={handleMoveToRoot}
           navSnapshot={stableNavSnapshot}
           animating={animating}
           articleCtx={articleCtx ?? undefined}
+          productCtx={productCtx ?? undefined}
+          shopCurrency={shopCurrency}
+          categoryNames={categoryNames}
         />
 
         <div className={panelWrapperClass("right", rightOpen, isMobile)}>
@@ -620,6 +800,8 @@ export function WysiwygShell({
             footerSnapshot={navSnapshot?.footerLinks as NavLink[] | undefined}
             socialSnapshot={navSnapshot?.socialLinks as SocialLink[] | undefined}
             onAddChild={addChildBlock}
+            onRename={renameBlock}
+            onSavePattern={savePattern}
           />
         </div>
       </div>
