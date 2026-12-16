@@ -79,6 +79,9 @@ func TestAdminCalendars_CRUD(t *testing.T) {
 	if u := decode[calendarJSON](t, rec.Body.Bytes()); u.Name != "Room 1" || u.TimeZone != "UTC" || u.ID != c.ID {
 		t.Fatalf("updated %+v", u)
 	}
+	if f, ok := decode[map[string]any](t, rec.Body.Bytes())["flagged"].([]any); !ok || len(f) != 0 {
+		t.Fatalf("update flagged: %s", rec.Body)
+	}
 	if rec := internal(t, e, http.MethodPut, "/internal/admin/booking/calendars/999",
 		map[string]string{"name": "X", "time_zone": "UTC"}); rec.Code != 404 {
 		t.Fatalf("update missing: %d", rec.Code)
@@ -231,4 +234,30 @@ func jsonCompact(t *testing.T, b []byte) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+func TestAdminCalendars_ZoneChangeReturnsFlagged(t *testing.T) {
+	e, st := bookingApp(t)
+	c := createCalendar(t, e)
+	shift := map[string]any{"type": "weekday_time", "weekday": 3, "from_time": "17:00", "to_time": "20:00", "available": true}
+	if rec := internal(t, e, http.MethodPut, fmt.Sprintf("/internal/admin/booking/calendars/%d/rules", c.ID),
+		map[string]any{"rules": []any{shift}}); rec.Code != 200 {
+		t.Fatalf("rules: %d %s", rec.Code, rec.Body)
+	}
+	// 17:30 Skopje on Wednesday 2026-12-16 is 16:30 UTC: outside the shift once the zone is UTC.
+	res, err := st.DB.Exec(`INSERT INTO appointments (calendar_id, product_id, variant_id, start_utc, end_utc,
+		block_end_utc, calendar_tz, duration_min, status, created_at, updated_at)
+		VALUES (?, 1, 10, '2026-12-16T16:30:00Z', '2026-12-16T17:20:00Z', '2026-12-16T17:20:00Z',
+		'Europe/Skopje', 50, 'confirmed', '2026-12-01T09:00:00Z', '2026-12-01T09:00:00Z')`, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	apt, _ := res.LastInsertId()
+	rec := internal(t, e, http.MethodPut, fmt.Sprintf("/internal/admin/booking/calendars/%d", c.ID),
+		map[string]string{"name": "Therapist A", "time_zone": "UTC"})
+	body := decode[map[string]any](t, rec.Body.Bytes())
+	f, _ := body["flagged"].([]any)
+	if rec.Code != 200 || body["time_zone"] != "UTC" || len(f) != 1 || f[0] != float64(apt) {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body)
+	}
 }

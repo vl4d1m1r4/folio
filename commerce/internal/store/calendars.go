@@ -123,43 +123,44 @@ func (s *Store) CreateCalendar(ctx context.Context, name, tz string) (Calendar, 
 
 // UpdateCalendar renames the calendar and sets its zone, or returns
 // ErrNotFound or ErrInvalidTimeZone. A zone change moves every rule's wall
-// clock, so the calendar's future live appointments are rechecked and flagged
-// like after a rule change.
-func (s *Store) UpdateCalendar(ctx context.Context, id int64, name, tz string) (Calendar, error) {
+// clock, so the calendar's live appointments starting after at are rechecked
+// and flagged like after a rule change; their ids are returned (never nil).
+func (s *Store) UpdateCalendar(ctx context.Context, id int64, name, tz string, at time.Time) (Calendar, []int64, error) {
 	loc, err := loadZone(tz)
 	if err != nil {
-		return Calendar{}, err
+		return Calendar{}, nil, err
 	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return Calendar{}, err
+		return Calendar{}, nil, err
 	}
 	defer tx.Rollback()
 	var old string
 	err = tx.QueryRowContext(ctx, `SELECT time_zone FROM calendars WHERE id = ?`, id).Scan(&old)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Calendar{}, ErrNotFound
+		return Calendar{}, nil, ErrNotFound
 	}
 	if err != nil {
-		return Calendar{}, err
+		return Calendar{}, nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE calendars SET name = ?, time_zone = ? WHERE id = ?`, name, tz, id); err != nil {
-		return Calendar{}, err
+		return Calendar{}, nil, err
 	}
+	flagged := []int64{}
 	if old != tz {
 		rules, err := readRules(ctx, tx, id)
 		if err != nil {
-			return Calendar{}, err
+			return Calendar{}, nil, err
 		}
-		if _, err := flagUnfit(ctx, tx, id, rules, loc, time.Now()); err != nil {
-			return Calendar{}, err
+		if flagged, err = flagUnfit(ctx, tx, id, rules, loc, at); err != nil {
+			return Calendar{}, nil, err
 		}
 	}
 	c, err := s.calendar(ctx, tx, id)
 	if err != nil {
-		return Calendar{}, err
+		return Calendar{}, nil, err
 	}
-	return c, tx.Commit()
+	return c, flagged, tx.Commit()
 }
 
 // DeleteCalendar removes the calendar and its rules, or returns ErrNotFound,

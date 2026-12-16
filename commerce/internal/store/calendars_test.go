@@ -52,10 +52,10 @@ func TestCreateCalendar_RejectsUnknownZone(t *testing.T) {
 	if err != nil || c.ID == 0 || c.Name != "A" || c.TimeZone != "Europe/Skopje" {
 		t.Fatalf("create: %+v %v", c, err)
 	}
-	if _, err := st.UpdateCalendar(ctx, c.ID, "B", "Mars/Base"); !errors.Is(err, store.ErrInvalidTimeZone) {
+	if _, _, err := st.UpdateCalendar(ctx, c.ID, "B", "Mars/Base", bookingClock); !errors.Is(err, store.ErrInvalidTimeZone) {
 		t.Fatalf("update: %v", err)
 	}
-	if _, err := st.UpdateCalendar(ctx, c.ID+99, "B", "UTC"); !errors.Is(err, store.ErrNotFound) {
+	if _, _, err := st.UpdateCalendar(ctx, c.ID+99, "B", "UTC", bookingClock); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("update missing: %v", err)
 	}
 }
@@ -254,22 +254,33 @@ func TestUpdateCalendar_ZoneChangeFlags(t *testing.T) {
 	if _, err := st.ReplaceRules(ctx, c.ID, []booking.Rule{wednesdayShift()}, bookingClock); err != nil {
 		t.Fatal(err)
 	}
-	// Wednesday 2030-01-02 17:30–18:20 Skopje (16:30Z): outside 17:00–20:00 UTC.
-	id := insertAppointment(t, st, c.ID, "2030-01-02T16:30:00Z", "2030-01-02T17:20:00Z", "confirmed")
-	if _, err := st.UpdateCalendar(ctx, c.ID, "Renamed", "Europe/Skopje"); err != nil {
-		t.Fatal(err)
+	// Wednesday 2026-12-16 17:30–18:20 Skopje (16:30Z): outside 17:00–20:00 UTC.
+	id := insertAppointment(t, st, c.ID, "2026-12-16T16:30:00Z", "2026-12-16T17:20:00Z", "confirmed")
+	// Before the clock: never flagged.
+	past := insertAppointment(t, st, c.ID, "2026-11-25T16:30:00Z", "2026-11-25T17:20:00Z", "confirmed")
+	review := func(id int64) string {
+		t.Helper()
+		var nr string
+		if err := st.DB.QueryRow(`SELECT needs_review FROM appointments WHERE id = ?`, id).Scan(&nr); err != nil {
+			t.Fatal(err)
+		}
+		return nr
 	}
-	var nr string
-	st.DB.QueryRow(`SELECT needs_review FROM appointments WHERE id = ?`, id).Scan(&nr)
-	if nr != "" {
-		t.Fatalf("rename flagged %q", nr)
+	_, flagged, err := st.UpdateCalendar(ctx, c.ID, "Renamed", "Europe/Skopje", bookingClock)
+	if err != nil || flagged == nil || len(flagged) != 0 || review(id) != "" {
+		t.Fatalf("rename: flagged %v %v, needs_review %q", flagged, err, review(id))
 	}
-	u, err := st.UpdateCalendar(ctx, c.ID, "Renamed", "UTC")
-	if err != nil || u.Name != "Renamed" || u.TimeZone != "UTC" || u.LiveAppointments != 1 {
+	u, flagged, err := st.UpdateCalendar(ctx, c.ID, "Renamed", "UTC", bookingClock)
+	if err != nil || u.Name != "Renamed" || u.TimeZone != "UTC" || u.LiveAppointments != 2 {
 		t.Fatalf("update: %+v %v", u, err)
 	}
-	st.DB.QueryRow(`SELECT needs_review FROM appointments WHERE id = ?`, id).Scan(&nr)
-	if nr != store.ReviewScheduleChanged {
+	if !reflect.DeepEqual(flagged, []int64{id}) {
+		t.Fatalf("flagged %v, want [%d]", flagged, id)
+	}
+	if nr := review(id); nr != store.ReviewScheduleChanged {
 		t.Fatalf("zone change: needs_review %q", nr)
+	}
+	if nr := review(past); nr != "" {
+		t.Fatalf("past appointment flagged %q", nr)
 	}
 }

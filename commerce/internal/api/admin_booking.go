@@ -80,6 +80,8 @@ func (h adminHandler) createCalendar(c echo.Context) error {
 }
 
 // updateCalendar — PUT /internal/admin/booking/calendars/:id {"name","time_zone"}
+// → the calendar plus "flagged": appointment ids a zone change left outside
+// open time.
 func (h adminHandler) updateCalendar(c echo.Context) error {
 	id, ok := pathID(c, "id")
 	if !ok {
@@ -89,11 +91,14 @@ func (h adminHandler) updateCalendar(c echo.Context) error {
 	if !ok {
 		return err
 	}
-	cal, err := h.st.UpdateCalendar(c.Request().Context(), id, b.Name, b.TimeZone)
+	cal, flagged, err := h.st.UpdateCalendar(c.Request().Context(), id, b.Name, b.TimeZone, clock(h.cfg))
 	if err != nil {
 		return calendarError(c, err)
 	}
-	return c.JSON(http.StatusOK, cal)
+	return c.JSON(http.StatusOK, struct {
+		store.Calendar
+		Flagged []int64 `json:"flagged"`
+	}{cal, flagged})
 }
 
 // deleteCalendar — DELETE /internal/admin/booking/calendars/:id; 409
