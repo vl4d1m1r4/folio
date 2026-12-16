@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jsonScript, productBuyData, regionNames, shopStrings } from "./shopData.js";
+import { jsonScript, productBuyData, regionNames, shopStrings, staffNames } from "./shopData.js";
 
 test("shopStrings keeps only the shop keys", () => {
   assert.deepEqual(
@@ -56,4 +56,16 @@ test("regionNames: country names by code in the build's language", () => {
   assert.ok(Object.keys(mk).length > 200);
   assert.ok(!("ZZ" in mk) && !("AA" in mk));
   assert.deepEqual(regionNames("not a locale!"), {});
+});
+
+test("staffNames maps calendar ids to public names", () => {
+  assert.deepEqual(
+    staffNames([
+      { id: 1, calendar_id: 4, name: "Ana" },
+      { id: 2, calendar_id: null, name: "No calendar" },
+      { id: 3, calendar_id: 5, name: "" },
+    ]),
+    { 4: "Ana" },
+  );
+  assert.deepEqual(staffNames(undefined), {});
 });

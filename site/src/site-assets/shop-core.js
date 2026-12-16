@@ -186,3 +186,42 @@ export function regionName(code, lang) {
   }
   return code;
 }
+
+/** The DOM key of a cart line: booking lines by line id, the rest by variant. */
+export function lineKey(item) {
+  return item && item.booking ? `l${item.line_id}` : `v${item.variant_id}`;
+}
+
+/**
+ * The display parts of a booking line: {title, person, date, time, zone,
+ * expires}. Times show in `tz`, else the line's buyer zone, else the
+ * calendar's. `expires` is the hold's local end time, only while it is live.
+ * Zone names that Intl rejects fall back to UTC.
+ */
+export function bookingSummary(item, staffNames, lang, tz) {
+  const b = (item && item.booking) || {};
+  const zone = tz || b.buyer_tz || b.calendar_tz || "UTC";
+  const fmt = (opts, d) => {
+    for (const z of [zone, "UTC"]) {
+      try {
+        return new Intl.DateTimeFormat(lang, { ...opts, timeZone: z }).format(d);
+      } catch {
+        // try the next zone
+      }
+    }
+    return "";
+  };
+  const clock = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+  const start = new Date(b.start_utc);
+  const end = new Date(b.end_utc);
+  const date = fmt({ day: "2-digit", month: "2-digit", year: "numeric" }, start)
+    .replace(/\P{N}+$/u, ""); // locales like mk add a trailing "г."
+  return {
+    title: (item && item.title) || "",
+    person: (staffNames && staffNames[b.calendar_id]) || "",
+    date,
+    time: `${fmt(clock, start)}–${fmt(clock, end)}`,
+    zone,
+    expires: b.live && b.expires_at ? fmt(clock, new Date(b.expires_at)) : "",
+  };
+}

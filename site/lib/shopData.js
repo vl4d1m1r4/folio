@@ -130,3 +130,12 @@ export function calendarNames(lang) {
   }
   return { months, weekdays, weekdays_long: weekdaysLong };
 }
+
+/** {calendar_id: name} from public staff profiles, for the cart's person row. */
+export function staffNames(list) {
+  const out = {};
+  for (const p of list ?? []) {
+    if (p && p.calendar_id != null && p.name) out[p.calendar_id] = p.name;
+  }
+  return out;
+}

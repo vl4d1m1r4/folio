@@ -6,11 +6,13 @@
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  bookingSummary,
   checkoutTotals,
   createSequencer,
   findVariant,
   formatMoney,
   keepCountry,
+  lineKey,
   optionStates,
   regionName,
   replaceNumber,
@@ -182,6 +184,26 @@ function el(tag, attrs, ...children) {
   return node;
 }
 
+/** The detail rows of a booking line: person, date, time, zone, hold state. */
+function bookingRows(line) {
+  const b = bookingSummary(line, cfg.staff, cfg.lang);
+  const row = (label, value) =>
+    value ? el("p", { class: "folio-cart-line-detail", text: label ? `${label}: ${value}` : value }) : null;
+  const hold = b.expires
+    ? el("p", {
+        class: "folio-cart-line-hold",
+        text: t("booking_hold_expires").split("{time}").join(b.expires),
+      })
+    : el("p", { class: "folio-cart-line-hold is-expired", text: t("booking_hold_expired") });
+  return [
+    row(t("booking_person"), b.person),
+    row(t("booking_date"), b.date),
+    row(t("booking_time"), b.time),
+    row(t("booking_time_zone"), b.zone),
+    hold,
+  ];
+}
+
 /** Fills `list` with one row per cart line. */
 export function renderLines(list, c) {
   list.replaceChildren();
@@ -192,13 +214,13 @@ export function renderLines(list, c) {
   const ul = el("ul", { class: "folio-cart-lines" });
   for (const line of c.items) {
     const max = Math.min(MAX_QTY, line.max_qty ?? MAX_QTY);
-    const qty = el(
+    const qty = line.booking ? null : el(
       "div",
       { class: "folio-cart-qty", role: "group", "aria-label": t("cart_qty") },
       el("button", {
         type: "button",
         "data-cart-action": "dec",
-        "data-variant": line.variant_id,
+        "data-line": lineKey(line),
         "aria-label": t("cart_decrease") || "−",
         disabled: !line.available || line.qty <= 1,
         text: "−",
@@ -207,7 +229,7 @@ export function renderLines(list, c) {
       el("button", {
         type: "button",
         "data-cart-action": "inc",
-        "data-variant": line.variant_id,
+        "data-line": lineKey(line),
         "aria-label": t("cart_increase") || "+",
         disabled: !line.available || line.qty >= max,
         text: "+",
@@ -230,6 +252,7 @@ export function renderLines(list, c) {
           "div",
           { class: "folio-cart-line-main" },
           el("p", { class: "folio-cart-line-title", text: line.title }),
+          ...(line.booking ? bookingRows(line) : []),
           el("p", { class: "folio-cart-line-unit", text: money(line.unit_price_minor) }),
           line.available ? qty : null,
         ),
@@ -241,7 +264,7 @@ export function renderLines(list, c) {
             type: "button",
             class: "folio-cart-remove",
             "data-cart-action": "remove",
-            "data-variant": line.variant_id,
+            "data-line": lineKey(line),
             text: t("cart_remove"),
           }),
         ),
@@ -252,15 +275,18 @@ export function renderLines(list, c) {
 }
 
 /** Runs a line button's change; `root` (drawer or cart page) keeps the focus. */
-async function lineAction(action, variantId, root) {
-  const line = cart && cart.items.find((l) => String(l.variant_id) === String(variantId));
+async function lineAction(action, key, root) {
+  const line = cart && cart.items.find((l) => lineKey(l) === key);
   if (!line) return;
   pending++;
   cartMsg = "";
   renderViews();
   try {
     if (action === "remove") {
-      await cartRequest("DELETE", `/cart/items/${line.variant_id}`);
+      await cartRequest(
+        "DELETE",
+        line.booking ? `/cart/lines/${line.line_id}` : `/cart/items/${line.variant_id}`,
+      );
     } else {
       const qty = line.qty + (action === "inc" ? 1 : -1);
       await cartRequest("PATCH", `/cart/items/${line.variant_id}`, { qty });
@@ -273,7 +299,7 @@ async function lineAction(action, variantId, root) {
     renderViews();
     // Re-rendering replaced the clicked button: keep focus in its view.
     const again = root.querySelector(
-      `[data-cart-action="${action}"][data-variant="${CSS.escape(String(variantId))}"]:not(:disabled)`,
+      `[data-cart-action="${action}"][data-line="${CSS.escape(key)}"]:not(:disabled)`,
     );
     // The cart page container has tabindex="-1" for this fallback.
     const fallback = root === drawer ? root.querySelector(".folio-drawer-close") : root;
@@ -347,7 +373,7 @@ function buildDrawer() {
       return;
     }
     const btn = target.closest("[data-cart-action]");
-    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.variant, d);
+    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.line, d);
   });
   // On the document, so Esc works even when focus has left the drawer.
   document.addEventListener("keydown", (e) => {
@@ -456,7 +482,7 @@ function initCartPage(root) {
   );
   root.addEventListener("click", (e) => {
     const btn = e.target instanceof Element ? e.target.closest("[data-cart-action]") : null;
-    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.variant, root);
+    if (btn && !btn.disabled) lineAction(btn.dataset.cartAction, btn.dataset.line, root);
   });
   renderCartPage();
 }

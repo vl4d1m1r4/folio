@@ -1102,6 +1102,16 @@ html.folio-drawer-open {
     color: var(--color-muted);
 }
 
+.folio-cart-line-detail,
+.folio-cart-line-hold {
+    font-size: 0.875rem;
+    color: var(--color-muted);
+}
+
+.folio-cart-line-hold.is-expired {
+    color: var(--color-accent);
+}
+
 .folio-cart-line.is-unavailable .folio-cart-line-title,
 .folio-cart-line.is-unavailable .folio-cart-line-unit {
     opacity: 0.6;

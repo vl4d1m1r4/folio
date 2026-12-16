@@ -10,6 +10,8 @@ import {
   checkoutTotals,
   regionName,
   keepCountry,
+  lineKey,
+  bookingSummary,
 } from "../src/site-assets/shop-core.js";
 import { formatPrice, moneyFormat } from "./price.js";
 
@@ -238,4 +240,47 @@ test("regionName: localised country name, code as fallback", () => {
   assert.equal(regionName("MK", "en"), "North Macedonia");
   assert.equal(regionName("DE", "de"), "Deutschland");
   assert.equal(regionName("MK", "not a locale!"), "North Macedonia");
+});
+
+const BOOKING_ITEM = {
+  line_id: 7,
+  variant_id: 3,
+  title: "Therapy session",
+  booking: {
+    calendar_id: 4,
+    start_utc: "2026-12-15T12:30:00Z",
+    end_utc: "2026-12-15T13:00:00Z",
+    calendar_tz: "Europe/Skopje",
+    buyer_tz: "Europe/Skopje",
+    expires_at: "2026-12-15T10:10:00Z",
+    live: true,
+  },
+};
+
+test("lineKey keys booking lines by line and the rest by variant", () => {
+  assert.equal(lineKey(BOOKING_ITEM), "l7");
+  assert.equal(lineKey({ line_id: 8, variant_id: 3, booking: null }), "v3");
+  assert.equal(lineKey({ line_id: 8, variant_id: 3 }), "v3");
+});
+
+test("bookingSummary formats the appointment in the buyer's zone", () => {
+  const s = bookingSummary(BOOKING_ITEM, { 4: "Ana" }, "mk");
+  assert.equal(s.title, "Therapy session");
+  assert.equal(s.person, "Ana");
+  assert.equal(s.date, "15.12.2026");
+  assert.equal(s.time, "13:30–14:00");
+  assert.equal(s.zone, "Europe/Skopje");
+  assert.equal(s.expires, "11:10");
+});
+
+test("bookingSummary: zone fallbacks, no person, expiry only while live", () => {
+  const b = { ...BOOKING_ITEM.booking, buyer_tz: "", live: false };
+  const s = bookingSummary({ ...BOOKING_ITEM, booking: b }, {}, "en", "America/New_York");
+  assert.equal(s.person, "");
+  assert.equal(s.time, "07:30–08:00");
+  assert.equal(s.zone, "America/New_York");
+  assert.equal(s.expires, "");
+  const c = bookingSummary({ ...BOOKING_ITEM, booking: b }, null, "en");
+  assert.equal(c.zone, "Europe/Skopje");
+  assert.equal(c.time, "13:30–14:00");
 });
