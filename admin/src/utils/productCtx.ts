@@ -72,6 +72,7 @@ export function buildProductCtx(
     regular: !from && onSale ? fmt(regularMin) : null,
     from,
     fromLabel,
+    bookable: !!product.booking,
     options: [...product.options]
       .sort((a, b) => a.sort - b.sort)
       .map((o) => ({

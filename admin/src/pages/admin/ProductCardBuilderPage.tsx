@@ -201,6 +201,8 @@ export default function ProductCardBuilderPage() {
       onLoadDefaultTemplate={() => setBlocks(buildDefaultProductCard())}
       catalogEnabled={!!settings?.shop?.catalog_enabled}
       shopCurrency={currency}
+      // The booking form works on the product page only (booking.js).
+      excludeTypes={["booking"]}
     />
   );
 }

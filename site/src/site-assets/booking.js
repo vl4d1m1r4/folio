@@ -516,25 +516,55 @@ function wire(root) {
     root.toggleAttribute("aria-busy", state.holding);
   }
 
-  bookBtn.addEventListener("click", async () => {
-    if (state.holding || !state.calendar || !state.selected) return;
-    const selection = `${state.calendar}|${state.selected}`;
-    // One key per selection: a retry of the same time is the same hold.
+  /**
+   * The client key for a hold of `selection`: a retry after a network error
+   * or a 5xx reuses it (the same hold if the first request did land); any
+   * answer from the server spends it (see forgetKey).
+   */
+  function keyFor(selection) {
     if (state.keyFor !== selection) {
       state.key = newKey();
       state.keyFor = selection;
     }
+    return state.key;
+  }
+
+  function forgetKey() {
+    state.key = null;
+    state.keyFor = "";
+  }
+
+  async function hold(cal, start) {
+    const body = () => ({
+      product: bd.product,
+      calendar: cal,
+      start_utc: start,
+      tz: state.tz || "",
+      client_key: keyFor(`${cal}|${start}`),
+    });
+    try {
+      return await holdBooking(body());
+    } catch (err) {
+      // A key whose line is gone (removed in the drawer, or swept) is spent:
+      // try once more with a fresh one.
+      if (err.status === 422 && err.data && err.data.field === "client_key") {
+        forgetKey();
+        return await holdBooking(body());
+      }
+      throw err;
+    }
+  }
+
+  bookBtn.addEventListener("click", async () => {
+    if (state.holding || !state.calendar || !state.selected) return;
+    const cal = state.calendar;
+    const start = state.selected;
     state.holding = true;
     updateBook();
     say(t("booking_loading"));
     try {
-      const res = await holdBooking({
-        product: bd.product,
-        calendar: state.calendar,
-        start_utc: state.selected,
-        tz: state.tz || "",
-        client_key: state.key,
-      });
+      const res = await hold(cal, start);
+      forgetKey();
       let until = "";
       try {
         until = new Intl.DateTimeFormat(cfg.lang, {
@@ -549,7 +579,12 @@ function wire(root) {
       say(until ? t("booking_hold_expires").split("{time}").join(until) : "");
       await openDrawer(bookBtn);
     } catch (err) {
+      // Keep the key only for a retry that may hit a hold that did land.
+      if (err.status && err.status < 500) forgetKey();
       if (err.code === "slot_taken") {
+        // The buyer moved on (another person or time) meanwhile: the answer
+        // is about a selection that is gone.
+        if (state.calendar !== cal || state.selected !== start) return;
         const fresh = err.data && Array.isArray(err.data.slots) ? err.data.slots : null;
         state.selected = null;
         if (fresh && err.data.date === state.date) {

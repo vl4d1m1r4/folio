@@ -16,6 +16,7 @@ import {
 } from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
 import { navItems } from "./lib/navTree.js";
+import { hasBlockType } from "./lib/blockTree.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -186,6 +187,8 @@ export default function (eleventyConfig) {
   // The booking block: {{ _productCtx | bookingData | jsonScript | safe }}
   eleventyConfig.addFilter("bookingData", bookingData);
   eleventyConfig.addFilter("calendarNames", calendarNames);
+  // {{ blocks | hasBlockType("booking") }}: a visible block of that type anywhere
+  eleventyConfig.addFilter("hasBlockType", hasBlockType);
   eleventyConfig.addFilter("navItems", navItems);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   eleventyConfig.addFilter("searchIndex", searchIndex);

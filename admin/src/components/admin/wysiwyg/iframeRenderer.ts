@@ -207,6 +207,7 @@ export function renderBlocksHtml(
   // Rendering is synchronous, so the mock prices and the grid badge read these.
   renderCurrency = shopCurrency || "MKD";
   renderCategoryNames = categoryNames ?? {};
+  renderHasBooking = hasVisibleType(blocks, "booking");
   const html = [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
@@ -1286,10 +1287,23 @@ export interface ProductCtx {
   fromLabel: string;
   /** Option names and value labels (buy box preview); none when absent. */
   options?: { name: string; values: string[] }[];
+  /** An appointment product: the buy box books it (see productBuyHtml). */
+  bookable?: boolean;
 }
 
 /** Shop currency for the mock prices; set by renderBlocksHtml. */
 let renderCurrency = "MKD";
+/** The tree being rendered has a visible booking block; set by renderBlocksHtml. */
+let renderHasBooking = false;
+
+function hasVisibleType(blocks: RenderBlock[] | undefined, type: string): boolean {
+  return (blocks ?? []).some(
+    (b) =>
+      b.visible !== false &&
+      (b.type === type || hasVisibleType(b.children as RenderBlock[], type)),
+  );
+}
+
 /** Product category names by id (grid source badge); set by renderBlocksHtml. */
 let renderCategoryNames: Record<number, string> = {};
 
@@ -1601,6 +1615,16 @@ const SHOP_STRINGS = {
  * block. elementId and customClass go on the root via withRootAttrs.
  */
 function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  // As product-buy.njk: an appointment product books through the buy box
+  // unless the layout has a Booking block, which then does it instead.
+  if (ctx?.bookable) {
+    if (renderHasBooking) {
+      return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span><p class="folio-buy-msg">Not shown for this appointment product: the Booking block books it.</p></div>`;
+    }
+    return bookingHtml(block, ctx)
+      .replace('data-wysiwyg-type="booking"', 'data-wysiwyg-type="product-buy"')
+      .replace('<span class="wysiwyg-label">Booking</span>', '<span class="wysiwyg-label">↗ Buy Box (booking)</span>');
+  }
   const p = ctx ?? mockProducts("en")[0];
   const c = block.config;
   const btn = c.buttonStyle === "outline" ? "outline" : "primary";

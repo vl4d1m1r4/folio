@@ -40,6 +40,8 @@ interface LeftSidebarProps {
   catalogEnabled?: boolean;
   /** Shows the Shop palette group (cart icon); commerce needs the catalog */
   commerceEnabled?: boolean;
+  /** Block types this builder never offers (palette and saved patterns) */
+  excludeTypes?: readonly string[];
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
   /** Saved block patterns (all of them; the Add tab filters to the usable ones) */
@@ -210,6 +212,7 @@ type PaletteCtx = {
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
   commerceEnabled: boolean;
+  excludeTypes?: readonly string[];
 };
 
 function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
@@ -231,6 +234,7 @@ function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
  */
 export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
   if (type.startsWith("preset-")) return false;
+  if (ctx.excludeTypes?.includes(type)) return false;
   // The buy box and booking need a running shop, like the Shop group.
   if (
     (type === "product-buy" || type === "booking") &&
@@ -270,6 +274,7 @@ export function LeftSidebar({
   pageSettingsNode,
   catalogEnabled = false,
   commerceEnabled = false,
+  excludeTypes,
   collapsedIds,
   onToggleCollapsed,
   patterns,
@@ -353,6 +358,7 @@ export function LeftSidebar({
             mode={mode}
             catalogEnabled={catalogEnabled}
             commerceEnabled={commerceEnabled}
+            excludeTypes={excludeTypes}
             onStartDrag={onStartDrag}
             onEndDrag={onEndDrag}
             onAddBlock={onAddBlock}
@@ -398,6 +404,7 @@ function AddTab({
   mode,
   catalogEnabled,
   commerceEnabled,
+  excludeTypes,
   onStartDrag,
   onEndDrag,
   onAddBlock,
@@ -413,6 +420,7 @@ function AddTab({
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
   commerceEnabled: boolean;
+  excludeTypes?: readonly string[];
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
@@ -421,7 +429,7 @@ function AddTab({
   onRenamePattern: (id: string, name: string) => Promise<void>;
   onDeletePattern: (id: string) => Promise<void>;
 }) {
-  const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled };
+  const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled, excludeTypes };
   // The hover preview: opens 250ms after hover or focus, at once when another
   // tile's preview is already showing; one at a time.
   const [preview, setPreview] = useState<{
@@ -496,8 +504,9 @@ function AddTab({
               .filter(
                 // The buy box and booking need a running shop, like the Shop group.
                 (type) =>
-                  (type !== "product-buy" && type !== "booking") ||
-                  (catalogEnabled && commerceEnabled),
+                  !excludeTypes?.includes(type) &&
+                  ((type !== "product-buy" && type !== "booking") ||
+                    (catalogEnabled && commerceEnabled)),
               )
               .map((type) => (
               <PaletteItem

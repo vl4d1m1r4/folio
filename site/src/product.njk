@@ -11,6 +11,8 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
 {% set lang = item.lang.code %}
 {% set dir = item.lang.dir %}
 {% set product = item.product %}
+{#- The booking block renders only for this page's own product (booking.njk). -#}
+{% set _pageProductId = product.id %}
 
 {% block title %}{{ product.meta_title or product.title }} · {{ site.name }}{% endblock %}
 {% block description %}{{ product.meta_description or product.excerpt }}{% endblock %}
@@ -42,6 +44,8 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
 
 {% block content %}
 {% set _productSections = product_layout.byLang[lang] %}
+{#- A layout without a Booking block books through its Buy Box (product-buy.njk). -#}
+{% set _layoutHasBooking = _productSections | hasBlockType("booking") %}
 {% if _productSections | length %}
   {%- set _productCtx = product -%}
   {%- set _productHero = true -%}
