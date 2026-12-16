@@ -64,6 +64,9 @@ func (h catalogHandler) putProduct(c echo.Context) error {
 	if msg := validateProduct(p); msg != "" {
 		return respondError(c, http.StatusUnprocessableEntity, msg, "invalid_catalog")
 	}
+	if msg := store.ValidBooking(p.Booking); msg != "" {
+		return respondError(c, http.StatusUnprocessableEntity, msg, "invalid_booking")
+	}
 	if err := h.st.PutProduct(c.Request().Context(), p); err != nil {
 		c.Logger().Errorf("put product %d: %v", id, err)
 		return respondError(c, http.StatusInternalServerError, "failed to store product", "internal")
@@ -99,6 +102,9 @@ func (h catalogHandler) putCatalog(c echo.Context) error {
 	for _, p := range body.Products {
 		if msg := validateProduct(p); msg != "" {
 			return respondError(c, http.StatusUnprocessableEntity, msg, "invalid_catalog")
+		}
+		if msg := store.ValidBooking(p.Booking); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg, "invalid_booking")
 		}
 	}
 	if err := h.st.PutCatalog(c.Request().Context(), body.Currency, body.Products); err != nil {
