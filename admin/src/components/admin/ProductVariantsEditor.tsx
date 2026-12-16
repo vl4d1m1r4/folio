@@ -174,7 +174,7 @@ export function syncVariants(
   });
 }
 
-function PriceInput({
+export function PriceInput({
   value,
   optional,
   onChange,

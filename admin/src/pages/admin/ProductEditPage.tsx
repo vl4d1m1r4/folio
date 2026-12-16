@@ -5,6 +5,7 @@ import { adminApi } from "../../api/client";
 import type {
   Language,
   Product,
+  ProductBooking,
   ProductOption,
   ProductTranslation,
   ProductVariant,
@@ -18,6 +19,8 @@ import {
   syncVariants,
   type StockEdit,
 } from "../../components/admin/ProductVariantsEditor";
+import { ProductBookingSection } from "../../components/admin/booking/ProductBookingSection";
+import { defaultBooking } from "../../components/admin/booking/bookingProduct";
 import {
   WarningNotice,
   useShopConfig,
@@ -174,6 +177,9 @@ function ProductForm({
         // option changes add start disabled.
         syncVariants([], [], defaultVatBp).map((v) => ({ ...v, enabled: true })),
   );
+  const [booking, setBooking] = useState<ProductBooking | null>(
+    existing?.booking ?? null,
+  );
   // Stamp captured together with the form state it belongs to; replaced by
   // the saved product's when a save with a warning keeps the editor open.
   const [knownUpdatedAt, setKnownUpdatedAt] = useState(existing?.updated_at);
@@ -283,6 +289,7 @@ function ProductForm({
       setKnownUpdatedAt(saved.updated_at);
       setOptions(saved.options);
       setVariants(saved.variants);
+      setBooking(saved.booking ?? null);
       qc.invalidateQueries({ queryKey: ["admin", "products"] });
     },
     onError: (err: Error) => setError(err.message),
@@ -357,11 +364,30 @@ function ProductForm({
       category_ids: categoryIds,
       options,
       variants: variants.map((v, i) => ({ ...v, sort: i, sku: v.sku.trim() })),
+      booking,
     };
     mutation.mutate(payload);
   }
 
   const t = translations[activeLang] ?? emptyTranslation(activeLang);
+
+  // An appointment service has exactly one variant and no options.
+  function toggleBooking(on: boolean) {
+    if (!on) {
+      setBooking(null);
+      return;
+    }
+    setBooking(defaultBooking());
+    setOptions([]);
+    setVariants((prev) => {
+      const first = [...prev].sort((a, b) => a.sort - b.sort || a.id - b.id)[0];
+      return [
+        first
+          ? { ...first, value_keys: [], sort: 0, enabled: true }
+          : { ...syncVariants([], [], defaultVatBp)[0], enabled: true },
+      ];
+    });
+  }
 
   return (
     <div className="flex flex-col min-h-screen bg-(--color-bg)">
@@ -477,6 +503,34 @@ function ProductForm({
             />
           </div>
 
+          {commerce && (
+            <div className="pt-4 border-t border-(--color-border) space-y-4">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  aria-label="Appointment"
+                  checked={booking !== null}
+                  onChange={(e) => toggleBooking(e.target.checked)}
+                  className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+                />
+                <span className="text-sm font-medium">
+                  Appointment (customers book a time slot)
+                </span>
+              </label>
+              {booking && variants[0] && (
+                <ProductBookingSection
+                  booking={booking}
+                  onChange={setBooking}
+                  variant={variants[0]}
+                  onVariantChange={(v) => setVariants([v])}
+                  currency={shopConfig?.currency ?? ""}
+                  invalidRef={invalidPrices}
+                />
+              )}
+            </div>
+          )}
+
+          {!booking && (
           <div className="pt-4 border-t border-(--color-border)">
             <ProductVariantsEditor
               languages={languages}
@@ -504,6 +558,7 @@ function ProductForm({
               }}
             />
           </div>
+          )}
         </div>
 
         <div className="w-80 shrink-0 overflow-y-auto p-6 space-y-6 bg-(--color-bg-surface)">

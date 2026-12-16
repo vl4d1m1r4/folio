@@ -20,6 +20,7 @@ import type {
   ShippingZone,
   StockRow,
   BookingCalendar,
+  Staff,
   BookingSettings,
   CalendarRule,
 } from "./types";
@@ -83,6 +84,19 @@ async function productWrite(p: Promise<Product>): Promise<Product> {
     const body = e instanceof ApiError ? (e.body as { product?: Product }) : null;
     if (e instanceof ApiError && e.status === 502 && body?.product) {
       return { ...body.product, shop_warning: e.message };
+    }
+    throw e;
+  }
+}
+
+/** A staff write answers 502 {error, staff} when the profile was saved but the shop sync failed. */
+async function staffWrite(p: Promise<Staff>): Promise<Staff> {
+  try {
+    return await p;
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as { staff?: Staff }) : null;
+    if (e instanceof ApiError && e.status === 502 && body?.staff) {
+      return { ...body.staff, shop_warning: e.message };
     }
     throw e;
   }
@@ -225,6 +239,28 @@ export const adminApi = {
       method: "DELETE",
       auth: true,
     }),
+
+  // Staff profiles (folio; linked to booking calendars)
+  listStaff: () => request<Staff[]>("/admin/staff", { auth: true }),
+  getStaff: (id: number) => request<Staff>(`/admin/staff/${id}`, { auth: true }),
+  createStaff: (data: Omit<Staff, "id" | "shop_warning">) =>
+    staffWrite(
+      request<Staff>("/admin/staff", {
+        method: "POST",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  updateStaff: (id: number, data: Omit<Staff, "id" | "shop_warning">) =>
+    staffWrite(
+      request<Staff>(`/admin/staff/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  deleteStaff: (id: number) =>
+    request<void>(`/admin/staff/${id}`, { method: "DELETE", auth: true }),
 
   getTags: () => request<string[]>("/admin/tags", { auth: true }),
 

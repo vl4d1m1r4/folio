@@ -58,6 +58,7 @@ const calendarsLink: NavItem = {
   to: "/admin/calendars",
   section: false,
 };
+const staffLink: NavItem = { label: "Staff", to: "/admin/staff", section: false };
 const shopSettingsLink: NavItem = {
   label: "Shop settings",
   to: "/admin/shop-settings",
@@ -85,7 +86,7 @@ function useNavLinks(): readonly NavItem[] {
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
     ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
-    ...(selling ? [calendarsLink, shopSettingsLink] : []),
+    ...(selling ? [calendarsLink, staffLink, shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");

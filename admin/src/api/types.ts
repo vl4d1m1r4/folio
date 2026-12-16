@@ -346,6 +346,23 @@ export interface ProductVariant {
   sort: number;
   value_keys: string[];
 }
+export interface ProductBooking {
+  duration_min: number;
+  interval_min: number;
+  buffer_after_min: number;
+  choose_person: boolean;
+  calendars: { calendar_id: number; fee_minor: number }[];
+}
+export interface Staff {
+  id: number;
+  calendar_id: number;
+  active: boolean;
+  image: string;
+  sort: number;
+  translations: { lang_code: string; name: string; description: string }[];
+  /** Set by the client when the profile was saved but the shop sync failed. */
+  shop_warning?: string;
+}
 export interface Product {
   id: number;
   is_featured: boolean;
@@ -357,6 +374,8 @@ export interface Product {
   category_ids: number[];
   options: ProductOption[];
   variants: ProductVariant[];
+  /** Set for an appointment service; null for an ordinary product. */
+  booking: ProductBooking | null;
   /** Present on create/update responses when the site rebuild failed. */
   rebuild_warning?: string;
   /** Set by the client when the product was saved but the shop sync failed (502). */

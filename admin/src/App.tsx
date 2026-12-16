@@ -24,6 +24,8 @@ const OrdersPage = lazy(() => import("./pages/admin/OrdersPage"));
 const OrderDetailPage = lazy(() => import("./pages/admin/OrderDetailPage"));
 const CalendarsPage = lazy(() => import("./pages/admin/CalendarsPage"));
 const CalendarEditPage = lazy(() => import("./pages/admin/CalendarEditPage"));
+const StaffPage = lazy(() => import("./pages/admin/StaffPage"));
+const StaffEditPage = lazy(() => import("./pages/admin/StaffEditPage"));
 const ShopSettingsPage = lazy(() => import("./pages/admin/ShopSettingsPage"));
 const MediaPage = lazy(() => import("./pages/admin/MediaPage"));
 const ContactsPage = lazy(() => import("./pages/admin/ContactsPage"));
@@ -168,6 +170,22 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <CalendarEditPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "staff",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <StaffPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "staff/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <StaffEditPage />
           </Suspense>
         ),
       },
