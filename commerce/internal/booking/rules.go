@@ -66,12 +66,12 @@ func ValidateRule(r Rule) string {
 	case DateRange:
 		return validDates(r.FromDate, r.ToDate)
 	case DateTimeRange:
-		from, err := time.Parse(dateTimeLayout, r.FromDateTime)
-		if err != nil {
+		from, ok := parseCanonical(dateTimeLayout, r.FromDateTime)
+		if !ok {
 			return "from_datetime"
 		}
-		to, err := time.Parse(dateTimeLayout, r.ToDateTime)
-		if err != nil || !to.After(from) {
+		to, ok := parseCanonical(dateTimeLayout, r.ToDateTime)
+		if !ok || !to.After(from) {
 			return "to_datetime"
 		}
 	case Months:
@@ -97,15 +97,26 @@ func ValidateRule(r Rule) string {
 }
 
 func validDates(from, to string) string {
-	f, err := time.Parse(dateLayout, from)
-	if err != nil {
+	f, ok := parseCanonical(dateLayout, from)
+	if !ok {
 		return "from_date"
 	}
-	t, err := time.Parse(dateLayout, to)
-	if err != nil || t.Before(f) {
+	t, ok := parseCanonical(dateLayout, to)
+	if !ok || t.Before(f) {
 		return "to_date"
 	}
 	return ""
+}
+
+// parseCanonical parses s and accepts it only in the layout's exact form
+// (time.Parse alone would take a one-digit hour), so the engine can compare
+// and slice these strings safely.
+func parseCanonical(layout, s string) (time.Time, bool) {
+	t, err := time.Parse(layout, s)
+	if err != nil || t.Format(layout) != s {
+		return time.Time{}, false
+	}
+	return t, true
 }
 
 func validRange(from, to, max int, fromName, toName string) string {

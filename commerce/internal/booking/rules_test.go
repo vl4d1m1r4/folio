@@ -34,6 +34,9 @@ func TestValidateRule(t *testing.T) {
 		{"from_weekday 0", Rule{Type: Weekdays, Priority: 10, FromWeekday: 0, ToWeekday: 3}, "from_weekday"},
 		{"weekday 0", Rule{Type: WeekdayTime, Priority: 10, Weekday: 0, FromTime: "17:00", ToTime: "20:00"}, "weekday"},
 		{"to_datetime <= from_datetime", Rule{Type: DateTimeRange, Priority: 10, FromDateTime: "2026-12-16T22:00", ToDateTime: "2026-12-16T22:00"}, "to_datetime"},
+		{"from_datetime one-digit hour", Rule{Type: DateTimeRange, Priority: 10, FromDateTime: "2026-12-16T9:00", ToDateTime: "2026-12-16T11:00"}, "from_datetime"},
+		{"to_datetime one-digit hour", Rule{Type: DateTimeRange, Priority: 10, FromDateTime: "2026-12-16T08:00", ToDateTime: "2026-12-16T9:00"}, "to_datetime"},
+		{"from_date one-digit month", Rule{Type: DateRange, Priority: 10, FromDate: "2026-1-05", ToDate: "2026-12-15"}, "from_date"},
 		{"time_date_range bad to_date", Rule{Type: TimeDateRange, Priority: 10, FromDate: "2026-12-10", ToDate: "2026-12-01", FromTime: "09:00", ToTime: "12:00"}, "to_date"},
 	}
 	for _, c := range cases {
