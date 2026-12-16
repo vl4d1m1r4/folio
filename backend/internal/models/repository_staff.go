@@ -247,3 +247,16 @@ func (r *Repository) ProductIDsUsingCalendar(ctx context.Context, calendarID int
 	}
 	return ids, rows.Err()
 }
+
+// CalendarInPersonStepUse reports whether a product with the person step
+// (choose_person set, or two or more linked calendars) links the calendar.
+func (r *Repository) CalendarInPersonStepUse(ctx context.Context, calendarID int64) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM product_calendars pc
+		WHERE pc.calendar_id = ?
+		  AND (COALESCE((SELECT choose_person FROM product_booking pb WHERE pb.product_id = pc.product_id), 0) = 1
+		       OR (SELECT COUNT(*) FROM product_calendars x WHERE x.product_id = pc.product_id) >= 2)`,
+		calendarID).Scan(&n)
+	return n > 0, err
+}

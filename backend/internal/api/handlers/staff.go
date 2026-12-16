@@ -206,6 +206,16 @@ func (h *ProductsHandler) DeleteStaff(c echo.Context) error {
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load staff")
 	}
+	inUse, err := h.repo.CalendarInPersonStepUse(ctx, existing.CalendarID)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to delete staff")
+	}
+	if inUse {
+		return c.JSON(http.StatusConflict, map[string]string{
+			"error": "this person is offered by a product that asks the customer to choose a person; remove the calendar from that product first",
+			"code":  "staff_in_use",
+		})
+	}
 	if err := h.repo.DeleteStaff(ctx, id); err != nil {
 		if errors.Is(err, models.ErrNotFound) {
 			return respondError(c, http.StatusNotFound, "staff not found")

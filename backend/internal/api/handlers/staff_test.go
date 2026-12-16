@@ -209,3 +209,57 @@ func TestPublicStaff_NoPrivateFields(t *testing.T) {
 		t.Errorf("keys = %v, want %v", keys, want)
 	}
 }
+
+func TestDeleteStaff_InUseByPersonStepProduct(t *testing.T) {
+	h, repo, database := newStaffTestHandler(t)
+	ctx := context.Background()
+	idStaff := func(cal int64) map[string]string {
+		id, err := repo.CreateStaff(ctx, staffBody(cal, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]string{"id": strconv.FormatInt(id, 10)}
+	}
+
+	// Two linked calendars: the person step is on, so both profiles are held.
+	p := linkCalendar(t, repo, database, 1, "two")
+	if _, err := database.Exec(`INSERT INTO product_calendars (product_id, calendar_id) VALUES (?, 2)`, p); err != nil {
+		t.Fatal(err)
+	}
+	params := idStaff(1)
+	rec := call(t, h.DeleteStaff, http.MethodDelete, "/", nil, params)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("two calendars: %d %s", rec.Code, rec.Body)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["code"] != "staff_in_use" || body["error"] == "" {
+		t.Fatalf("body = %s", rec.Body)
+	}
+	if _, err := repo.GetStaff(ctx, mustID(t, params)); err != nil {
+		t.Fatalf("staff must survive: %v", err)
+	}
+
+	// choose_person on a single calendar holds it too.
+	q := linkCalendar(t, repo, database, 3, "choose")
+	if _, err := database.Exec(`INSERT INTO product_booking (product_id, duration_min, interval_min, buffer_after_min, choose_person) VALUES (?, 30, 30, 0, 1)`, q); err != nil {
+		t.Fatal(err)
+	}
+	if rec := call(t, h.DeleteStaff, http.MethodDelete, "/", nil, idStaff(3)); rec.Code != http.StatusConflict {
+		t.Fatalf("choose_person: %d", rec.Code)
+	}
+
+	// A single-calendar product without choose_person does not hold it.
+	_ = linkCalendar(t, repo, database, 4, "single")
+	if rec := call(t, h.DeleteStaff, http.MethodDelete, "/", nil, idStaff(4)); rec.Code != http.StatusNoContent {
+		t.Fatalf("single: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func mustID(t *testing.T, params map[string]string) int64 {
+	t.Helper()
+	id, err := strconv.ParseInt(params["id"], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
