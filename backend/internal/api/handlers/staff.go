@@ -230,8 +230,9 @@ func (h *ProductsHandler) PublicListStaff(c echo.Context) error {
 	if !h.loadShop(ctx).CatalogEnabled {
 		return c.JSON(http.StatusOK, []models.PublicStaff{})
 	}
-	_, def := h.languages(ctx)
-	items, err := h.repo.ListPublicStaff(ctx, h.langParam(c), def)
+	// Same default language as the public product endpoints, so a staff
+	// name falls back the same way here and in a product's booking.people.
+	items, err := h.repo.ListPublicStaff(ctx, h.langParam(c), h.cfg.DefaultLanguage().Code)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load staff")
 	}

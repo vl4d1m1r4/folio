@@ -544,3 +544,66 @@ func TestProductCategories_ReorderCountsAndFilter(t *testing.T) {
 		t.Errorf("no filter: total=%d", total)
 	}
 }
+
+func bookableProduct(slug, sku string) models.Product {
+	return models.Product{
+		Translations: []models.ProductTranslation{{LangCode: "en", Slug: slug, Title: "Session"}},
+		Variants:     []models.ProductVariant{{SKU: sku, PriceMinor: 120000, VATRateBP: 1800, Enabled: true}},
+		Booking: &models.ProductBooking{DurationMin: 50, IntervalMin: 30, BufferAfterMin: 10, ChoosePerson: true,
+			Calendars: []models.ProductCalendar{{CalendarID: 2, FeeMinor: 0}, {CalendarID: 1, FeeMinor: 30000}}},
+	}
+}
+
+func TestProductBooking_RoundTrip(t *testing.T) {
+	database := openTestDB(t)
+	repo := models.NewRepository(database)
+	ctx := context.Background()
+
+	// An ordinary product has no booking.
+	plain, err := repo.CreateProduct(ctx, sampleProduct("tee", "maica", "TS-S", "TS-M"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetProductByID(ctx, plain); got.Booking != nil {
+		t.Fatalf("plain booking = %+v", got.Booking)
+	}
+
+	in := bookableProduct("session", "S50")
+	id, err := repo.CreateProduct(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.GetProductByID(ctx, id)
+	if err != nil || got == nil {
+		t.Fatalf("get: %v %v", got, err)
+	}
+	if !reflect.DeepEqual(got.Booking, in.Booking) {
+		t.Fatalf("booking = %+v, want %+v", got.Booking, in.Booking)
+	}
+
+	// Update: new settings, calendars reordered and one replaced.
+	got.Booking = &models.ProductBooking{DurationMin: 30, IntervalMin: 15, BufferAfterMin: 0,
+		Calendars: []models.ProductCalendar{{CalendarID: 3, FeeMinor: 500}, {CalendarID: 2, FeeMinor: 100}}}
+	if err := repo.UpdateProduct(ctx, *got, got.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatal(err)
+	}
+	upd, _ := repo.GetProductByID(ctx, id)
+	if !reflect.DeepEqual(upd.Booking, got.Booking) {
+		t.Fatalf("updated booking = %+v, want %+v", upd.Booking, got.Booking)
+	}
+
+	// Booking nil removes the rows of both tables.
+	upd.Booking = nil
+	if err := repo.UpdateProduct(ctx, *upd, upd.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := repo.GetProductByID(ctx, id); again.Booking != nil {
+		t.Fatalf("booking after removal = %+v", again.Booking)
+	}
+	var nb, nc int
+	_ = database.QueryRow(`SELECT COUNT(*) FROM product_booking WHERE product_id = ?`, id).Scan(&nb)
+	_ = database.QueryRow(`SELECT COUNT(*) FROM product_calendars WHERE product_id = ?`, id).Scan(&nc)
+	if nb != 0 || nc != 0 {
+		t.Errorf("rows left: product_booking %d, product_calendars %d", nb, nc)
+	}
+}
