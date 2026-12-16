@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -386,9 +387,10 @@ func TestCommerceEvents_EmailsPerEvent(t *testing.T) {
 		order     string
 		want      []string
 	}{
-		{"created card", "order.created", nil, orderJSON("en", "card"), nil},
-		{"paid", "order.paid", &awaiting, orderJSON("en", "card"),
-			[]string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}},
+		{"created card", "order.created", nil, orderJSON("en", "card"), []string{"owner@example.com|New order #1002"}},
+		{"paid cod", "order.paid", &awaiting, orderJSON("en", "cod"), nil},
+		{"paid bank transfer", "order.paid", &awaiting, orderJSON("en", "bank_transfer"),
+			[]string{"ana@example.com|Order #1002 confirmed"}},
 		{"shipped", "order.status_changed", &awaiting, withStatus(orderJSON("en", "cod"), shipped),
 			[]string{"ana@example.com|Your order #1002 has shipped"}},
 		{"status to cancelled", "order.status_changed", &awaiting, withStatus(orderJSON("en", "cod"), cancelled), nil},
@@ -519,5 +521,145 @@ func TestCommerceEvents_RecordsAfterSendBudgetSpent(t *testing.T) {
 	}
 	if es.n != 2 {
 		t.Fatalf("sends = %d, want 2 (buyer and owner, once each)", es.n)
+	}
+}
+
+// bookingOrderJSON is a bank-transfer order with one booking line.
+func bookingOrderJSON(lang string) string {
+	return fmt.Sprintf(`{"id":8,"number":1003,"token":"tok2","status":"awaiting_fulfillment","lang":%q,
+		"currency":"MKD","payment_method":"bank_transfer","created_at":"2026-12-08T10:00:00Z",
+		"buyer":{"name":"Ana","email":"ana@example.com","phone":"070"},
+		"address":{"line1":"","line2":"","city":"","postal_code":"","country":""},
+		"note":"","shipping_zone":"",
+		"lines":[{"title":"Therapy","sku":"TH-1","qty":1,"unit_price_minor":150000,"line_total_minor":150000,
+			"vat_rate_bp":1800,"vat_minor":22881,"variant_id":4,"product_id":2,
+			"appointment":{"id":9,"calendar_id":5,"start_utc":"2026-12-15T12:30:00Z","end_utc":"2026-12-15T13:00:00Z",
+				"calendar_tz":"Europe/Skopje","buyer_tz":"Europe/Skopje","duration_min":30,"base_minor":120000,
+				"fee_minor":30000,"status":"pending","pay_by":"2026-12-10T10:00:00Z","needs_review":""}}],
+		"subtotal_minor":150000,"shipping_minor":0,"shipping_vat_minor":0,"vat_total_minor":22881,
+		"total_minor":150000,"internal_note":"","paid_at":null,"payment_review":false,"needs_shipping":false}`, lang)
+}
+
+func eventReasonJSON(id, typ, prev, reason, order string) []byte {
+	return []byte(fmt.Sprintf(`{"id":%q,"type":%q,"created_at":"2026-12-08T10:00:00Z","previous_status":%q,"reason":%q,"order":%s}`,
+		id, typ, prev, reason, order))
+}
+
+func addStaff(t *testing.T, repo *models.Repository, calendarID int64, names map[string]string) {
+	t.Helper()
+	s := models.Staff{CalendarID: calendarID, Active: true}
+	for lang, name := range names {
+		s.Translations = append(s.Translations, models.StaffTranslation{LangCode: lang, Name: name})
+	}
+	if _, err := repo.CreateStaff(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommerceEvents_BankTransferCreatedSendsReceived(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	ui := `{"en":{"checkout_bank_transfer_instructions":"Pay to IBAN MK07 300"}}`
+	if err := repo.SetSetting(t.Context(), "ui_strings", ui); err != nil {
+		t.Fatal(err)
+	}
+	addStaff(t, repo, 5, map[string]string{"en": "Therapist A"})
+	rec := deliver(t, h, eventJSON("evt_bt", "order.created", nil, bookingOrderJSON("en")), eventsNow.Unix(), eventsSecret)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	want := []string{"owner@example.com|New order #1003", "ana@example.com|Order #1003 received"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	buyer := html.UnescapeString(fs.sent[1].body)
+	for _, part := range []string{"Pay to IBAN MK07 300", "reserved until 10.12.2026 11:00 (Europe/Skopje)", "15.12.2026", "13:30–14:00", "with Therapist A"} {
+		if !strings.Contains(buyer, part) {
+			t.Errorf("buyer email lacks %q:\n%s", part, buyer)
+		}
+	}
+	owner := html.UnescapeString(fs.sent[0].body)
+	for _, part := range []string{"Payment: bank transfer", "ana@example.com", "with Therapist A"} {
+		if !strings.Contains(owner, part) {
+			t.Errorf("owner email lacks %q:\n%s", part, owner)
+		}
+	}
+}
+
+func TestCommerceEvents_PaidSendsConfirmedOnce(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	if err := repo.SetSetting(t.Context(), "languages", `[{"code":"en","default":true},{"code":"mk"}]`); err != nil {
+		t.Fatal(err)
+	}
+	// mk has a blank name: the default language (en) is used.
+	addStaff(t, repo, 5, map[string]string{"en": "Therapist A", "mk": ""})
+	body := eventJSON("evt_paid", "order.paid", nil, bookingOrderJSON("mk"))
+	for i := 0; i < 2; i++ {
+		if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+			t.Fatalf("delivery %d: status = %d (%s)", i, rec.Code, rec.Body.String())
+		}
+	}
+	want := []string{"ana@example.com|Booking #1003 confirmed"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	if !strings.Contains(fs.sent[0].body, "with Therapist A") {
+		t.Errorf("name fallback missing:\n%s", fs.sent[0].body)
+	}
+}
+
+func TestCommerceEvents_StaffNameInEmailLanguage(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	if err := repo.SetSetting(t.Context(), "languages", `[{"code":"en","default":true},{"code":"mk"}]`); err != nil {
+		t.Fatal(err)
+	}
+	addStaff(t, repo, 5, map[string]string{"en": "Therapist A", "mk": "Терапевт А"})
+	deliver(t, h, eventJSON("evt_mk", "order.created", nil, bookingOrderJSON("mk")), eventsNow.Unix(), eventsSecret)
+	if len(fs.sent) != 2 {
+		t.Fatalf("sent %v", fs.subjects())
+	}
+	if !strings.Contains(fs.sent[0].body, "with Therapist A") {
+		t.Errorf("owner (en) name:\n%s", fs.sent[0].body)
+	}
+	if !strings.Contains(fs.sent[1].body, "with Терапевт А") {
+		t.Errorf("buyer (mk) name:\n%s", fs.sent[1].body)
+	}
+}
+
+func TestCommerceEvents_UnpaidCancellation(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	order := withStatus(bookingOrderJSON("en"), "cancelled")
+	for _, ev := range [][]byte{
+		eventReasonJSON("evt_s", "order.status_changed", "awaiting_fulfillment", "unpaid", order),
+		eventReasonJSON("evt_u", "order.cancelled", "awaiting_fulfillment", "unpaid", order),
+		eventReasonJSON("evt_m", "order.cancelled", "awaiting_fulfillment", "", order),
+	} {
+		if rec := deliver(t, h, ev, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+			t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+		}
+	}
+	want := []string{"ana@example.com|Order #1003 cancelled — not paid", "ana@example.com|Order #1003 cancelled"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	if !strings.Contains(fs.sent[0].body, "We did not receive payment in time") {
+		t.Errorf("unpaid intro missing:\n%s", fs.sent[0].body)
+	}
+}
+
+func TestCommerceEvents_PaymentReviewOwnerOnly(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	order := withStatus(bookingOrderJSON("mk"), "cancelled")
+	rec := deliver(t, h, eventReasonJSON("evt_r", "order.payment_review", "cancelled", "", order), eventsNow.Unix(), eventsSecret)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	want := []string{"owner@example.com|Late payment on cancelled order #1003"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
 	}
 }

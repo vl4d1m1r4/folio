@@ -8,7 +8,10 @@ type Event struct {
 	CreatedAt string `json:"created_at"`
 	// PreviousStatus is the status before a change; nil for order.created.
 	PreviousStatus *string `json:"previous_status"`
-	Order          Order   `json:"order"`
+	// Reason says why commerce itself made a change ("unpaid": cancelled
+	// for non-payment); empty otherwise.
+	Reason string `json:"reason,omitempty"`
+	Order  Order  `json:"order"`
 }
 
 // Event types.
@@ -17,12 +20,19 @@ const (
 	EventOrderPaid          = "order.paid"
 	EventOrderStatusChanged = "order.status_changed"
 	EventOrderCancelled     = "order.cancelled"
+	// EventOrderPaymentReview: a payment came in after the order was
+	// cancelled.
+	EventOrderPaymentReview = "order.payment_review"
 )
+
+// ReasonUnpaid is the Reason of a cancellation for non-payment.
+const ReasonUnpaid = "unpaid"
 
 // Order statuses and payment methods used by Folio.
 const (
-	StatusShipped = "shipped"
-	PaymentCOD    = "cod"
+	StatusShipped       = "shipped"
+	PaymentCOD          = "cod"
+	PaymentBankTransfer = "bank_transfer"
 )
 
 type Buyer struct {
@@ -50,6 +60,25 @@ type OrderLine struct {
 	VATMinor       int64  `json:"vat_minor"`
 	VariantID      int64  `json:"variant_id"`
 	ProductID      int64  `json:"product_id"`
+	// Appointment is set on a booking line only.
+	Appointment *OrderAppointment `json:"appointment,omitempty"`
+}
+
+// OrderAppointment is a booking line's appointment (commerce's
+// store.OrderAppointment). Times are RFC3339 UTC.
+type OrderAppointment struct {
+	ID          int64   `json:"id"`
+	CalendarID  int64   `json:"calendar_id"`
+	Start       string  `json:"start_utc"`
+	End         string  `json:"end_utc"`
+	CalendarTZ  string  `json:"calendar_tz"`
+	BuyerTZ     string  `json:"buyer_tz"`
+	DurationMin int     `json:"duration_min"`
+	BaseMinor   int64   `json:"base_minor"`
+	FeeMinor    int64   `json:"fee_minor"`
+	Status      string  `json:"status"`
+	PayBy       *string `json:"pay_by"`
+	NeedsReview string  `json:"needs_review"`
 }
 
 // Order is commerce's admin order JSON. Money is in minor units.
@@ -74,4 +103,18 @@ type Order struct {
 	Total         int64       `json:"total_minor"`
 	InternalNote  string      `json:"internal_note"`
 	PaidAt        *string     `json:"paid_at"`
+	// PaymentReview: a payment came in after the order was cancelled.
+	PaymentReview bool `json:"payment_review"`
+	// NeedsShipping: the order has a line that is not a booking line.
+	NeedsShipping bool `json:"needs_shipping"`
+}
+
+// HasAppointment reports whether any line of the order is a booking line.
+func (o Order) HasAppointment() bool {
+	for _, l := range o.Lines {
+		if l.Appointment != nil {
+			return true
+		}
+	}
+	return false
 }

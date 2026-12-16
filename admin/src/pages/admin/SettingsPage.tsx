@@ -1966,6 +1966,24 @@ const UI_STRING_GROUPS: {
       { key: "email_vat_included", label: "VAT included row" },
       { key: "email_shipping_address", label: "Shipping address heading" },
       { key: "email_payment_cod", label: "Cash on delivery note" },
+      { key: "email_payment_bank_transfer", label: "Bank transfer note" },
+      {
+        key: "email_order_received_subject",
+        label: "Bank transfer order received: subject ({number})",
+      },
+      {
+        key: "email_order_received_intro",
+        label: "Bank transfer order received: intro ({pay_by} = pay-by time)",
+      },
+      { key: "email_booking_confirmed_subject", label: "Booking paid and confirmed: subject ({number})" },
+      { key: "email_order_unpaid_subject", label: "Cancelled for non-payment: subject ({number})" },
+      { key: "email_order_unpaid_intro", label: "Cancelled for non-payment: intro" },
+      {
+        key: "email_owner_payment_review_subject",
+        label: "Owner: late payment on a cancelled order, subject ({number})",
+      },
+      { key: "email_appointment", label: "Appointment row label" },
+      { key: "email_appointment_with", label: "Appointment with person ({name})" },
     ],
   },
   {
@@ -2076,6 +2094,11 @@ const UI_STRING_GROUPS: {
       { key: "checkout_total", label: "Total row" },
       { key: "checkout_payment", label: "Payment heading" },
       { key: "checkout_cod", label: "Cash on delivery option" },
+      { key: "checkout_bank_transfer", label: "Bank transfer option" },
+      {
+        key: "checkout_bank_transfer_instructions",
+        label: "Bank transfer instructions (account details; also in the order received email)",
+      },
       { key: "checkout_place_order", label: "Place order (button)" },
     ],
   },

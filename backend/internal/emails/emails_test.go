@@ -6,11 +6,13 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"folio/internal/commerce"
 )
 
 func mustRender(t *testing.T, kind string, o Order, s map[string]string) (string, string) {
 	t.Helper()
-	subj, body, err := Render(kind, o, s)
+	subj, body, err := Render(kind, o, s, nil)
 	if err != nil {
 		t.Fatalf("Render(%s): %v", kind, err)
 	}
@@ -162,7 +164,7 @@ func TestRender_OnlyOwnerGetsNoteAndContact(t *testing.T) {
 }
 
 func TestRender_UnknownKind(t *testing.T) {
-	if subj, body, err := Render("nope", sampleOrder(), nil); subj != "" || body != "" || err != nil {
+	if subj, body, err := Render("nope", sampleOrder(), nil, nil); subj != "" || body != "" || err != nil {
 		t.Errorf("unknown kind: %q %q %v", subj, body, err)
 	}
 }
@@ -255,4 +257,104 @@ func TestTemplates_UseKnownStrings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func bookingOrder() Order {
+	o := sampleOrder()
+	o.PaymentMethod = PaymentBankTransfer
+	o.Shipping = 0
+	o.Address = commerce.Address{}
+	payBy := "2026-12-14T09:00:00Z"
+	o.Lines = []OrderLine{{Title: "Therapy <50>", Qty: 1, LineTotalMinor: 150000, Appointment: &OrderAppointment{
+		ID: 9, CalendarID: 5, Start: "2026-12-15T12:30:00Z", End: "2026-12-15T13:00:00Z",
+		CalendarTZ: "Europe/Berlin", BuyerTZ: "Europe/Skopje", DurationMin: 30, PayBy: &payBy,
+	}}}
+	return o
+}
+
+func TestRender_AppointmentRows(t *testing.T) {
+	s := Strings("en", "en", nil)
+	subj, body := mustRenderWith(t, KindBookingConfirmed, bookingOrder(), s, map[int64]string{5: "Therapist A"})
+	if subj != "Booking #1002 confirmed" {
+		t.Errorf("subject = %q", subj)
+	}
+	text := html.UnescapeString(body)
+	for _, part := range []string{"Therapy <50>", "Appointment", "15.12.2026", "13:30–14:00", "Europe/Skopje", "30 min", "with Therapist A", "Payment: bank transfer"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("body lacks %q:\n%s", part, body)
+		}
+	}
+	// A booking-only order is not shipped.
+	for _, part := range []string{"Shipping address", ">Shipping<"} {
+		if strings.Contains(body, part) {
+			t.Errorf("booking-only body shows %q:\n%s", part, body)
+		}
+	}
+
+	// Without a buyer zone the calendar's zone is used; without a name
+	// there is no "with".
+	o := bookingOrder()
+	o.Lines[0].Appointment.BuyerTZ = ""
+	_, body = mustRenderWith(t, KindBookingConfirmed, o, s, nil)
+	text = html.UnescapeString(body)
+	if !strings.Contains(text, "13:30–14:00") || !strings.Contains(text, "Europe/Berlin") || strings.Contains(text, "with ") {
+		t.Errorf("calendar zone fallback:\n%s", body)
+	}
+}
+
+func TestRender_BankTransferReceived(t *testing.T) {
+	s := Strings("en", "en", nil)
+	s["checkout_bank_transfer_instructions"] = "IBAN MK07 <300>"
+	subj, body := mustRenderWith(t, KindReceived, bookingOrder(), s, nil)
+	if subj != "Order #1002 received" {
+		t.Errorf("subject = %q", subj)
+	}
+	text := html.UnescapeString(body)
+	for _, part := range []string{"Thank you. Your order is reserved until 14.12.2026 10:00 (Europe/Skopje). Please pay by bank transfer:", "IBAN MK07 <300>"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("body lacks %q:\n%s", part, body)
+		}
+	}
+
+	// No appointment, no pay-by: the sentence with {pay_by} is left out.
+	o := sampleOrder()
+	o.PaymentMethod = PaymentBankTransfer
+	_, body = mustRenderWith(t, KindReceived, o, s, nil)
+	text = html.UnescapeString(body)
+	if !strings.Contains(text, "Thank you. Please pay by bank transfer:") || strings.Contains(text, "{pay_by}") {
+		t.Errorf("no pay-by intro:\n%s", body)
+	}
+}
+
+func TestRender_UnpaidAndPaymentReview(t *testing.T) {
+	s := Strings("en", "en", nil)
+	subj, body := mustRenderWith(t, KindUnpaid, bookingOrder(), s, nil)
+	if subj != "Order #1002 cancelled — not paid" || !strings.Contains(body, "We did not receive payment in time") {
+		t.Errorf("unpaid: %q\n%s", subj, body)
+	}
+	subj, body = mustRenderWith(t, KindPaymentReview, bookingOrder(), s, nil)
+	if subj != "Late payment on cancelled order #1002" || !strings.Contains(body, "buyer@example.com") {
+		t.Errorf("payment review: %q\n%s", subj, body)
+	}
+}
+
+// The owner of a booking-only order gets the buyer's contact details even
+// though there is no shipping address.
+func TestRender_OwnerBookingContact(t *testing.T) {
+	_, body := mustRenderWith(t, KindOwner, bookingOrder(), Strings("en", "en", nil), nil)
+	text := html.UnescapeString(body)
+	for _, part := range []string{"buyer@example.com", "+389 70 000 000", "Payment: bank transfer"} {
+		if !strings.Contains(text, part) {
+			t.Errorf("owner body lacks %q:\n%s", part, body)
+		}
+	}
+}
+
+func mustRenderWith(t *testing.T, kind string, o Order, s map[string]string, people map[int64]string) (string, string) {
+	t.Helper()
+	subj, body, err := Render(kind, o, s, people)
+	if err != nil {
+		t.Fatalf("Render(%s): %v", kind, err)
+	}
+	return subj, body
 }
