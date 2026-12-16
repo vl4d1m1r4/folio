@@ -139,15 +139,10 @@ export function RuleEditor({
         return (
           <div
             key={keys[i]}
-            draggable
-            onDragStart={() => (dragFrom.current = i)}
+            data-rule-row
             onDragOver={(e) => {
               e.preventDefault();
               setOver(i);
-            }}
-            onDragEnd={() => {
-              dragFrom.current = null;
-              setOver(null);
             }}
             onDrop={() => {
               if (dragFrom.current !== null) move(dragFrom.current, i);
@@ -159,7 +154,24 @@ export function RuleEditor({
             }`}
           >
             <div className="flex flex-wrap gap-3 items-end">
-              <span className="cursor-grab text-(--color-muted) select-none pb-2" title="Drag to reorder" aria-hidden>⠿</span>
+              <span
+                draggable
+                data-testid="rule-grip"
+                onDragStart={(e) => {
+                  dragFrom.current = i;
+                  const row = e.currentTarget.closest("[data-rule-row]");
+                  if (row) e.dataTransfer.setDragImage(row, 0, 0);
+                }}
+                onDragEnd={() => {
+                  dragFrom.current = null;
+                  setOver(null);
+                }}
+                className="cursor-grab text-(--color-muted) select-none pb-2"
+                title="Drag to reorder"
+                aria-hidden
+              >
+                ⠿
+              </span>
               <label className="text-xs text-(--color-muted) flex flex-col gap-1">
                 Type
                 <select
