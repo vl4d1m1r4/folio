@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -34,6 +35,24 @@ type TransitionError struct{ From, To string }
 
 func (e *TransitionError) Error() string {
 	return fmt.Sprintf("cannot change status from %s to %s", e.From, e.To)
+}
+
+// ErrPaymentRequired: an unpaid order with a pending appointment cannot be
+// shipped or completed; it must be marked paid first (otherwise it escapes
+// the unpaid limit and its appointments block their time for good).
+var ErrPaymentRequired = errors.New("mark the order paid before shipping or completing it")
+
+// unpaidBooking reports whether o is unpaid and has a pending appointment.
+func unpaidBooking(o Order) bool {
+	if o.PaidAt != nil {
+		return false
+	}
+	for _, l := range o.Lines {
+		if l.Appointment != nil && l.Appointment.Status == "pending" {
+			return true
+		}
+	}
+	return false
 }
 
 // allowed reports whether the order may move to status to: an order that
@@ -85,8 +104,9 @@ func (s *Store) OrderEvents(ctx context.Context, orderID int64) ([]OrderEvent, e
 //   - completed sets paid_at for a cash-on-delivery order.
 //
 // It writes an order_events row and an order.status_changed outbox row (plus
-// order.cancelled for a cancellation). It returns ErrNotFound or a
-// *TransitionError, in which case nothing changes.
+// order.cancelled for a cancellation). It returns ErrNotFound, a
+// *TransitionError or ErrPaymentRequired (shipping or completing an unpaid
+// order with a pending appointment), in which case nothing changes.
 func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at time.Time) (Order, error) {
 	ts := at.UTC().Format(time.RFC3339)
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -102,6 +122,9 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at 
 	from := o.Status
 	if !allowed(o, to) {
 		return Order{}, &TransitionError{From: from, To: to}
+	}
+	if (to == StatusShipped || to == StatusCompleted) && unpaidBooking(o) {
+		return Order{}, ErrPaymentRequired
 	}
 
 	if err := moveStock(ctx, tx, o, to); err != nil {

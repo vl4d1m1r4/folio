@@ -606,8 +606,11 @@ func TestChangeStatus_BookingOnlyCompletesWithoutShipping(t *testing.T) {
 	if _, err := st.ChangeStatus(ctx, o.ID, store.StatusShipped, "", bookingClock); !errors.As(err, &te) {
 		t.Fatalf("ship: %v", err)
 	}
+	if _, err := st.MarkPaid(ctx, o.ID, bookingClock); err != nil {
+		t.Fatal(err)
+	}
 	o, err = st.ChangeStatus(ctx, o.ID, store.StatusCompleted, "", bookingClock)
-	if err != nil || o.Status != store.StatusCompleted || o.PaidAt != nil {
+	if err != nil || o.Status != store.StatusCompleted || o.PaidAt == nil {
 		t.Fatalf("complete: %+v, %v", o, err)
 	}
 	// An order that ships still cannot skip shipping.

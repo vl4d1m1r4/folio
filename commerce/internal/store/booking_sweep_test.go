@@ -2,6 +2,8 @@ package store_test
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -177,5 +179,35 @@ func TestBookingSweeper_RunOnce(t *testing.T) {
 		if a := apptOf(t, st, h2.AppointmentID); a.Status == "expired" {
 			return
 		}
+	}
+}
+
+// One order that keeps failing is skipped: the orders after it still expire,
+// and the failure is returned.
+func TestExpireBooking_FailingOrderDoesNotStopSweep(t *testing.T) {
+	st, c := bookingShop(t)
+	ctx := context.Background()
+	bad, hb := placeBooking(t, st, c.ID, "17:30", "key-broken-01", bookingClock)
+	good, hg := placeBooking(t, st, c.ID, "18:30", "key-broken-02", bookingClock)
+	if _, err := st.DB.Exec(fmt.Sprintf(`CREATE TRIGGER fail_order BEFORE UPDATE OF status ON orders
+		WHEN OLD.id = %d BEGIN SELECT RAISE(ABORT, 'broken order'); END`, bad.ID)); err != nil {
+		t.Fatal(err)
+	}
+	_, orders, err := st.ExpireBooking(ctx, bookingClock.Add(48*time.Hour))
+	if err == nil || !strings.Contains(err.Error(), "broken order") || orders != 1 {
+		t.Fatalf("orders %d, err %v", orders, err)
+	}
+	if o, _ := st.OrderByID(ctx, good.ID); o.Status != store.StatusCancelled {
+		t.Fatalf("later order = %s", o.Status)
+	}
+	if a := apptOf(t, st, hg.AppointmentID); a.Status != "expired" {
+		t.Fatalf("later appointment = %+v", a)
+	}
+	// The failing order is rolled back whole.
+	if o, _ := st.OrderByID(ctx, bad.ID); o.Status != store.StatusAwaitingFulfillment {
+		t.Fatalf("failing order = %s", o.Status)
+	}
+	if a := apptOf(t, st, hb.AppointmentID); a.Status != "pending" {
+		t.Fatalf("failing appointment = %+v", a)
 	}
 }

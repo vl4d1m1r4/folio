@@ -387,3 +387,25 @@ func TestAdminMarkPaid(t *testing.T) {
 	expectError(t, internal(t, e, http.MethodPost, "/internal/admin/orders/999/paid", nil), 404, "not_found")
 	expectError(t, internal(t, e, http.MethodPost, "/internal/admin/orders/x/paid", nil), 400, "invalid_id")
 }
+
+func TestAdminSetStatus_UnpaidBooking409(t *testing.T) {
+	e, st, _ := clockedBookingApp(t)
+	ck, _ := holdLine(t, e, "2026-12-16T16:30:00Z", "unpaid-409-key", nil)
+	if rec := checkout(t, e, bookingCheckoutBody(150000), ck); rec.Code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
+	}
+	var id int64
+	st.DB.QueryRow(`SELECT id FROM orders`).Scan(&id)
+	path := "/internal/admin/orders/" + strconv.FormatInt(id, 10)
+	m := expectError(t, internal(t, e, http.MethodPost, path+"/status", map[string]any{"status": "completed"}),
+		409, "payment_required")
+	if m["error"] != "mark the order paid before shipping or completing it" {
+		t.Fatalf("message %v", m["error"])
+	}
+	if rec := internal(t, e, http.MethodPost, path+"/paid", nil); rec.Code != 200 {
+		t.Fatalf("paid: %d %s", rec.Code, rec.Body)
+	}
+	if m := setStatus(t, e, id, "completed"); m["status"] != "completed" {
+		t.Fatalf("completed: %v", m)
+	}
+}

@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"log"
 	"time"
 )
@@ -21,7 +23,8 @@ const unpaidReason = "unpaid"
 // the note "unpaid", its appointments expire, its reserved stock is released
 // and an "order.cancelled" event with Reason "unpaid" is enqueued. The holds
 // and each order are their own write transaction. It returns how many holds
-// and orders it expired.
+// and orders it expired. A failing order is logged by id and skipped; the
+// failures come back joined, with the counts of what succeeded.
 //
 // Only orders awaiting fulfillment are cancelled: one already shipped or
 // completed cannot move to cancelled, so it is left to the admin.
@@ -42,16 +45,25 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 	if err != nil {
 		return holds, 0, err
 	}
+	// One order that keeps failing must not stop the others from expiring:
+	// log it (id only), go on, and report every failure at the end.
+	var errs []error
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
 		done, err := s.expireUnpaidOrder(ctx, id, now)
 		if err != nil {
-			return holds, orders, err
+			log.Printf("booking: expire order %d: %v", id, err)
+			errs = append(errs, fmt.Errorf("order %d: %w", id, err))
+			continue
 		}
 		if done {
 			orders++
 		}
 	}
-	return holds, orders, nil
+	return holds, orders, errors.Join(errs...)
 }
 
 // dueUnpaidOrders lists the orders ExpireBooking cancels at ts.

@@ -196,6 +196,8 @@ func (h adminHandler) setStatus(c echo.Context) error {
 		return respondError(c, http.StatusNotFound, "order not found", "not_found")
 	case errors.As(err, &te):
 		return respondError(c, http.StatusUnprocessableEntity, te.Error(), "invalid_transition")
+	case errors.Is(err, store.ErrPaymentRequired):
+		return respondError(c, http.StatusConflict, err.Error(), "payment_required")
 	case err != nil:
 		return internalError(c, "failed to change the status", err)
 	}

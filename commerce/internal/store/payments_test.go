@@ -328,3 +328,51 @@ func TestRemoveCartLine_SweptHold(t *testing.T) {
 		t.Fatalf("ordered appointment = %+v", a)
 	}
 }
+
+// R13: an unpaid order with a pending appointment is marked paid before it
+// can be completed (or shipped); nothing changes on the refusal.
+func TestChangeStatus_UnpaidBookingCannotComplete(t *testing.T) {
+	st, c := bookingShop(t)
+	ctx := context.Background()
+	o, h := placeBooking(t, st, c.ID, "17:30", "key-r13-00001", bookingClock)
+	if _, err := st.ChangeStatus(ctx, o.ID, store.StatusCompleted, "", bookingClock); !errors.Is(err, store.ErrPaymentRequired) {
+		t.Fatalf("complete unpaid: %v", err)
+	}
+	if got, _ := st.OrderByID(ctx, o.ID); got.Status != store.StatusAwaitingFulfillment {
+		t.Fatalf("status = %s", got.Status)
+	}
+	if n := len(outboxEvents(t, st, "order.status_changed")); n != 0 {
+		t.Fatalf("status events = %d", n)
+	}
+	// A mixed unpaid order cannot be shipped either.
+	seedShop(t, st, nil)
+	hm := mustHold(t, st, holdIn(0, 1, c.ID, skopje(t, "2026-12-16", "19:00"), "key-r13-00002"))
+	if err := st.AddToCart(ctx, hm.CartID, 40, 1, bookingClock); err != nil {
+		t.Fatal(err)
+	}
+	in := input(285000)
+	in.PaymentMethod = store.PaymentMethodBankTransfer
+	in.Now = bookingClock
+	mixed, err := st.PlaceOrder(ctx, hm.CartID, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ChangeStatus(ctx, mixed.ID, store.StatusShipped, "", bookingClock); !errors.Is(err, store.ErrPaymentRequired) {
+		t.Fatalf("ship unpaid: %v", err)
+	}
+	// Cancelling stays possible.
+	if _, err := st.ChangeStatus(ctx, mixed.ID, store.StatusCancelled, "", bookingClock); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.MarkPaid(ctx, o.ID, bookingClock); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.ChangeStatus(ctx, o.ID, store.StatusCompleted, "", bookingClock)
+	if err != nil || got.Status != store.StatusCompleted {
+		t.Fatalf("complete paid: %+v, %v", got, err)
+	}
+	if a := apptOf(t, st, h.AppointmentID); a.Status != "confirmed" {
+		t.Fatalf("appointment = %+v", a)
+	}
+}
