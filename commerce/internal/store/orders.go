@@ -73,6 +73,26 @@ type OrderLine struct {
 	// ReservedQty is what checkout reserved (Qty when tracked, else 0);
 	// shipping commits it and cancelling releases it.
 	ReservedQty int `json:"-"`
+	// Appointment is the appointment a booking line bought, else nil. A
+	// booking line is never shipped.
+	Appointment *OrderAppointment `json:"appointment,omitempty"`
+}
+
+// OrderAppointment is a booking line's appointment as it is now. Times are
+// RFC3339 UTC; BaseMinor + FeeMinor is the line's unit price.
+type OrderAppointment struct {
+	ID          int64   `json:"id"`
+	CalendarID  int64   `json:"calendar_id"`
+	Start       string  `json:"start_utc"`
+	End         string  `json:"end_utc"`
+	CalendarTZ  string  `json:"calendar_tz"`
+	BuyerTZ     string  `json:"buyer_tz"`
+	DurationMin int     `json:"duration_min"`
+	BaseMinor   int64   `json:"base_minor"`
+	FeeMinor    int64   `json:"fee_minor"`
+	Status      string  `json:"status"`
+	PayBy       *string `json:"pay_by"`
+	NeedsReview string  `json:"needs_review"`
 }
 
 // Order is a stored order. Its JSON is the admin order (also the outbox
@@ -98,7 +118,11 @@ type Order struct {
 	Total         int64       `json:"total_minor"`
 	InternalNote  string      `json:"internal_note"`
 	PaidAt        *string     `json:"paid_at"`
-	UpdatedAt     string      `json:"-"`
+	// PaymentReview: a payment came in after the order was cancelled.
+	PaymentReview bool `json:"payment_review"`
+	// NeedsShipping: the order has a line that is not a booking line.
+	NeedsShipping bool   `json:"needs_shipping"`
+	UpdatedAt     string `json:"-"`
 }
 
 // Totals are an order's money figures.
@@ -107,14 +131,24 @@ type Totals struct {
 }
 
 // ComputeTotals sums the lines (whose VATMinor is already set), adds the
-// zone's shipping for the subtotal and its VAT at shippingVATRateBP.
+// zone's shipping and its VAT at shippingVATRateBP. Booking lines are not
+// shipped: shipping (and its free-over threshold) uses the other lines'
+// subtotal, and is 0 when there are none.
 func ComputeTotals(lines []OrderLine, zone Zone, shippingVATRateBP int) Totals {
 	var t Totals
+	var shipped int64
+	ships := false
 	for _, l := range lines {
 		t.Subtotal += l.LineTotalMinor
 		t.VATTotal += l.VATMinor
+		if l.Appointment == nil {
+			shipped += l.LineTotalMinor
+			ships = true
+		}
 	}
-	t.Shipping = zone.ShippingMinor(t.Subtotal)
+	if ships {
+		t.Shipping = zone.ShippingMinor(shipped)
+	}
 	t.ShippingVAT = money.VATFromGross(t.Shipping, shippingVATRateBP)
 	t.VATTotal += t.ShippingVAT
 	t.Total = t.Subtotal + t.Shipping
@@ -131,11 +165,16 @@ func newPublicToken() (string, error) {
 }
 
 // PlaceOrder turns the cart into an order in one write transaction (BEGIN
-// IMMEDIATE, so concurrent checkouts are serialised): it checks the payment
-// method and shipping zone, re-reads every price, recomputes the totals and
-// compares them with in.ExpectedTotalMinor, checks and reserves stock, takes
-// the next order number, writes the order, its lines, the first event and an
-// order.created outbox row, and empties the cart. Any error leaves nothing
+// IMMEDIATE, so concurrent checkouts and holds are serialised): it checks the
+// payment method (never cash on delivery with a booking line) and, when a
+// line ships, the shipping zone (otherwise the address is dropped, the zone
+// is "" and shipping 0), re-reads every price, checks stock, re-checks each
+// booking line's slot (a live hold of the cart passes; an expired one is
+// taken again if still free, else *SlotTakenError), recomputes the totals and
+// compares them with in.ExpectedTotalMinor, reserves stock, takes the next
+// order number, writes the order, its lines, the first event and an
+// order.created outbox row, makes the appointments pending with their order,
+// line and pay-by time, and empties the cart. Any error leaves nothing
 // behind. A cartID of 0 is an empty cart.
 func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) (Order, error) {
 	at := in.Now
@@ -161,18 +200,35 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	if !slices.Contains(methods, in.PaymentMethod) {
 		return Order{}, ErrMethodUnavailable
 	}
-	zones, err := readZones(ctx, tx)
-	if err != nil {
-		return Order{}, err
-	}
-	zone, ok := ZoneFor(zones, in.Address.Country)
-	if !ok {
-		return Order{}, ErrNoShipping
-	}
 
 	cart, err := cartLines(ctx, tx, cartID, at)
 	if err != nil {
 		return Order{}, err
+	}
+	hasBooking, needsShipping := false, false
+	for _, l := range cart {
+		if l.Booking != nil {
+			hasBooking = true
+		} else {
+			needsShipping = true
+		}
+	}
+	if !slices.Contains(set.MethodsFor(hasBooking), in.PaymentMethod) {
+		return Order{}, ErrMethodUnavailable
+	}
+	var zone Zone
+	addr := in.Address
+	if needsShipping {
+		zones, err := readZones(ctx, tx)
+		if err != nil {
+			return Order{}, err
+		}
+		var ok bool
+		if zone, ok = ZoneFor(zones, addr.Country); !ok {
+			return Order{}, ErrNoShipping
+		}
+	} else {
+		addr = Address{}
 	}
 	// Stock is checked separately below, so "sellable" here ignores it.
 	sellable := 0
@@ -188,6 +244,12 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		return Order{}, ErrUnavailable
 	}
 
+	var bset BookingSettings
+	if hasBooking {
+		if bset, err = readBookingSettings(ctx, tx); err != nil {
+			return Order{}, err
+		}
+	}
 	lines := make([]OrderLine, 0, len(cart))
 	for _, l := range cart {
 		total := l.UnitPriceMinor * int64(l.Qty)
@@ -195,12 +257,25 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		if l.Tracked {
 			reserved = l.Qty
 		}
-		lines = append(lines, OrderLine{
+		line := OrderLine{
 			Title: PickTitle(l.Titles, in.Lang), SKU: l.SKU, Qty: l.Qty,
 			UnitPriceMinor: l.UnitPriceMinor, LineTotalMinor: total,
 			VATRateBP: l.VATRateBP, VATMinor: money.VATFromGross(total, l.VATRateBP),
 			VariantID: l.VariantID, ProductID: l.ProductID, ReservedQty: reserved,
-		})
+		}
+		if b := l.Booking; b != nil {
+			payBy := at.Add(time.Duration(bset.UnpaidLimitHours) * time.Hour)
+			if b.Start.Before(payBy) {
+				payBy = b.Start
+			}
+			p := utcString(payBy)
+			line.Appointment = &OrderAppointment{
+				ID: b.AppointmentID, CalendarID: b.CalendarID, Start: utcString(b.Start), End: utcString(b.End),
+				CalendarTZ: b.CalendarTZ, BuyerTZ: b.BuyerTZ, DurationMin: b.DurationMin,
+				BaseMinor: l.UnitPriceMinor - b.FeeMinor, FeeMinor: b.FeeMinor, Status: "pending", PayBy: &p,
+			}
+		}
+		lines = append(lines, line)
 	}
 	// Stock before the total: the cart response leaves a sold-out line out of
 	// its subtotal, so checking the total first would answer cart_changed to
@@ -208,6 +283,15 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	for _, l := range cart {
 		if l.Tracked && int64(l.Qty) > l.Stock {
 			return Order{}, &InsufficientStockError{VariantID: l.VariantID, Available: l.Stock}
+		}
+	}
+	// The slots before the total: a taken slot needs the buyer to choose
+	// another time, whatever the price.
+	for _, l := range cart {
+		if l.Booking != nil {
+			if err := takeBookedSlot(ctx, tx, l, at); err != nil {
+				return Order{}, err
+			}
 		}
 	}
 	totals := ComputeTotals(lines, zone, set.ShippingVATRateBP)
@@ -245,8 +329,8 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		number, token, StatusAwaitingFulfillment, in.Lang, set.Currency, in.PaymentMethod,
-		in.Buyer.Name, in.Buyer.Email, in.Buyer.Phone, in.Address.Line1, in.Address.Line2, in.Address.City,
-		in.Address.PostalCode, in.Address.Country, in.Note, zone.Name,
+		in.Buyer.Name, in.Buyer.Email, in.Buyer.Phone, addr.Line1, addr.Line2, addr.City,
+		addr.PostalCode, addr.Country, in.Note, zone.Name,
 		totals.Subtotal, totals.Shipping, totals.ShippingVAT, totals.VATTotal, totals.Total, ts, ts)
 	if err != nil {
 		return Order{}, err
@@ -256,11 +340,30 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		return Order{}, err
 	}
 	for _, l := range lines {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO order_lines (order_id, variant_id, product_id, sku, title,
-			qty, unit_price_minor, line_total_minor, vat_rate_bp, vat_minor, reserved_qty)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		var apptID any
+		if l.Appointment != nil {
+			apptID = l.Appointment.ID
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO order_lines (order_id, variant_id, product_id, sku, title,
+			qty, unit_price_minor, line_total_minor, vat_rate_bp, vat_minor, reserved_qty, appointment_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			orderID, l.VariantID, l.ProductID, l.SKU, l.Title, l.Qty, l.UnitPriceMinor, l.LineTotalMinor,
-			l.VATRateBP, l.VATMinor, l.ReservedQty); err != nil {
+			l.VATRateBP, l.VATMinor, l.ReservedQty, apptID)
+		if err != nil {
+			return Order{}, err
+		}
+		a := l.Appointment
+		if a == nil {
+			continue
+		}
+		lineID, err := res.LastInsertId()
+		if err != nil {
+			return Order{}, err
+		}
+		// The appointment's price snapshot becomes what was charged.
+		if _, err := tx.ExecContext(ctx, `UPDATE appointments SET order_id = ?, order_line_id = ?, pay_by = ?,
+			base_price_minor = ?, fee_minor = ?, updated_at = ? WHERE id = ?`,
+			orderID, lineID, *a.PayBy, a.BaseMinor, a.FeeMinor, ts, a.ID); err != nil {
 			return Order{}, err
 		}
 	}
@@ -285,6 +388,44 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		return Order{}, err
 	}
 	return order, nil
+}
+
+// takeBookedSlot makes a booking line's appointment pending (no longer a
+// hold), so it blocks its time from now on. A live hold of the cart is kept
+// as it is. An expired one (still held, or already marked expired) is taken
+// again only if its start is still one the public times query would offer,
+// leaving the appointment itself out of the busy time; otherwise, or for any
+// other status, the line's slot is taken (*SlotTakenError). A product that is
+// no longer bookable on the calendar is ErrUnavailable.
+func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time) error {
+	b := l.Booking
+	if !b.Live {
+		if b.Status != "held" && b.Status != "expired" {
+			return &SlotTakenError{LineID: l.LineID}
+		}
+		t, err := resolveBooking(ctx, tx, b.ProductID, b.CalendarID, at)
+		if errors.Is(err, ErrNotBookable) {
+			return ErrUnavailable
+		}
+		if err != nil {
+			return err
+		}
+		loc, err := loadZone(b.BuyerTZ)
+		if err != nil {
+			loc = t.calLoc
+		}
+		err = checkStart(ctx, tx, t, b.ProductID, b.CalendarID, b.Start, loc, at, b.AppointmentID)
+		var taken *SlotTakenError
+		if errors.As(err, &taken) || errors.Is(err, ErrNotBookable) {
+			return &SlotTakenError{LineID: l.LineID}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE appointments SET status = 'pending', hold_expires_at = NULL,
+		updated_at = ? WHERE id = ?`, utcString(at), b.AppointmentID)
+	return err
 }
 
 // takeOrderNumber returns next_order_number (1001 when unset) and advances
@@ -335,20 +476,24 @@ func loadOrder(ctx context.Context, q rowsQueryer, where string, arg any) (Order
 	err := q.QueryRowContext(ctx, `SELECT id, number, public_token, status, lang, currency, payment_method,
 		buyer_name, email, phone, address_line1, address_line2, city, postal_code, country, note, shipping_zone,
 		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, internal_note, paid_at,
-		created_at, updated_at FROM orders WHERE `+where, arg).Scan(
+		payment_review, created_at, updated_at FROM orders WHERE `+where, arg).Scan(
 		&o.ID, &o.Number, &o.Token, &o.Status, &o.Lang, &o.Currency, &o.PaymentMethod,
 		&o.Buyer.Name, &o.Buyer.Email, &o.Buyer.Phone, &o.Address.Line1, &o.Address.Line2, &o.Address.City,
 		&o.Address.PostalCode, &o.Address.Country, &o.Note, &o.ShippingZone,
 		&o.Subtotal, &o.Shipping, &o.ShippingVAT, &o.VATTotal, &o.Total, &o.InternalNote, &o.PaidAt,
-		&o.CreatedAt, &o.UpdatedAt)
+		&o.PaymentReview, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
 	if err != nil {
 		return Order{}, err
 	}
-	rows, err := q.QueryContext(ctx, `SELECT title, sku, qty, unit_price_minor, line_total_minor, vat_rate_bp,
-		vat_minor, COALESCE(variant_id, 0), COALESCE(product_id, 0), reserved_qty FROM order_lines WHERE order_id = ? ORDER BY id`, o.ID)
+	rows, err := q.QueryContext(ctx, `SELECT ol.title, ol.sku, ol.qty, ol.unit_price_minor, ol.line_total_minor,
+		ol.vat_rate_bp, ol.vat_minor, COALESCE(ol.variant_id, 0), COALESCE(ol.product_id, 0), ol.reserved_qty,
+		a.id, a.calendar_id, a.start_utc, a.end_utc, a.calendar_tz, a.buyer_tz, a.duration_min,
+		a.base_price_minor, a.fee_minor, a.status, a.pay_by, a.needs_review
+		FROM order_lines ol LEFT JOIN appointments a ON a.id = ol.appointment_id
+		WHERE ol.order_id = ? ORDER BY ol.id`, o.ID)
 	if err != nil {
 		return Order{}, err
 	}
@@ -356,9 +501,30 @@ func loadOrder(ctx context.Context, q rowsQueryer, where string, arg any) (Order
 	o.Lines = []OrderLine{}
 	for rows.Next() {
 		var l OrderLine
+		var a struct {
+			id, calendarID, durationMin, base, fee sql.NullInt64
+			start, end, calTZ, buyerTZ, status     sql.NullString
+			payBy, needsReview                     sql.NullString
+		}
 		if err := rows.Scan(&l.Title, &l.SKU, &l.Qty, &l.UnitPriceMinor, &l.LineTotalMinor, &l.VATRateBP,
-			&l.VATMinor, &l.VariantID, &l.ProductID, &l.ReservedQty); err != nil {
+			&l.VATMinor, &l.VariantID, &l.ProductID, &l.ReservedQty,
+			&a.id, &a.calendarID, &a.start, &a.end, &a.calTZ, &a.buyerTZ, &a.durationMin,
+			&a.base, &a.fee, &a.status, &a.payBy, &a.needsReview); err != nil {
 			return Order{}, err
+		}
+		if a.id.Valid {
+			l.Appointment = &OrderAppointment{
+				ID: a.id.Int64, CalendarID: a.calendarID.Int64, Start: a.start.String, End: a.end.String,
+				CalendarTZ: a.calTZ.String, BuyerTZ: a.buyerTZ.String, DurationMin: int(a.durationMin.Int64),
+				BaseMinor: a.base.Int64, FeeMinor: a.fee.Int64, Status: a.status.String,
+				NeedsReview: a.needsReview.String,
+			}
+			if a.payBy.Valid {
+				p := a.payBy.String
+				l.Appointment.PayBy = &p
+			}
+		} else {
+			o.NeedsShipping = true
 		}
 		o.Lines = append(o.Lines, l)
 	}

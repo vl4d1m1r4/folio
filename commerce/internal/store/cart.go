@@ -173,7 +173,7 @@ func variantState(ctx context.Context, q queryer, id int64, at time.Time) (Varia
 
 // CartLine is one cart row joined with the variant's live state. A booking
 // line (Booking set) has qty 1, and its UnitPriceMinor and PriceMinor include
-// the appointment's fee.
+// the calendar's current fee (Booking.FeeMinor).
 type CartLine struct {
 	LineID         int64
 	VariantID      int64
@@ -187,10 +187,11 @@ type CartLine struct {
 // LineBooking is the appointment a booking line holds.
 type LineBooking struct {
 	AppointmentID, CalendarID int64
+	ProductID                 int64
 	Start, End                time.Time
 	CalendarTZ, BuyerTZ       string
 	DurationMin               int
-	FeeMinor                  int64
+	FeeMinor                  int64 // the link's current fee (the appointment's when unlinked)
 	Status                    string
 	ExpiresAt                 *time.Time
 	Live                      bool // status held and not expired at the read time
@@ -252,10 +253,38 @@ func cartLines(ctx context.Context, q rowsQueryer, cartID int64, at time.Time) (
 		if l.Booking, err = lineBooking(ctx, q, appts[i].Int64, at); err != nil {
 			return nil, err
 		}
+		if err := applyLiveFee(ctx, q, l); err != nil {
+			return nil, err
+		}
 		l.UnitPriceMinor += l.Booking.FeeMinor
 		l.PriceMinor += l.Booking.FeeMinor
 	}
 	return lines, nil
+}
+
+// applyLiveFee prices a booking line with the calendar's current fee for the
+// product, from the live catalog. When the product is no longer bookable or
+// the calendar is not an active link of it, the line is not sellable and
+// keeps the appointment's fee.
+func applyLiveFee(ctx context.Context, q rowsQueryer, l *CartLine) error {
+	if !l.InCatalog {
+		return nil
+	}
+	b, err := productBookingTx(ctx, q, l.Booking.ProductID)
+	if err != nil {
+		return err
+	}
+	var link CatalogBookingCalendar
+	ok := false
+	if b != nil && l.ProductID == l.Booking.ProductID {
+		link, ok = b.CalendarLink(l.Booking.CalendarID)
+	}
+	if !ok {
+		l.Sellable = false
+		return nil
+	}
+	l.Booking.FeeMinor = link.FeeMinor
+	return nil
 }
 
 // lineBooking reads the appointment of a booking line.
@@ -263,9 +292,9 @@ func lineBooking(ctx context.Context, q queryer, id int64, at time.Time) (*LineB
 	b := LineBooking{AppointmentID: id}
 	var start, end string
 	var expires sql.NullString
-	if err := q.QueryRowContext(ctx, `SELECT calendar_id, start_utc, end_utc, calendar_tz, buyer_tz,
+	if err := q.QueryRowContext(ctx, `SELECT calendar_id, product_id, start_utc, end_utc, calendar_tz, buyer_tz,
 		duration_min, fee_minor, status, hold_expires_at FROM appointments WHERE id = ?`, id).
-		Scan(&b.CalendarID, &start, &end, &b.CalendarTZ, &b.BuyerTZ, &b.DurationMin, &b.FeeMinor,
+		Scan(&b.CalendarID, &b.ProductID, &start, &end, &b.CalendarTZ, &b.BuyerTZ, &b.DurationMin, &b.FeeMinor,
 			&b.Status, &expires); err != nil {
 		return nil, err
 	}

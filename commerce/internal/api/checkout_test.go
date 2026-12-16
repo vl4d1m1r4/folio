@@ -5,10 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"folio-commerce/internal/api"
+	"folio-commerce/internal/db"
 	"folio-commerce/internal/store"
 
 	"github.com/labstack/echo/v4"
@@ -127,7 +132,7 @@ func TestCheckout_Options(t *testing.T) {
 	want := `{"currency":"MKD","countries":["MK","AL","RS"],"zones":[` +
 		`{"id":1,"name":"North Macedonia","countries":["MK"],"rate_minor":15000,"free_over_minor":300000},` +
 		`{"id":2,"name":"Neighbours","countries":["AL","MK","RS"],"rate_minor":40000,"free_over_minor":null}],` +
-		`"payment_methods":["cod"]}` + "\n"
+		`"payment_methods":["cod"],"needs_shipping":true}` + "\n"
 	if rec.Code != 200 || rec.Body.String() != want {
 		t.Fatalf("options: %d %s", rec.Code, rec.Body.String())
 	}
@@ -418,5 +423,130 @@ func TestCheckout_SoldOutLineReportsStock(t *testing.T) {
 	}
 	if n := count(t, st, `SELECT reserved FROM stock WHERE variant_id = 40`); n != 1 {
 		t.Fatalf("reserved = %d", n)
+	}
+}
+
+// clockedBookingApp is bookingApp with a clock the test can move, seeded with
+// the booking vector and bank transfer enabled.
+func clockedBookingApp(t *testing.T) (*echo.Echo, *store.Store, *time.Time) {
+	t.Helper()
+	d, err := db.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	st := store.New(d)
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	e := api.New(st, api.Config{Secret: secret, Now: func() time.Time { return now }})
+	seedBooking(t, e)
+	rec := internal(t, e, http.MethodPut, "/internal/admin/settings",
+		map[string]any{"shipping_vat_rate_bp": 1800, "bank_transfer_enabled": true})
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"bank_transfer_enabled":true`) {
+		t.Fatalf("settings: %d %s", rec.Code, rec.Body)
+	}
+	return e, st, &now
+}
+
+// holdLine holds a slot of product 7 on calendar 1 and returns the cookie
+// and the line id.
+func holdLine(t *testing.T, e *echo.Echo, start, key string, ck *http.Cookie) (*http.Cookie, int64) {
+	t.Helper()
+	rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", holdBody(start, key), ck)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("hold: %d %s", rec.Code, rec.Body)
+	}
+	if c := cartCookie(rec); c != nil {
+		ck = c
+	}
+	return ck, decode[holdResp](t, rec.Body.Bytes()).LineID
+}
+
+func bookingCheckoutBody(total int64) map[string]any {
+	b := checkoutBody(total)
+	b["address"] = map[string]any{}
+	b["payment_method"] = "bank_transfer"
+	return b
+}
+
+func TestCheckout_BookingOnlyAddressOptional(t *testing.T) {
+	e, st, _ := clockedBookingApp(t)
+	ck, _ := holdLine(t, e, "2026-12-16T16:30:00Z", "booking-key-1", nil)
+
+	cod := bookingCheckoutBody(150000)
+	cod["payment_method"] = "cod"
+	expectError(t, checkout(t, e, cod, ck), 422, "method_unavailable")
+
+	rec := checkout(t, e, bookingCheckoutBody(150000), ck)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
+	}
+	var r struct {
+		Order struct {
+			NeedsShipping bool  `json:"needs_shipping"`
+			Shipping      int64 `json:"shipping_minor"`
+			Total         int64 `json:"total_minor"`
+			Lines         []struct {
+				Appointment *struct {
+					Start       string  `json:"start_utc"`
+					CalendarID  int64   `json:"calendar_id"`
+					Status      string  `json:"status"`
+					PayBy       *string `json:"pay_by"`
+					NeedsReview *string `json:"needs_review"`
+				} `json:"appointment"`
+			} `json:"lines"`
+		} `json:"order"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	o := r.Order
+	if o.NeedsShipping || o.Shipping != 0 || o.Total != 150000 || len(o.Lines) != 1 || o.Lines[0].Appointment == nil {
+		t.Fatalf("order = %s", rec.Body)
+	}
+	ap := o.Lines[0].Appointment
+	if ap.Start != "2026-12-16T16:30:00Z" || ap.CalendarID != 1 || ap.Status != "pending" ||
+		ap.PayBy == nil || *ap.PayBy != "2026-12-03T09:00:00Z" || ap.NeedsReview != nil {
+		t.Fatalf("appointment = %s", rec.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND order_id IS NOT NULL`); n != 1 {
+		t.Fatalf("pending appointments = %d", n)
+	}
+}
+
+func TestCheckout_SlotTaken409(t *testing.T) {
+	e, st, now := clockedBookingApp(t)
+	ck, line := holdLine(t, e, "2026-12-16T16:30:00Z", "buyer-one-key", nil)
+	*now = now.Add(20 * time.Minute)
+	holdLine(t, e, "2026-12-16T16:30:00Z", "buyer-two-key", nil)
+	rec := checkout(t, e, bookingCheckoutBody(150000), ck)
+	m := expectError(t, rec, http.StatusConflict, "slot_taken")
+	if m["line_id"] != float64(line) {
+		t.Fatalf("409 = %s", rec.Body)
+	}
+	cart, ok := m["cart"].(map[string]any)
+	if !ok || len(cart["items"].([]any)) != 1 {
+		t.Fatalf("409 cart = %s", rec.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM orders`); n != 0 {
+		t.Fatalf("orders = %d", n)
+	}
+}
+
+func TestCheckoutOptions_NoCODWithBooking(t *testing.T) {
+	e, _, _ := clockedBookingApp(t)
+	type opts struct {
+		Methods       []string `json:"payment_methods"`
+		NeedsShipping bool     `json:"needs_shipping"`
+	}
+	rec := shop(t, e, http.MethodGet, "/shop/api/checkout/options", nil, nil)
+	o := decode[opts](t, rec.Body.Bytes())
+	if rec.Code != 200 || !reflect.DeepEqual(o.Methods, []string{"cod", "bank_transfer"}) || !o.NeedsShipping {
+		t.Fatalf("no cart: %d %s", rec.Code, rec.Body)
+	}
+	ck, _ := holdLine(t, e, "2026-12-16T16:30:00Z", "options-key-1", nil)
+	rec = shop(t, e, http.MethodGet, "/shop/api/checkout/options", nil, ck)
+	o = decode[opts](t, rec.Body.Bytes())
+	if !reflect.DeepEqual(o.Methods, []string{"bank_transfer"}) || o.NeedsShipping {
+		t.Fatalf("booking cart: %s", rec.Body)
 	}
 }

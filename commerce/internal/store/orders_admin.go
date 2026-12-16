@@ -3,14 +3,18 @@ package store
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// transitions lists the statuses each status may move to.
+// transitions lists the statuses each status may move to. An order that
+// ships goes awaiting_fulfillment → shipped → completed; one with nothing to
+// ship (booking lines only) goes awaiting_fulfillment → completed (see
+// allowed).
 var transitions = map[string][]string{
-	StatusAwaitingFulfillment: {StatusShipped, StatusCancelled},
+	StatusAwaitingFulfillment: {StatusShipped, StatusCompleted, StatusCancelled},
 	StatusShipped:             {StatusCompleted},
 	StatusCompleted:           {StatusRefunded},
 }
@@ -31,13 +35,19 @@ func (e *TransitionError) Error() string {
 	return fmt.Sprintf("cannot change status from %s to %s", e.From, e.To)
 }
 
-func allowed(from, to string) bool {
-	for _, s := range transitions[from] {
-		if s == to {
-			return true
+// allowed reports whether the order may move to status to: an order that
+// ships is shipped before it completes, and one with nothing to ship is
+// never shipped.
+func allowed(o Order, to string) bool {
+	if o.Status == StatusAwaitingFulfillment {
+		switch to {
+		case StatusShipped:
+			return o.NeedsShipping
+		case StatusCompleted:
+			return !o.NeedsShipping
 		}
 	}
-	return false
+	return slices.Contains(transitions[o.Status], to)
 }
 
 // OrderEvent is one row of an order's status history.
@@ -88,7 +98,7 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at 
 		return Order{}, err
 	}
 	from := o.Status
-	if !allowed(from, to) {
+	if !allowed(o, to) {
 		return Order{}, &TransitionError{From: from, To: to}
 	}
 

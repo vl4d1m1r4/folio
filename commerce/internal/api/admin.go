@@ -231,11 +231,12 @@ func (h adminHandler) setNote(c echo.Context) error {
 type adminSettings struct {
 	ShippingVATRateBP int    `json:"shipping_vat_rate_bp"`
 	CODEnabled        bool   `json:"cod_enabled"`
+	BankTransfer      bool   `json:"bank_transfer_enabled"`
 	Currency          string `json:"currency"`
 }
 
 func toAdminSettings(s store.ShopSettings) adminSettings {
-	return adminSettings{s.ShippingVATRateBP, s.CODEnabled, s.Currency}
+	return adminSettings{s.ShippingVATRateBP, s.CODEnabled, s.BankTransferEnabled, s.Currency}
 }
 
 // getSettings — GET /internal/admin/settings
@@ -247,13 +248,15 @@ func (h adminHandler) getSettings(c echo.Context) error {
 	return c.JSON(http.StatusOK, toAdminSettings(s))
 }
 
-// putSettings — PUT /internal/admin/settings {"shipping_vat_rate_bp","cod_enabled"}.
-// currency is read-only (it comes from the catalog) and ignored; a missing
-// cod_enabled keeps the current value.
+// putSettings — PUT /internal/admin/settings {"shipping_vat_rate_bp","cod_enabled",
+// "bank_transfer_enabled"}. currency is read-only (it comes from the catalog)
+// and ignored; a missing cod_enabled or bank_transfer_enabled keeps the
+// current value.
 func (h adminHandler) putSettings(c echo.Context) error {
 	var body struct {
 		ShippingVATRateBP *int  `json:"shipping_vat_rate_bp"`
 		CODEnabled        *bool `json:"cod_enabled"`
+		BankTransfer      *bool `json:"bank_transfer_enabled"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON", "invalid_json")
@@ -271,7 +274,11 @@ func (h adminHandler) putSettings(c echo.Context) error {
 	if body.CODEnabled != nil {
 		cod = *body.CODEnabled
 	}
-	s, err := h.st.UpdateSettings(ctx, *body.ShippingVATRateBP, cod)
+	bank := cur.BankTransferEnabled
+	if body.BankTransfer != nil {
+		bank = *body.BankTransfer
+	}
+	s, err := h.st.UpdateSettings(ctx, *body.ShippingVATRateBP, cod, bank)
 	if err != nil {
 		return internalError(c, "failed to save settings", err)
 	}

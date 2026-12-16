@@ -32,6 +32,21 @@ type PublicLine struct {
 	Qty            int    `json:"qty"`
 	UnitPriceMinor int64  `json:"unit_price_minor"`
 	LineTotalMinor int64  `json:"line_total_minor"`
+	// Appointment is the buyer's own booked time on a booking line.
+	Appointment *PublicAppointment `json:"appointment,omitempty"`
+}
+
+// PublicAppointment is the buyer-facing appointment of an order line: its
+// calendar, times, status and pay-by time; no review reason or internal ids.
+type PublicAppointment struct {
+	CalendarID  int64   `json:"calendar_id"`
+	Start       string  `json:"start_utc"`
+	End         string  `json:"end_utc"`
+	CalendarTZ  string  `json:"calendar_tz"`
+	BuyerTZ     string  `json:"buyer_tz"`
+	DurationMin int     `json:"duration_min"`
+	Status      string  `json:"status"`
+	PayBy       *string `json:"pay_by"`
 }
 
 type PublicOrder struct {
@@ -42,6 +57,7 @@ type PublicOrder struct {
 	Currency      string       `json:"currency"`
 	PaymentMethod string       `json:"payment_method"`
 	CreatedAt     string       `json:"created_at"`
+	NeedsShipping bool         `json:"needs_shipping"`
 	Lines         []PublicLine `json:"lines"`
 	Subtotal      int64        `json:"subtotal_minor"`
 	Shipping      int64        `json:"shipping_minor"`
@@ -54,11 +70,18 @@ type PublicOrder struct {
 func NewPublicOrder(o store.Order) PublicOrder {
 	p := PublicOrder{
 		Number: o.Number, Token: o.Token, Status: o.Status, Lang: o.Lang, Currency: o.Currency,
-		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, Lines: []PublicLine{},
+		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, NeedsShipping: o.NeedsShipping, Lines: []PublicLine{},
 		Subtotal: o.Subtotal, Shipping: o.Shipping, VATTotal: o.VATTotal, Total: o.Total,
 	}
 	for _, l := range o.Lines {
-		p.Lines = append(p.Lines, PublicLine{l.Title, l.SKU, l.Qty, l.UnitPriceMinor, l.LineTotalMinor})
+		pl := PublicLine{Title: l.Title, SKU: l.SKU, Qty: l.Qty, UnitPriceMinor: l.UnitPriceMinor, LineTotalMinor: l.LineTotalMinor}
+		if a := l.Appointment; a != nil {
+			pl.Appointment = &PublicAppointment{
+				CalendarID: a.CalendarID, Start: a.Start, End: a.End, CalendarTZ: a.CalendarTZ, BuyerTZ: a.BuyerTZ,
+				DurationMin: a.DurationMin, Status: a.Status, PayBy: a.PayBy,
+			}
+		}
+		p.Lines = append(p.Lines, pl)
 	}
 	return p
 }
@@ -83,9 +106,38 @@ type optionsZone struct {
 	FreeOverMinor *int64   `json:"free_over_minor"`
 }
 
-// options — GET /shop/api/checkout/options?lang=en
+// cartKind reports whether the request's cart has a booking line and whether
+// it needs shipping (a line that is not a booking line; an empty or missing
+// cart counts as needing it). It returns the cart id too (0: none).
+func (h checkoutHandler) cartKind(c echo.Context) (cartID int64, hasBooking, needsShipping bool, err error) {
+	cartID, _, err = CartFromRequest(c, h.st)
+	if err != nil || cartID == 0 {
+		return cartID, false, true, err
+	}
+	lines, err := h.st.CartLines(c.Request().Context(), cartID, clock(h.cfg))
+	if err != nil {
+		return 0, false, true, err
+	}
+	for _, l := range lines {
+		if l.Booking != nil {
+			hasBooking = true
+		} else {
+			needsShipping = true
+		}
+	}
+	return cartID, hasBooking, needsShipping || len(lines) == 0, nil
+}
+
+// options — GET /shop/api/checkout/options?lang=en. payment_methods leaves
+// out cash on delivery when the cart has a booking line; needs_shipping says
+// whether the address and zone are asked for.
 func (h checkoutHandler) options(c echo.Context) error {
 	ctx := c.Request().Context()
+	_, hasBooking, needsShipping, err := h.cartKind(c)
+	if err != nil {
+		c.Logger().Errorf("checkout options: %v", err)
+		return respondError(c, http.StatusInternalServerError, "failed to load checkout options", "internal")
+	}
 	set, err := h.st.Settings(ctx)
 	if err != nil {
 		c.Logger().Errorf("checkout options: %v", err)
@@ -101,7 +153,8 @@ func (h checkoutHandler) options(c echo.Context) error {
 		Countries      []string      `json:"countries"`
 		Zones          []optionsZone `json:"zones"`
 		PaymentMethods []string      `json:"payment_methods"`
-	}{set.Currency, []string{}, []optionsZone{}, set.PaymentMethods()}
+		NeedsShipping  bool          `json:"needs_shipping"`
+	}{set.Currency, []string{}, []optionsZone{}, set.MethodsFor(hasBooking), needsShipping}
 	seen := map[string]bool{}
 	for _, z := range zones {
 		out.Zones = append(out.Zones, optionsZone{z.ID, z.Name, z.Countries, z.RateMinor, z.FreeOverMinor})
@@ -126,7 +179,11 @@ type checkoutRequest struct {
 }
 
 // validate trims the request and returns the first invalid field, or "".
-func (r *checkoutRequest) validate() string {
+// Without needsShipping the address is not asked for and is cleared.
+func (r *checkoutRequest) validate(needsShipping bool) string {
+	if !needsShipping {
+		r.Address = store.Address{}
+	}
 	for _, p := range []*string{&r.Lang, &r.Buyer.Name, &r.Buyer.Email, &r.Buyer.Phone, &r.Address.Line1,
 		&r.Address.Line2, &r.Address.City, &r.Address.PostalCode, &r.Address.Country, &r.Note, &r.PaymentMethod} {
 		*p = strings.TrimSpace(*p)
@@ -139,6 +196,12 @@ func (r *checkoutRequest) validate() string {
 		return "email"
 	case r.Buyer.Phone == "" || !short(r.Buyer.Phone):
 		return "phone"
+	case r.Lang == "" || utf8.RuneCountInString(r.Lang) > maxLangField:
+		return "lang"
+	case utf8.RuneCountInString(r.Note) > maxNoteField:
+		return "note"
+	case !needsShipping:
+		return ""
 	case r.Address.Line1 == "" || !short(r.Address.Line1):
 		return "line1"
 	case !short(r.Address.Line2):
@@ -149,10 +212,6 @@ func (r *checkoutRequest) validate() string {
 		return "postal_code"
 	case !countryRe.MatchString(r.Address.Country):
 		return "country"
-	case r.Lang == "" || utf8.RuneCountInString(r.Lang) > maxLangField:
-		return "lang"
-	case utf8.RuneCountInString(r.Note) > maxNoteField:
-		return "note"
 	}
 	return ""
 }
@@ -163,14 +222,14 @@ func (h checkoutHandler) checkout(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON", "invalid_json")
 	}
-	if field := req.validate(); field != "" {
-		return c.JSON(http.StatusUnprocessableEntity, map[string]string{
-			"error": field + " is missing or invalid", "code": "invalid_field", "field": field})
-	}
-	cartID, _, err := CartFromRequest(c, h.st)
+	cartID, _, needsShipping, err := h.cartKind(c)
 	if err != nil {
 		c.Logger().Errorf("checkout: %v", err)
 		return respondError(c, http.StatusInternalServerError, "failed to place the order", "internal")
+	}
+	if field := req.validate(needsShipping); field != "" {
+		return c.JSON(http.StatusUnprocessableEntity, map[string]string{
+			"error": field + " is missing or invalid", "code": "invalid_field", "field": field})
 	}
 	at := clock(h.cfg)
 	order, err := h.st.PlaceOrder(c.Request().Context(), cartID, store.CheckoutInput{
@@ -182,6 +241,7 @@ func (h checkoutHandler) checkout(c echo.Context) error {
 		return c.JSON(http.StatusCreated, map[string]any{"kind": "done", "order": NewPublicOrder(order)})
 	}
 	var stock *store.InsufficientStockError
+	var taken *store.SlotTakenError
 	switch {
 	case errors.Is(err, store.ErrShopClosed):
 		return respondError(c, http.StatusUnprocessableEntity, "the shop is not taking orders", "shop_closed")
@@ -196,11 +256,15 @@ func (h checkoutHandler) checkout(c echo.Context) error {
 	case errors.As(err, &stock):
 		return c.JSON(http.StatusConflict, map[string]any{"error": "not enough stock", "code": "insufficient_stock",
 			"variant_id": stock.VariantID, "available": stock.Available})
-	case errors.Is(err, store.ErrCartChanged):
+	case errors.As(err, &taken), errors.Is(err, store.ErrCartChanged):
 		cart, cerr := BuildCartResponse(c, h.st, cartID, req.Lang, at)
 		if cerr != nil {
 			c.Logger().Errorf("checkout cart: %v", cerr)
 			return respondError(c, http.StatusInternalServerError, "failed to load cart", "internal")
+		}
+		if taken != nil {
+			return c.JSON(http.StatusConflict, map[string]any{"error": "the booked time is no longer free",
+				"code": "slot_taken", "line_id": taken.LineID, "cart": cart})
 		}
 		return c.JSON(http.StatusConflict, map[string]any{"error": "the cart has changed", "code": "cart_changed", "cart": cart})
 	}

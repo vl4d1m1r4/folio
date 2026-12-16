@@ -235,7 +235,7 @@ func TestOrderNote(t *testing.T) {
 func TestSettings_RateBounds(t *testing.T) {
 	e, _ := newTestApp(t)
 	rec := internal(t, e, http.MethodGet, "/internal/admin/settings", nil)
-	if rec.Code != 200 || rec.Body.String() != `{"shipping_vat_rate_bp":1800,"cod_enabled":true,"currency":"MKD"}`+"\n" {
+	if rec.Code != 200 || rec.Body.String() != `{"shipping_vat_rate_bp":1800,"cod_enabled":true,"bank_transfer_enabled":false,"currency":"MKD"}`+"\n" {
 		t.Fatalf("get: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, bad := range []int{-1, 10001} {
@@ -251,7 +251,7 @@ func TestSettings_RateBounds(t *testing.T) {
 		}
 	}
 	rec = internal(t, e, http.MethodGet, "/internal/admin/settings", nil)
-	if rec.Body.String() != `{"shipping_vat_rate_bp":10000,"cod_enabled":false,"currency":"MKD"}`+"\n" {
+	if rec.Body.String() != `{"shipping_vat_rate_bp":10000,"cod_enabled":false,"bank_transfer_enabled":false,"currency":"MKD"}`+"\n" {
 		t.Fatalf("after: %s", rec.Body.String())
 	}
 	expectError(t, internal(t, e, http.MethodPut, "/internal/admin/settings", map[string]any{"cod_enabled": true}),
