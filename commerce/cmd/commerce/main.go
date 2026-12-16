@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	_ "time/tzdata" // IANA zones for calendars in images without /usr/share/zoneinfo
 
 	"folio-commerce/internal/api"
 	"folio-commerce/internal/db"
