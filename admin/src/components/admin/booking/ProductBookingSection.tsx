@@ -130,7 +130,7 @@ export function ProductBookingSection({
             <button type="button" aria-label="Move down" disabled={i === booking.calendars.length - 1}
               className="px-1 disabled:opacity-30"
               onClick={() => set({ calendars: moveCalendar(booking.calendars, i, 1) })}>↓</button>
-            <button type="button" aria-label="Remove calendar" className="text-red-600 px-1"
+            <button type="button" aria-label="Remove calendar" className="text-(--color-destructive) px-1"
               onClick={() => set({ calendars: booking.calendars.filter((_, j) => j !== i) })}>×</button>
           </div>
         ))}

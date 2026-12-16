@@ -255,6 +255,11 @@ function ProductForm({
     return Object.keys(errors).length > 0;
   }
 
+  const preBooking = useRef<{
+    options: ProductOption[];
+    variants: ProductVariant[];
+    stockEdits: Record<number, StockEdit>;
+  } | null>(null);
   const mutation = useMutation({
     mutationFn: async (payload: Partial<Product>) => {
       const saved = isNew
@@ -290,6 +295,7 @@ function ProductForm({
       setOptions(saved.options);
       setVariants(saved.variants);
       setBooking(saved.booking ?? null);
+      preBooking.current = null;
       qc.invalidateQueries({ queryKey: ["admin", "products"] });
     },
     onError: (err: Error) => setError(err.message),
@@ -371,22 +377,37 @@ function ProductForm({
 
   const t = translations[activeLang] ?? emptyTranslation(activeLang);
 
-  // An appointment service has exactly one variant and no options.
+  // An appointment service has exactly one variant and no options. The
+  // previous structure is kept so switching Appointment off before saving
+  // brings it back.
   function toggleBooking(on: boolean) {
     if (!on) {
       setBooking(null);
+      if (preBooking.current) {
+        setOptions(preBooking.current.options);
+        setVariants(preBooking.current.variants);
+        setStockEdits(preBooking.current.stockEdits);
+        preBooking.current = null;
+      }
       return;
     }
+    const dropping = options.length > 0 || variants.length > 1;
+    if (
+      dropping &&
+      !confirm(
+        "Turning on Appointment removes this product's options and other variants.",
+      )
+    )
+      return;
+    if (dropping) preBooking.current = { options, variants, stockEdits };
+    const first = [...variants].sort((a, b) => a.sort - b.sort || a.id - b.id)[0];
+    const single: ProductVariant = first
+      ? { ...first, value_keys: [], sort: 0, enabled: true }
+      : { ...syncVariants([], [], defaultVatBp)[0], enabled: true };
     setBooking(defaultBooking());
     setOptions([]);
-    setVariants((prev) => {
-      const first = [...prev].sort((a, b) => a.sort - b.sort || a.id - b.id)[0];
-      return [
-        first
-          ? { ...first, value_keys: [], sort: 0, enabled: true }
-          : { ...syncVariants([], [], defaultVatBp)[0], enabled: true },
-      ];
-    });
+    setVariants([single]);
+    setStockEdits((prev) => (single.id in prev ? { [single.id]: prev[single.id] } : {}));
   }
 
   return (
