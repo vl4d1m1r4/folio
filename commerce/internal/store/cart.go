@@ -23,6 +23,9 @@ var (
 	ErrInvalidQuantity = errors.New("invalid quantity")
 	// ErrNotInCart means the cart has no line for the variant.
 	ErrNotInCart = errors.New("not in cart")
+	// ErrBookingRequired means an ordinary add of a bookable product's
+	// variant: such a product goes in the cart only as a held slot.
+	ErrBookingRequired = errors.New("product needs a booking")
 )
 
 // InsufficientStockError reports a tracked variant that cannot cover the
@@ -168,13 +171,29 @@ func variantState(ctx context.Context, q queryer, id int64, at time.Time) (Varia
 	return vs, nil
 }
 
-// CartLine is one cart row joined with the variant's live state.
+// CartLine is one cart row joined with the variant's live state. A booking
+// line (Booking set) has qty 1, and its UnitPriceMinor and PriceMinor include
+// the appointment's fee.
 type CartLine struct {
+	LineID         int64
 	VariantID      int64
 	Qty            int
 	SeenPriceMinor int64
 	SeenAvailable  bool
+	Booking        *LineBooking
 	VariantState
+}
+
+// LineBooking is the appointment a booking line holds.
+type LineBooking struct {
+	AppointmentID, CalendarID int64
+	Start, End                time.Time
+	CalendarTZ, BuyerTZ       string
+	DurationMin               int
+	FeeMinor                  int64
+	Status                    string
+	ExpiresAt                 *time.Time
+	Live                      bool // status held and not expired at the read time
 }
 
 // PickTitle returns the title in lang, else the "en" title, else the first
@@ -201,30 +220,72 @@ func (s *Store) CartLines(ctx context.Context, cartID int64, at time.Time) ([]Ca
 }
 
 func cartLines(ctx context.Context, q rowsQueryer, cartID int64, at time.Time) ([]CartLine, error) {
-	rows, err := q.QueryContext(ctx, `SELECT variant_id, qty, seen_price_minor, seen_available
-		FROM cart_items WHERE cart_id = ? ORDER BY added_at, rowid`, cartID)
+	rows, err := q.QueryContext(ctx, `SELECT id, variant_id, qty, seen_price_minor, seen_available, appointment_id
+		FROM cart_items WHERE cart_id = ? ORDER BY added_at, id`, cartID)
 	if err != nil {
 		return nil, err
 	}
 	var lines []CartLine
+	var appts []sql.NullInt64
 	for rows.Next() {
 		var l CartLine
-		if err := rows.Scan(&l.VariantID, &l.Qty, &l.SeenPriceMinor, &l.SeenAvailable); err != nil {
+		var appt sql.NullInt64
+		if err := rows.Scan(&l.LineID, &l.VariantID, &l.Qty, &l.SeenPriceMinor, &l.SeenAvailable, &appt); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		lines = append(lines, l)
+		appts = append(appts, appt)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	for i := range lines {
-		if lines[i].VariantState, err = variantState(ctx, q, lines[i].VariantID, at); err != nil {
+		l := &lines[i]
+		if l.VariantState, err = variantState(ctx, q, l.VariantID, at); err != nil {
 			return nil, err
 		}
+		if !appts[i].Valid {
+			continue
+		}
+		if l.Booking, err = lineBooking(ctx, q, appts[i].Int64, at); err != nil {
+			return nil, err
+		}
+		l.UnitPriceMinor += l.Booking.FeeMinor
+		l.PriceMinor += l.Booking.FeeMinor
 	}
 	return lines, nil
+}
+
+// lineBooking reads the appointment of a booking line.
+func lineBooking(ctx context.Context, q queryer, id int64, at time.Time) (*LineBooking, error) {
+	b := LineBooking{AppointmentID: id}
+	var start, end string
+	var expires sql.NullString
+	if err := q.QueryRowContext(ctx, `SELECT calendar_id, start_utc, end_utc, calendar_tz, buyer_tz,
+		duration_min, fee_minor, status, hold_expires_at FROM appointments WHERE id = ?`, id).
+		Scan(&b.CalendarID, &start, &end, &b.CalendarTZ, &b.BuyerTZ, &b.DurationMin, &b.FeeMinor,
+			&b.Status, &expires); err != nil {
+		return nil, err
+	}
+	var err1, err2 error
+	b.Start, err1 = time.Parse(time.RFC3339, start)
+	b.End, err2 = time.Parse(time.RFC3339, end)
+	if err := errors.Join(err1, err2); err != nil {
+		return nil, err
+	}
+	b.Start, b.End = b.Start.UTC(), b.End.UTC()
+	if expires.Valid {
+		e, err := time.Parse(time.RFC3339, expires.String)
+		if err != nil {
+			return nil, err
+		}
+		e = e.UTC()
+		b.ExpiresAt = &e
+		b.Live = b.Status == "held" && e.After(at)
+	}
+	return &b, nil
 }
 
 // checkQty validates a wanted quantity against the variant state.
@@ -296,9 +357,12 @@ func (s *Store) changeLine(ctx context.Context, cartID, variantID int64, at time
 	return tx.Commit()
 }
 
+// changeLineTx changes the ordinary (non-booking) line of a variant; booking
+// lines are only added by HoldSlot and removed by RemoveCartLine.
 func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at time.Time, next func(cur int) (qty int, create bool)) error {
 	cur := 0
-	err := tx.QueryRowContext(ctx, `SELECT qty FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID).Scan(&cur)
+	err := tx.QueryRowContext(ctx, `SELECT qty FROM cart_items
+		WHERE cart_id = ? AND variant_id = ? AND appointment_id IS NULL`, cartID, variantID).Scan(&cur)
 	exists := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -308,7 +372,8 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		return ErrInvalidQuantity
 	}
 	if qty == 0 {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ? AND variant_id = ?`, cartID, variantID); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items
+			WHERE cart_id = ? AND variant_id = ? AND appointment_id IS NULL`, cartID, variantID); err != nil {
 			return err
 		}
 		return touchCart(ctx, tx, cartID, at)
@@ -320,6 +385,13 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 	if err != nil {
 		return err
 	}
+	if vs.InCatalog {
+		if b, err := productBookingTx(ctx, tx, vs.ProductID); err != nil {
+			return err
+		} else if b != nil {
+			return ErrBookingRequired
+		}
+	}
 	if err := checkQty(vs, qty); err != nil {
 		var ins *InsufficientStockError
 		if errors.As(err, &ins) {
@@ -328,7 +400,8 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		return err
 	}
 	if exists {
-		_, err = tx.ExecContext(ctx, `UPDATE cart_items SET qty = ? WHERE cart_id = ? AND variant_id = ?`, qty, cartID, variantID)
+		_, err = tx.ExecContext(ctx, `UPDATE cart_items SET qty = ?
+			WHERE cart_id = ? AND variant_id = ? AND appointment_id IS NULL`, qty, cartID, variantID)
 	} else {
 		_, err = tx.ExecContext(ctx, `INSERT INTO cart_items (cart_id, variant_id, qty, seen_price_minor, seen_available, added_at)
 			VALUES (?, ?, ?, ?, 1, ?)`, cartID, variantID, qty, vs.UnitPriceMinor, at.UTC().Format(time.RFC3339))
@@ -363,7 +436,7 @@ func (s *Store) MarkCartSeen(ctx context.Context, cartID int64, lines []CartLine
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE cart_items SET seen_price_minor = ?, seen_available = ?
-			WHERE cart_id = ? AND variant_id = ?`, price, l.Available(), cartID, l.VariantID); err != nil {
+			WHERE cart_id = ? AND id = ?`, price, l.Available(), cartID, l.LineID); err != nil {
 			return err
 		}
 		n++

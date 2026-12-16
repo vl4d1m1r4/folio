@@ -196,3 +196,128 @@ func TestBookingTimes_NoPrivateData(t *testing.T) {
 		t.Fatalf("slots: %s", rec.Body)
 	}
 }
+
+type holdResp struct {
+	LineID        int64  `json:"line_id"`
+	AppointmentID int64  `json:"appointment_id"`
+	Start         string `json:"start_utc"`
+	End           string `json:"end_utc"`
+	ExpiresAt     string `json:"expires_at"`
+	Price         struct {
+		Base  int64 `json:"base_minor"`
+		Fee   int64 `json:"fee_minor"`
+		Total int64 `json:"total_minor"`
+	} `json:"price"`
+	Cart cartResp `json:"cart"`
+}
+
+func holdBody(start, key string) map[string]any {
+	return map[string]any{"product": 7, "calendar": 1, "start_utc": start, "tz": "Europe/Skopje", "client_key": key}
+}
+
+func TestHoldEndpoint_CreatesHoldAndCookie(t *testing.T) {
+	e, _ := bookingApp(t)
+	seedBooking(t, e)
+	// The client's price fields are ignored.
+	body := holdBody("2026-12-16T16:30:00Z", "first-attempt")
+	body["price_minor"] = 1
+	rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", body, nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("hold: %d %s", rec.Code, rec.Body)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q", cc)
+	}
+	ck := cartCookie(rec)
+	if ck == nil || ck.Path != "/shop" || !ck.HttpOnly {
+		t.Fatalf("cookie = %+v", ck)
+	}
+	r := decode[holdResp](t, rec.Body.Bytes())
+	if r.LineID == 0 || r.AppointmentID == 0 || r.Start != "2026-12-16T16:30:00Z" || r.End != "2026-12-16T17:00:00Z" ||
+		r.ExpiresAt != "2026-12-01T09:10:00Z" || r.Price.Base != 120000 || r.Price.Fee != 30000 || r.Price.Total != 150000 {
+		t.Fatalf("hold = %s", rec.Body)
+	}
+	if len(r.Cart.Items) != 1 || r.Cart.Items[0].LineID != r.LineID || r.Cart.Subtotal != 150000 {
+		t.Fatalf("cart = %+v", r.Cart)
+	}
+
+	// A retry of the same attempt (same cookie and key) is the same hold.
+	rec = shop(t, e, http.MethodPost, "/shop/api/booking/hold", holdBody("2026-12-16T16:30:00Z", "first-attempt"), ck)
+	r2 := decode[holdResp](t, rec.Body.Bytes())
+	if rec.Code != http.StatusCreated || r2.LineID != r.LineID || r2.AppointmentID != r.AppointmentID || len(r2.Cart.Items) != 1 {
+		t.Fatalf("retry: %d %s", rec.Code, rec.Body)
+	}
+	if c2 := cartCookie(rec); c2 == nil || c2.Value != ck.Value {
+		t.Fatalf("retry cookie = %+v", c2)
+	}
+
+	// Removing the line releases the time.
+	rec = shop(t, e, http.MethodDelete, fmt.Sprintf("/shop/api/cart/lines/%d", r.LineID), nil, ck)
+	if rec.Code != 200 || len(decodeCart(t, rec).Items) != 0 {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
+	}
+	rec = publicGet(e, "/shop/api/booking/times?product=7&calendar=1&date=2026-12-16&tz=Europe/Skopje")
+	if !strings.Contains(rec.Body.String(), `"start_utc":"2026-12-16T16:30:00Z"`) {
+		t.Fatalf("time not released: %s", rec.Body)
+	}
+	// Removing it again still answers with the cart.
+	if rec := shop(t, e, http.MethodDelete, fmt.Sprintf("/shop/api/cart/lines/%d", r.LineID), nil, ck); rec.Code != 200 {
+		t.Fatalf("second remove: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestHoldEndpoint_SlotTakenReturnsFreshSlots(t *testing.T) {
+	e, _ := bookingApp(t)
+	seedBooking(t, e)
+	if rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", holdBody("2026-12-16T16:30:00Z", "buyer-one-key"), nil); rec.Code != 201 {
+		t.Fatalf("first: %d %s", rec.Code, rec.Body)
+	}
+	rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", holdBody("2026-12-16T16:30:00Z", "buyer-two-key"), nil)
+	if rec.Code != http.StatusConflict || cartCookie(rec) != nil {
+		t.Fatalf("second: %d %s", rec.Code, rec.Body)
+	}
+	r := decode[struct {
+		Code  string `json:"code"`
+		Date  string `json:"date"`
+		Slots []struct {
+			LocalStart string `json:"local_start"`
+		} `json:"slots"`
+	}](t, rec.Body.Bytes())
+	var got []string
+	for _, s := range r.Slots {
+		got = append(got, s.LocalStart)
+	}
+	want := []string{"17:00", "18:00", "18:30", "19:00", "19:30"}
+	if r.Code != "slot_taken" || r.Date != "2026-12-16" || !reflect.DeepEqual(got, want) {
+		t.Fatalf("409 = %s", rec.Body)
+	}
+}
+
+func TestHoldEndpoint_Errors(t *testing.T) {
+	e, _ := bookingApp(t)
+	seedBooking(t, e)
+	cases := []struct {
+		name string
+		body map[string]any
+		code int
+		err  string
+	}{
+		{"off grid", holdBody("2026-12-16T16:10:00Z", "off-grid-key"), 404, "not_bookable"},
+		{"unknown product", map[string]any{"product": 9, "calendar": 1, "start_utc": "2026-12-16T16:00:00Z", "client_key": "unknown-prod"}, 404, "not_bookable"},
+		{"short key", holdBody("2026-12-16T16:00:00Z", "short"), 422, "invalid_field"},
+		{"bad start", holdBody("tomorrow", "bad-start-key"), 422, "invalid_field"},
+		{"bad tz", map[string]any{"product": 7, "calendar": 1, "start_utc": "2026-12-16T16:00:00Z", "tz": "Mars/Base", "client_key": "bad-zone-key"}, 422, "invalid_time_zone"},
+	}
+	for _, tc := range cases {
+		rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", tc.body, nil)
+		if rec.Code != tc.code || !strings.Contains(rec.Body.String(), `"code":"`+tc.err+`"`) {
+			t.Fatalf("%s: %d %s", tc.name, rec.Code, rec.Body)
+		}
+	}
+	// A missing tz is the display zone.
+	body := holdBody("2026-12-16T16:00:00Z", "no-zone-key")
+	delete(body, "tz")
+	if rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", body, nil); rec.Code != 201 {
+		t.Fatalf("no tz: %d %s", rec.Code, rec.Body)
+	}
+}

@@ -21,6 +21,8 @@ type AvailabilityQuery struct {
 	Now                   time.Time
 	Admin                 bool  // admin: no min notice, no max advance
 	ExcludeAppointmentID  int64 // a move ignores the appointment being moved
+
+	ignoreBusy bool // holds: tell a taken start from one that is off the grid
 }
 
 // bookingTarget is a resolved bookable product on one of its calendars.
@@ -134,6 +136,12 @@ func availabilityTx(ctx context.Context, q rowsQueryer, aq AvailabilityQuery) ([
 	if err != nil {
 		return nil, err
 	}
+	return availabilityFor(ctx, q, t, aq)
+}
+
+// availabilityFor is availabilityTx for an already resolved target.
+func availabilityFor(ctx context.Context, q rowsQueryer, t bookingTarget, aq AvailabilityQuery) ([]booking.Day, error) {
+	var err error
 	display := aq.Display
 	if display == nil {
 		if display, err = loadZone(t.settings.DisplayTimeZone); err != nil {
@@ -152,9 +160,11 @@ func availabilityTx(ctx context.Context, q rowsQueryer, aq AvailabilityQuery) ([
 	winFrom := time.Date(lf.Year(), lf.Month(), lf.Day()-1, 0, 0, 0, 0, t.calLoc)
 	winTo := time.Date(lt.Year(), lt.Month(), lt.Day()+2, 0, 0, 0, 0, t.calLoc)
 	windows := booking.OpenWindows(rules, t.calLoc, winFrom, winTo)
-	busy, err := busyIntervals(ctx, q, aq.CalendarID, winFrom, winTo, aq.Now, aq.ExcludeAppointmentID)
-	if err != nil {
-		return nil, err
+	var busy []booking.Interval
+	if !aq.ignoreBusy {
+		if busy, err = busyIntervals(ctx, q, aq.CalendarID, winFrom, winTo, aq.Now, aq.ExcludeAppointmentID); err != nil {
+			return nil, err
+		}
 	}
 
 	svc := booking.Service{

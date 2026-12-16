@@ -20,6 +20,7 @@ const (
 
 // CartLineJSON and CartResponse are the public cart shapes.
 type CartLineJSON struct {
+	LineID       int64  `json:"line_id"`
 	VariantID    int64  `json:"variant_id"`
 	ProductID    int64  `json:"product_id"`
 	SKU          string `json:"sku"`
@@ -31,14 +32,34 @@ type CartLineJSON struct {
 	Available    bool   `json:"available"`
 	MaxQty       *int64 `json:"max_qty"`
 	Changed      bool   `json:"changed"`
+	// Booking is the held appointment of a booking line, else null. The
+	// line's prices include its fee.
+	Booking *LineBookingJSON `json:"booking"`
+}
+
+// LineBookingJSON is a booking line's appointment; times are UTC.
+type LineBookingJSON struct {
+	AppointmentID int64      `json:"appointment_id"`
+	CalendarID    int64      `json:"calendar_id"`
+	Start         time.Time  `json:"start_utc"`
+	End           time.Time  `json:"end_utc"`
+	CalendarTZ    string     `json:"calendar_tz"`
+	BuyerTZ       string     `json:"buyer_tz"`
+	DurationMin   int        `json:"duration_min"`
+	FeeMinor      int64      `json:"fee_minor"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	Live          bool       `json:"live"` // held and not expired
 }
 
 type CartResponse struct {
-	Currency string         `json:"currency"`
-	Count    int            `json:"count"`
-	Subtotal int64          `json:"subtotal_minor"`
-	Changed  bool           `json:"changed"`
-	Items    []CartLineJSON `json:"items"`
+	Currency string `json:"currency"`
+	Count    int    `json:"count"`
+	Subtotal int64  `json:"subtotal_minor"`
+	Changed  bool   `json:"changed"`
+	// NeedsShipping: the cart has an ordinary line; HasBooking: a booking line.
+	NeedsShipping bool           `json:"needs_shipping"`
+	HasBooking    bool           `json:"has_booking"`
+	Items         []CartLineJSON `json:"items"`
 }
 
 type cartHandler struct {
@@ -52,6 +73,7 @@ func registerCart(g *echo.Group, st *store.Store, cfg Config) {
 	g.POST("/cart/items", h.add)
 	g.PATCH("/cart/items/:variant_id", h.patch)
 	g.DELETE("/cart/items/:variant_id", h.remove)
+	g.DELETE("/cart/lines/:line_id", h.removeLine)
 	g.GET("/stock", h.stock)
 }
 
@@ -77,13 +99,23 @@ func BuildCartResponse(c echo.Context, st *store.Store, cartID int64, lang strin
 		avail := l.Available()
 		changed := avail != l.SeenAvailable || (l.InCatalog && l.UnitPriceMinor != l.SeenPriceMinor)
 		j := CartLineJSON{
-			VariantID: l.VariantID, ProductID: l.ProductID, SKU: l.SKU,
+			LineID: l.LineID, VariantID: l.VariantID, ProductID: l.ProductID, SKU: l.SKU,
 			Title: store.PickTitle(l.Titles, lang), Qty: l.Qty,
 			UnitPrice: l.UnitPriceMinor, RegularPrice: l.PriceMinor,
 			Available: avail, MaxQty: l.MaxQty(), Changed: changed,
 		}
 		if !l.InCatalog {
 			j.UnitPrice, j.RegularPrice = l.SeenPriceMinor, l.SeenPriceMinor
+		}
+		if b := l.Booking; b != nil {
+			j.Booking = &LineBookingJSON{
+				AppointmentID: b.AppointmentID, CalendarID: b.CalendarID, Start: b.Start, End: b.End,
+				CalendarTZ: b.CalendarTZ, BuyerTZ: b.BuyerTZ, DurationMin: b.DurationMin,
+				FeeMinor: b.FeeMinor, ExpiresAt: b.ExpiresAt, Live: b.Live,
+			}
+			resp.HasBooking = true
+		} else {
+			resp.NeedsShipping = true
 		}
 		if avail {
 			j.LineTotal = j.UnitPrice * int64(l.Qty)
@@ -113,11 +145,14 @@ func CartFromRequest(c echo.Context, st *store.Store) (int64, string, error) {
 	return id, ck.Value, err
 }
 
-func (h cartHandler) setCookie(c echo.Context, token string) {
+func (h cartHandler) setCookie(c echo.Context, token string) { setCartCookie(c, h.cfg, token) }
+
+// setCartCookie sets (or renews) the cart cookie.
+func setCartCookie(c echo.Context, cfg Config, token string) {
 	c.SetCookie(&http.Cookie{
 		Name: cartCookieName, Value: token, Path: "/shop", MaxAge: cartCookieAge,
-		Expires:  h.clock().Add(cartCookieAge * time.Second),
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: h.cfg.SecureCookies,
+		Expires:  clock(cfg).Add(cartCookieAge * time.Second),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: cfg.SecureCookies,
 	})
 }
 
@@ -149,6 +184,8 @@ func cartError(c echo.Context, err error) error {
 		return respondError(c, http.StatusUnprocessableEntity, "quantity must be between 1 and 99", "invalid_quantity")
 	case errors.Is(err, store.ErrUnavailable):
 		return respondError(c, http.StatusUnprocessableEntity, "this item is not available", "unavailable")
+	case errors.Is(err, store.ErrBookingRequired):
+		return respondError(c, http.StatusUnprocessableEntity, "choose a time to book this service", "booking_required")
 	case errors.Is(err, store.ErrNotInCart):
 		return respondError(c, http.StatusNotFound, "item is not in the cart", "not_in_cart")
 	case errors.As(err, &stock):
@@ -235,6 +272,27 @@ func (h cartHandler) remove(c echo.Context) error {
 	}
 	if id != 0 {
 		if err := h.st.SetCartQty(c.Request().Context(), id, vid, 0, h.clock()); err != nil {
+			return cartError(c, err)
+		}
+	}
+	return h.respond(c, id, token)
+}
+
+// removeLine — DELETE /shop/api/cart/lines/:line_id removes a line by id
+// (the way to remove a booking line, which also releases its hold). A line
+// that is already gone answers with the cart, like removing by variant.
+func (h cartHandler) removeLine(c echo.Context) error {
+	lid, ok := pathID(c, "line_id")
+	if !ok {
+		return respondError(c, http.StatusBadRequest, "invalid line id", "invalid_id")
+	}
+	id, token, err := CartFromRequest(c, h.st)
+	if err != nil {
+		return cartError(c, err)
+	}
+	if id != 0 {
+		err := h.st.RemoveCartLine(c.Request().Context(), id, lid, h.clock())
+		if err != nil && !errors.Is(err, store.ErrNotInCart) {
 			return cartError(c, err)
 		}
 	}
