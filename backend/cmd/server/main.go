@@ -337,6 +337,7 @@ func main() {
 	api.GET("/products", productsH.PublicListProducts)
 	api.GET("/products/:slug", productsH.PublicGetProduct)
 	api.GET("/product-categories", productsH.PublicListCategories)
+	api.GET("/staff", productsH.PublicListStaff)
 
 	// Public pages
 	api.GET("/pages", pagesH.ListPublicPages)
@@ -378,6 +379,11 @@ func main() {
 	admin.PUT("/product-categories/order", productsH.ReorderCategories)
 	admin.PUT("/product-categories/:id", productsH.UpdateCategory)
 	admin.DELETE("/product-categories/:id", productsH.DeleteCategory)
+	admin.GET("/staff", productsH.ListStaff)
+	admin.POST("/staff", productsH.CreateStaff)
+	admin.GET("/staff/:id", productsH.GetStaff)
+	admin.PUT("/staff/:id", productsH.UpdateStaff)
+	admin.DELETE("/staff/:id", productsH.DeleteStaff)
 	admin.POST("/rebuild", adminH.TriggerRebuild)
 
 	admin.GET("/media", adminH.ListMedia)
