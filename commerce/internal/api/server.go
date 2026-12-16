@@ -38,6 +38,7 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 
 	registerCart(shop, st, cfg)
 	registerCheckout(shop, st, cfg)
+	registerBooking(shop, st, cfg)
 
 	internal := e.Group("/internal", RequireInternal(cfg.Secret))
 	registerCatalog(internal, st)
