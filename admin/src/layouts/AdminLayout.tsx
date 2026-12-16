@@ -53,6 +53,11 @@ const catalogLinks: readonly NavItem[] = [
   { label: "Product Card", to: "/admin/product-card-builder", section: false },
 ];
 const ordersLink: NavItem = { label: "Orders", to: "/admin/orders", section: false };
+const calendarsLink: NavItem = {
+  label: "Calendars",
+  to: "/admin/calendars",
+  section: false,
+};
 const shopSettingsLink: NavItem = {
   label: "Shop settings",
   to: "/admin/shop-settings",
@@ -80,7 +85,7 @@ function useNavLinks(): readonly NavItem[] {
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
     ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
-    ...(selling ? [shopSettingsLink] : []),
+    ...(selling ? [calendarsLink, shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");

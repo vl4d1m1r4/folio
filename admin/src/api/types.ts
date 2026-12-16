@@ -490,3 +490,50 @@ export interface StockRow {
   on_hand: number;
   reserved: number;
 }
+
+// ── Booking (commerce) ────────────────────────────────────────────────────────
+export type RuleType =
+  | "date_range"
+  | "datetime_range"
+  | "months"
+  | "weeks"
+  | "weekdays"
+  | "time_all_week"
+  | "time_date_range"
+  | "weekday_time";
+export interface CalendarRule {
+  id?: number;
+  position: number;
+  type: RuleType;
+  title: string;
+  priority: number;
+  available: boolean;
+  from_date?: string;
+  to_date?: string;
+  from_datetime?: string;
+  to_datetime?: string;
+  from_time?: string;
+  to_time?: string;
+  from_month?: number;
+  to_month?: number;
+  from_week?: number;
+  to_week?: number;
+  from_weekday?: number;
+  to_weekday?: number;
+  weekday?: number;
+}
+export interface BookingCalendar {
+  id: number;
+  name: string;
+  time_zone: string;
+  live_appointments: number;
+}
+export interface BookingSettings {
+  hold_minutes: number;
+  unpaid_limit_hours: number;
+  min_notice_minutes: number;
+  max_advance_days: number;
+  afternoon_from: string;
+  evening_from: string;
+  display_time_zone: string;
+}

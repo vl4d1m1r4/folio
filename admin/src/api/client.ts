@@ -19,6 +19,9 @@ import type {
   CommerceSettings,
   ShippingZone,
   StockRow,
+  BookingCalendar,
+  BookingSettings,
+  CalendarRule,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -288,6 +291,46 @@ export const adminApi = {
       auth: true,
     }),
 
+  // Booking calendars and settings (commerce, through the shop proxy).
+  listCalendars: () =>
+    request<BookingCalendar[]>(shopPath("booking/calendars"), { auth: true }),
+  createCalendar: (b: { name: string; time_zone: string }) =>
+    request<BookingCalendar>(shopPath("booking/calendars"), {
+      method: "POST",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
+  updateCalendar: (id: number, b: { name: string; time_zone: string }) =>
+    request<BookingCalendar>(shopPath(`booking/calendars/${id}`), {
+      method: "PUT",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
+  deleteCalendar: (id: number) =>
+    request<void>(shopPath(`booking/calendars/${id}`), {
+      method: "DELETE",
+      auth: true,
+    }),
+  getCalendarRules: async (id: number) =>
+    (
+      await request<{ rules: CalendarRule[] }>(
+        shopPath(`booking/calendars/${id}/rules`),
+        { auth: true },
+      )
+    ).rules,
+  putCalendarRules: (id: number, rules: CalendarRule[]) =>
+    request<{ rules: CalendarRule[]; flagged: number[] }>(
+      shopPath(`booking/calendars/${id}/rules`),
+      { method: "PUT", body: JSON.stringify({ rules }), auth: true },
+    ),
+  getBookingSettings: () =>
+    request<BookingSettings>(shopPath("booking/settings"), { auth: true }),
+  putBookingSettings: (b: BookingSettings) =>
+    request<BookingSettings>(shopPath("booking/settings"), {
+      method: "PUT",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
   // Shop (commerce): everything but resync is proxied to the shop service.
   shop: {
     listOrders: ({
