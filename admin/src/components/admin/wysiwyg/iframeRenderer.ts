@@ -556,6 +556,8 @@ function blockToHtmlInner(
       return productDescriptionHtml(block, productCtx);
     case "product-buy":
       return productBuyHtml(block, productCtx);
+    case "booking":
+      return bookingHtml(block, productCtx);
     case "cart-icon":
       return cartIconHtml(block);
     case "search":
@@ -1625,6 +1627,120 @@ function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
       ? `<label class="folio-buy-qty"><span class="sr-only">${escHtml(SHOP_STRINGS.cartQty)}</span><input type="number" value="1"${off} /></label>`
       : "";
   return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span>${options}<p class="folio-buy-price">${price}</p><div class="folio-buy-row">${qty}<button type="button" class="folio-btn folio-btn-${btn}"${off}>${escHtml(SHOP_STRINGS.cartAdd)}</button></div><p class="folio-buy-msg"></p></div>`;
+}
+
+/** English defaults of the booking_* ui strings the booking block shows. */
+const BOOKING_STRINGS = {
+  instruction: "Choose a person and book a time",
+  person: "Therapist",
+  personPlaceholder: "Choose…",
+  timeZone: "Time zone",
+  date: "Date",
+  time: "Time",
+  price: "Price",
+  book: "Book appointment",
+  prevMonth: "Previous month",
+  nextMonth: "Next month",
+  duration: "{minutes} min",
+  dayparts: { morning: "Morning", afternoon: "Afternoon", evening: "Evening" },
+};
+
+/** The canvas sample: two people, a few free days, three times (no API). */
+const MOCK_BOOKING = {
+  durationMin: 50,
+  people: [
+    { name: "Therapist A", feeMinor: 30000 },
+    { name: "Therapist B", feeMinor: 0 },
+  ],
+  zone: "Europe/Skopje",
+  freeDays: [9, 16, 23],
+  selectedDay: 16,
+  slots: [
+    { label: "09:00–09:50", daypart: "morning" },
+    { label: "13:00–13:50", daypart: "afternoon" },
+    { label: "17:30–18:20", daypart: "evening" },
+  ] as const,
+};
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June", "July", "August",
+  "September", "October", "November", "December",
+];
+
+/**
+ * booking: mirrors booking.njk and the markup booking.js draws into it (same
+ * classes, from site/style.css), filled from MOCK_BOOKING for the current
+ * month. The canvas never loads booking.js nor calls the shop API; the
+ * controls are inert (pointer-events:none so a click selects the block).
+ * elementId and customClass go on the root via withRootAttrs.
+ */
+function bookingHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const s = BOOKING_STRINGS;
+  const m = MOCK_BOOKING;
+  const inert = ` tabindex="-1" style="pointer-events:none"`;
+  const fmt = (minor: number) => {
+    try {
+      return formatPrice(minor, renderCurrency, "en");
+    } catch {
+      return formatPrice(minor, "MKD", "en");
+    }
+  };
+  const people = m.people
+    .map(
+      (pp) =>
+        `<option>${escHtml(pp.name)}${pp.feeMinor > 0 ? ` (+${escHtml(fmt(pp.feeMinor))})` : ""}</option>`,
+    )
+    .join("");
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const days = new Date(year, month + 1, 0).getDate();
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7;
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7) cells.push(null);
+  let rows = "";
+  for (let i = 0; i < cells.length; i += 7) {
+    rows += `<tr role="row">${cells
+      .slice(i, i + 7)
+      .map((d) => {
+        if (d === null) return `<td role="gridcell"></td>`;
+        const free = (m.freeDays as readonly number[]).includes(d);
+        const pressed = d === m.selectedDay;
+        return `<td role="gridcell"><button type="button" class="folio-booking-day"${free ? "" : ` aria-disabled="true"`} aria-pressed="${pressed}"${inert}>${d}</button></td>`;
+      })
+      .join("")}</tr>`;
+  }
+  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    .map((w) => `<th role="columnheader" scope="col">${w}</th>`)
+    .join("");
+  const times = (["morning", "afternoon", "evening"] as const)
+    .map((part) => {
+      const slots = m.slots.filter((sl) => sl.daypart === part);
+      if (!slots.length) return "";
+      return `<div class="folio-booking-daypart" role="group"><p class="folio-booking-daypart-title">${escHtml(s.dayparts[part])}</p><div class="folio-booking-slots">${slots
+        .map(
+          (sl) =>
+            `<button type="button" class="folio-booking-slot" aria-pressed="false"${inert}>${escHtml(sl.label)}</button>`,
+        )
+        .join("")}</div></div>`;
+    })
+    .join("");
+  const price =
+    (p.from ? `<span class="folio-buy-from">${escHtml(p.fromLabel)}</span> ` : "") +
+    escHtml(p.price);
+  const duration = s.duration.replace("{minutes}", String(m.durationMin));
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="booking" class="folio-booking" style="position:relative"><span class="wysiwyg-label">Booking</span>`
+    + `<p class="folio-booking-intro">${escHtml(s.instruction)}</p>`
+    + `<div class="folio-booking-field"><label>${escHtml(s.person)}</label><select${inert}><option>${escHtml(s.personPlaceholder)}</option>${people}</select></div>`
+    + `<div class="folio-booking-field"><label>${escHtml(s.timeZone)}</label><select${inert}><option>${escHtml(m.zone.replace(/_/g, " "))}</option></select></div>`
+    + `<div class="folio-booking-step" role="group"><p class="folio-booking-label">${escHtml(s.date)}</p><div class="folio-booking-cal"><div class="folio-booking-cal-head"><button type="button" class="folio-booking-nav" aria-label="${escAttr(s.prevMonth)}" disabled${inert}>‹</button><p class="folio-booking-month">${escHtml(MONTH_NAMES[month])} ${year}</p><button type="button" class="folio-booking-nav" aria-label="${escAttr(s.nextMonth)}"${inert}>›</button></div><table class="folio-booking-grid" role="grid"><thead><tr role="row">${weekdays}</tr></thead><tbody>${rows}</tbody></table></div></div>`
+    + `<div class="folio-booking-step" role="group"><p class="folio-booking-label">${escHtml(s.time)}</p><div class="folio-booking-times">${times}</div></div>`
+    + `<p class="folio-booking-price"><span class="folio-booking-price-label">${escHtml(s.price)}</span> <span>${price}</span> <span class="folio-booking-duration">· ${escHtml(duration)}</span></p>`
+    + `<button type="button" class="folio-btn folio-btn-primary" disabled${inert}>${escHtml(s.book)}</button>`
+    + `<p class="folio-booking-status"></p></div>`;
 }
 
 /**

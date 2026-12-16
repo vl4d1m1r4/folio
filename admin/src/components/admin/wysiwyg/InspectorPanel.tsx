@@ -30,6 +30,7 @@ import {
   ProductCardInspector,
 } from "./ProductGridInspector";
 import { ProductBuyInspector } from "./ProductBuyInspector";
+import { BookingInspector } from "./BookingInspector";
 import { CartIconInspector } from "./CartIconInspector";
 import { SearchInspector } from "./SearchInspector";
 
@@ -281,6 +282,13 @@ export function InspectorPanel({
           />
         )}
 
+        {block.type === "booking" && (
+          <BookingInspector
+            config={block.config}
+            onConfigChange={cfgChange}
+          />
+        )}
+
         {block.type === "cart-icon" && (
           <CartIconInspector
             config={block.config}
@@ -296,6 +304,7 @@ export function InspectorPanel({
         {![
           ...PRODUCT_FIELD_TYPES,
           "product-buy",
+          "booking",
           "cart-icon",
           "search",
           "product-grid",

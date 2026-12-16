@@ -62,6 +62,7 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "product-gallery": "Product Gallery",
   "product-description": "Product Description",
   "product-buy": "Buy Box",
+  booking: "Booking",
   "cart-icon": "Cart Icon",
   search: "Search",
 };
@@ -549,6 +550,12 @@ export function applyProductSkuDefaults(
 export function applyProductBuyDefaults(config: Record<string, unknown>): void {
   config.buttonStyle = "primary"; // "primary" | "outline"
   config.showQuantity = true;
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** booking: person, date, time and "Book" for a bookable product (booking.js). */
+export function applyBookingDefaults(config: Record<string, unknown>): void {
   config.elementId = "";
   config.customClass = "";
 }

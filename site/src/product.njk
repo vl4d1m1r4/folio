@@ -128,6 +128,9 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
     {% elif block.type === "product-buy" %}
       {% set b = block %}
       {% include "partials/blocks/product-buy.njk" %}
+    {% elif block.type === "booking" %}
+      {% set b = block %}
+      {% include "partials/blocks/booking.njk" %}
     {% elif block.type === "cart-icon" %}
       {% set b = block %}
       {% include "partials/blocks/cart-icon.njk" %}
@@ -205,7 +208,12 @@ permalink: "/{{ item.lang.code }}/products/{{ item.product.slug }}.html"
   <!-- Title -->
   <h1 class="text-4xl font-extrabold leading-tight mb-4" style="color: var(--color-text);">{{ product.title }}</h1>
 
-  {% if shop.selling and product.variants and product.variants.length %}
+  {% if shop.selling and product.booking %}
+  <!-- Person, date, time and Book (the booking block with its defaults) -->
+  {%- set _productCtx = product -%}
+  {%- set b = { id: "default-booking", config: {} } -%}
+  <div class="mb-6">{% include "partials/blocks/booking.njk" %}</div>
+  {% elif shop.selling and product.variants and product.variants.length %}
   <!-- Options, price and Add to cart (the buy block with its defaults) -->
   {%- set _productCtx = product -%}
   {%- set b = { id: "default-buy", config: {} } -%}

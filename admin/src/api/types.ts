@@ -257,6 +257,7 @@ export type BlockType =
   | "product-gallery"
   | "product-description"
   | "product-buy"
+  | "booking"
   | "cart-icon"
   | "search";
 

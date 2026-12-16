@@ -759,6 +759,186 @@ img {
     color: #b91c1c;
 }
 
+/* Booking block (booking.njk, booking.js; canvas: bookingHtml) */
+.folio-booking {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.folio-booking-intro {
+    color: var(--color-text);
+}
+
+.folio-booking-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.folio-booking-field label,
+.folio-booking-label,
+.folio-booking-daypart-title {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.folio-booking-field select {
+    max-width: 22rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-input, 6px);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: inherit;
+}
+
+.folio-booking-step {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.folio-booking-cal {
+    max-width: 22rem;
+}
+
+.folio-booking-cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.25rem;
+}
+
+.folio-booking-month {
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.folio-booking-nav {
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-button, 8px);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-size: 1.25rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.folio-booking-nav:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.folio-booking-grid {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.folio-booking-grid th {
+    padding: 0.25rem 0;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--color-muted);
+    text-align: center;
+}
+
+.folio-booking-grid td {
+    padding: 2px;
+    text-align: center;
+}
+
+.folio-booking-day,
+.folio-booking-slot {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-button, 8px);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.folio-booking-day {
+    width: 100%;
+    aspect-ratio: 1;
+    max-height: 2.75rem;
+    padding: 0;
+}
+
+.folio-booking-day[aria-disabled="true"] {
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-muted);
+    opacity: 0.5;
+    cursor: default;
+}
+
+.folio-booking-day[aria-pressed="true"],
+.folio-booking-slot[aria-pressed="true"] {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+    color: #fff;
+}
+
+.folio-booking-day:focus-visible,
+.folio-booking-slot:focus-visible,
+.folio-booking-nav:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+.folio-booking-times {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.folio-booking-slots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.35rem;
+}
+
+.folio-booking-slot {
+    padding: 0.45rem 0.8rem;
+}
+
+.folio-booking-price {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.folio-booking-price-label,
+.folio-booking-duration {
+    font-size: 1rem;
+    font-weight: 400;
+    color: var(--color-muted);
+}
+
+.folio-booking > .folio-btn {
+    align-self: flex-start;
+}
+
+.folio-booking-msg,
+.folio-booking-status {
+    min-height: 1.25rem;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+}
+
+.folio-booking-msg[data-error],
+.folio-booking-status[data-error] {
+    color: #b91c1c;
+}
+
 .folio-cart-icon {
     position: relative;
     display: inline-flex;

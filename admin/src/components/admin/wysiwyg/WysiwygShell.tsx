@@ -56,7 +56,8 @@ function canReceive(targetType: string, type: BlockType): boolean {
     (targetType === "product-card" &&
       type !== "product-description" &&
       type !== "product-gallery" &&
-      type !== "product-buy") ||
+      type !== "product-buy" &&
+      type !== "booking") ||
     (targetType === "product-grid" && type === "product-card")
   );
 }

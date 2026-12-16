@@ -188,6 +188,7 @@ const PALETTE: {
       "product-gallery",
       "product-description",
       "product-buy",
+      "booking",
     ] as BlockType[],
     icons: {
       "product-image": <ArticleImageIcon />,
@@ -199,6 +200,7 @@ const PALETTE: {
       "product-gallery": <GalleryIcon />,
       "product-description": <ArticleBodyIcon />,
       "product-buy": <CartIcon />,
+      booking: <CalendarIcon />,
     },
     productOnly: true,
   },
@@ -229,8 +231,11 @@ function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
  */
 export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
   if (type.startsWith("preset-")) return false;
-  // The buy box needs a running shop, like the Shop group.
-  if (type === "product-buy" && !(ctx.catalogEnabled && ctx.commerceEnabled))
+  // The buy box and booking need a running shop, like the Shop group.
+  if (
+    (type === "product-buy" || type === "booking") &&
+    !(ctx.catalogEnabled && ctx.commerceEnabled)
+  )
     return false;
   const groups = PALETTE.filter((g) => (g.types as string[]).includes(type));
   if (groups.length === 0) return true;
@@ -489,9 +494,10 @@ function AddTab({
           <div className="grid grid-cols-2 gap-2">
             {group.types
               .filter(
-                // The buy box needs a running shop, like the Shop group.
+                // The buy box and booking need a running shop, like the Shop group.
                 (type) =>
-                  type !== "product-buy" || (catalogEnabled && commerceEnabled),
+                  (type !== "product-buy" && type !== "booking") ||
+                  (catalogEnabled && commerceEnabled),
               )
               .map((type) => (
               <PaletteItem
@@ -1205,12 +1211,33 @@ function BlockTypeIcon({
       return <CartIcon size={size} />;
     case "search":
       return <SearchIcon size={size} />;
+    case "booking":
+      return <CalendarIcon size={size} />;
     default:
       return <ArticlesIcon size={size} />;
   }
 }
 
 // ── SVG Icons ─────────────────────────────────────────────────────────────────
+
+function CalendarIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </svg>
+  );
+}
 
 function SearchIcon({ size = 18 }: { size?: number }) {
   return (

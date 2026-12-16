@@ -6,7 +6,14 @@ import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
 import { mediaImage } from "./lib/mediaImage.js";
 import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
-import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
+import {
+  bookingData,
+  calendarNames,
+  jsonScript,
+  productBuyData,
+  regionNames,
+  shopStrings,
+} from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
 import { navItems } from "./lib/navTree.js";
 import shopData from "./src/_data/shop.js";
@@ -176,6 +183,9 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("shopStrings", shopStrings);
   eleventyConfig.addFilter("moneyFormat", moneyFormat);
   eleventyConfig.addFilter("regionNames", regionNames);
+  // The booking block: {{ _productCtx | bookingData | jsonScript | safe }}
+  eleventyConfig.addFilter("bookingData", bookingData);
+  eleventyConfig.addFilter("calendarNames", calendarNames);
   eleventyConfig.addFilter("navItems", navItems);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   eleventyConfig.addFilter("searchIndex", searchIndex);
@@ -183,7 +193,15 @@ export default function (eleventyConfig) {
   // The import map of base.njk: module scripts import these plain URLs.
   eleventyConfig.addFilter("siteImportMap", (selling) => {
     const files = ["/site-assets/search-core.js"];
-    if (selling) files.push("/site-assets/shop-core.js");
+    // booking.js imports shop.js by its plain URL: mapping it to the hashed
+    // URL base.njk loads keeps one shop.js instance (one cart, one drawer).
+    if (selling) {
+      files.push(
+        "/site-assets/shop-core.js",
+        "/site-assets/shop.js",
+        "/site-assets/booking-core.js",
+      );
+    }
     return { imports: Object.fromEntries(files.map((f) => [f, assetUrl(f, assetsDir)])) };
   });
   // The search page's card template product (fields are __f<name>__ tokens).
@@ -195,7 +213,7 @@ export default function (eleventyConfig) {
   eleventyConfig.on("eleventy.after", async ({ directories }) => {
     const shop = await shopData();
     if (shop.selling) return;
-    for (const f of ["shop.js", "shop-core.js"]) {
+    for (const f of ["shop.js", "shop-core.js", "booking.js", "booking-core.js"]) {
       fs.rmSync(path.join(directories.output, "site-assets", f), { force: true });
     }
   });

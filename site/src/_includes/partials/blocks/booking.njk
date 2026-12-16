@@ -1,0 +1,59 @@
+{#
+  booking.njk — person, time zone, calendar, times and "Book" for a bookable
+  _productCtx. booking.js wires it (days and times from the shop API, the hold,
+  then the cart drawer). Renders nothing without a bookable product, or unless
+  the shop is selling; a product nobody can be booked with shows booking_error.
+  Config: elementId, customClass.
+  Mirrored by bookingHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
+#}
+{%- if _productCtx and not _productCtx.__tpl and shop.selling and _productCtx.booking -%}
+{%- set _bc = b.config or {} -%}
+{%- set _bs = i18n[lang] -%}
+{%- set _bd = _productCtx | bookingData -%}
+{%- set _bk = "bk-" + (b.id | string) -%}
+<div{% if _bc.elementId %} id="{{ _bc.elementId | escape }}"{% endif %} class="folio-booking{% if _bc.customClass %} {{ _bc.customClass | escape }}{% endif %}" data-booking>
+  {%- if not _bd or (_bd.choose_person and not _bd.people.length) or (not _bd.choose_person and not _bd.calendar_id) %}
+  <p class="folio-booking-status" data-error>{{ _bs.booking_error }}</p>
+  {%- else %}
+  {%- set _pr = _productCtx | productPrice(shop.currency, lang) %}
+  <script type="application/json" data-booking-data>{{ {
+    booking: _bd,
+    names: lang | calendarNames
+  } | jsonScript | safe }}</script>
+  <p class="folio-booking-intro">{{ _bs.booking_instruction }}</p>
+  {%- if _bd.choose_person %}
+  <div class="folio-booking-field">
+    <label for="{{ _bk | escape }}-person">{{ _bs.booking_person }}</label>
+    <select id="{{ _bk | escape }}-person" data-booking-person>
+      <option value="">{{ _bs.booking_person_placeholder }}</option>
+      {%- for p in _bd.people %}
+      <option value="{{ p.calendar_id }}">{{ p.name | escape }}{% if p.fee_minor > 0 %} (+{{ p.fee_minor | formatPrice(shop.currency, lang) }}){% endif %}</option>
+      {%- endfor %}
+    </select>
+  </div>
+  {%- endif %}
+  <div class="folio-booking-field">
+    <label for="{{ _bk | escape }}-tz">{{ _bs.booking_time_zone }}</label>
+    <select id="{{ _bk | escape }}-tz" data-booking-tz></select>
+  </div>
+  <div class="folio-booking-step" role="group" aria-label="{{ _bs.booking_date }}">
+    <p class="folio-booking-label">{{ _bs.booking_date }}</p>
+    <div class="folio-booking-cal" data-booking-calendar></div>
+  </div>
+  <div class="folio-booking-step" role="group" aria-label="{{ _bs.booking_time }}">
+    <p class="folio-booking-label">{{ _bs.booking_time }}</p>
+    <div class="folio-booking-times" data-booking-times></div>
+  </div>
+  <p class="folio-booking-price">
+    <span class="folio-booking-price-label">{{ _bs.booking_price }}</span>
+    <span data-booking-price>
+      {%- if _pr.from %}<span class="folio-buy-from">{{ _bs.product_price_from }}</span> {% endif -%}
+      {{- _pr.current -}}
+    </span>
+    {%- if _bd.duration_min %} <span class="folio-booking-duration">· {{ _bs.booking_duration | replace("{minutes}", _bd.duration_min) }}</span>{% endif %}
+  </p>
+  <button type="button" class="folio-btn folio-btn-primary" data-booking-book disabled>{{ _bs.booking_book }}</button>
+  <p class="folio-booking-status" data-booking-status aria-live="polite"></p>
+  {%- endif %}
+</div>
+{%- endif -%}

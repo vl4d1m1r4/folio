@@ -61,8 +61,18 @@ function money(minor, currency = cfg.currency) {
   }
 }
 
-/** Calls the shop API; rejects with {code, status, data} on an error. */
-async function api(method, path, body, extraHeaders) {
+/** The shop config from #folio-shop (lang, currency, money, strings), or null. */
+export function shopConfig() {
+  cfg ??= readConfig();
+  return cfg;
+}
+
+/**
+ * Calls the shop API; rejects with {code, status, data} on an error.
+ * Exported for booking.js.
+ */
+export async function api(method, path, body, extraHeaders) {
+  shopConfig();
   const sep = path.includes("?") ? "&" : "?";
   const res = await fetch(`${API}${path}${sep}lang=${encodeURIComponent(cfg.lang)}`, {
     method,
@@ -123,6 +133,24 @@ async function cartRequest(method, path, body) {
     else if (cartSeq.stale()) loadCart();
   }
   return next;
+}
+
+/**
+ * Holds a booking start as a cart line (POST /booking/hold, booking.js) and
+ * applies the cart it returns like any other cart change. Resolves with the
+ * hold response; errors (409 slot_taken carries fresh slots) are rethrown.
+ */
+export async function holdBooking(body) {
+  shopConfig();
+  const ticket = cartSeq.begin(true);
+  let res;
+  try {
+    res = await api("POST", "/booking/hold", body);
+  } finally {
+    if (cartSeq.end(ticket, true, !res || !res.cart)) setCart(res.cart);
+    else if (cartSeq.stale()) loadCart();
+  }
+  return res;
 }
 
 async function loadCart() {

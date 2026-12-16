@@ -58,6 +58,33 @@ export function regionNames(lang) {
   return out;
 }
 
+/**
+ * The booking block's data for a bookable product, or null. base_minor is the
+ * service's price (the first enabled variant, sale price if set); the person
+ * step adds each person's fee to it. Without the person step the product's
+ * summary price already includes its one calendar's fee, so fee_minor is the
+ * difference.
+ */
+export function bookingData(product) {
+  const b = product?.booking;
+  const v = product?.variants?.[0];
+  if (!b || !v) return null;
+  const base = v.sale_price_minor ?? v.price_minor;
+  return {
+    product: product.id,
+    duration_min: b.duration_min,
+    choose_person: !!b.choose_person,
+    calendar_id: b.choose_person ? null : (b.calendar_id ?? null),
+    people: (b.people ?? []).map((p) => ({
+      calendar_id: p.calendar_id,
+      name: p.name,
+      fee_minor: p.fee_minor ?? 0,
+    })),
+    base_minor: base,
+    fee_minor: b.choose_person ? 0 : Math.max(0, (product.price_min_minor ?? base) - base),
+  };
+}
+
 /** The buy block's data for a public product: options and enabled variants. */
 export function productBuyData(product) {
   return {
@@ -73,4 +100,33 @@ export function productBuyData(product) {
       sale_price_minor: v.sale_price_minor ?? null,
     })),
   };
+}
+
+/**
+ * Month and weekday names in lang for the booking calendar, from this (build)
+ * process's Intl: browsers may lack a locale's names (Chrome has none for
+ * "mk"). Weekdays run Monday first.
+ */
+export function calendarNames(lang) {
+  const fmt = (opts) => {
+    try {
+      return new Intl.DateTimeFormat(lang, { ...opts, timeZone: "UTC" });
+    } catch {
+      return new Intl.DateTimeFormat("en", { ...opts, timeZone: "UTC" });
+    }
+  };
+  const month = fmt({ month: "long" });
+  const short = fmt({ weekday: "short" });
+  const long = fmt({ weekday: "long" });
+  const months = [];
+  for (let m = 0; m < 12; m++) months.push(month.format(new Date(Date.UTC(2026, m, 1))));
+  const weekdays = [];
+  const weekdaysLong = [];
+  // 2024-01-01 was a Monday.
+  for (let d = 0; d < 7; d++) {
+    const dt = new Date(Date.UTC(2024, 0, 1 + d));
+    weekdays.push(short.format(dt));
+    weekdaysLong.push(long.format(dt));
+  }
+  return { months, weekdays, weekdays_long: weekdaysLong };
 }
