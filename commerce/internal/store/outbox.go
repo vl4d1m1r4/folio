@@ -16,19 +16,28 @@ type Event struct {
 	CreatedAt string `json:"created_at"`
 	// PreviousStatus is the status before a change; null for order.created.
 	PreviousStatus *string `json:"previous_status"`
-	Order          Order   `json:"order"`
+	// Reason says why a change happened when the system made it ("unpaid":
+	// cancelled for non-payment); empty otherwise.
+	Reason string `json:"reason,omitempty"`
+	Order  Order  `json:"order"`
 }
 
 // EnqueueEvent writes an outbox row for the order inside tx, due at once.
 // The payload carries the admin order as it is at enqueue time; an empty
 // previousStatus is sent as null.
 func EnqueueEvent(ctx context.Context, tx *sql.Tx, typ string, order Order, previousStatus string, at time.Time) error {
+	return enqueueEventReason(ctx, tx, typ, order, previousStatus, "", at)
+}
+
+// enqueueEventReason is EnqueueEvent with the event's Reason.
+func enqueueEventReason(ctx context.Context, tx *sql.Tx, typ string, order Order, previousStatus, reason string,
+	at time.Time) error {
 	id, err := newUUID()
 	if err != nil {
 		return err
 	}
 	ts := at.UTC().Format(time.RFC3339)
-	ev := Event{ID: id, Type: typ, CreatedAt: ts, Order: order}
+	ev := Event{ID: id, Type: typ, CreatedAt: ts, Reason: reason, Order: order}
 	if previousStatus != "" {
 		ev.PreviousStatus = &previousStatus
 	}

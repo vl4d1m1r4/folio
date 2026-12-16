@@ -1,0 +1,196 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"log"
+	"time"
+)
+
+// defaultBookingSweepInterval is how often BookingSweeper runs.
+const defaultBookingSweepInterval = time.Minute
+
+// unpaidReason is the order_events note and the event Reason of an order
+// cancelled because its payment did not arrive by pay_by.
+const unpaidReason = "unpaid"
+
+// ExpireBooking marks the held appointments whose hold ran out by now
+// expired (their cart lines stay; checkout may take a still-free time again),
+// then cancels each unpaid order awaiting fulfillment that has a pending
+// appointment whose pay_by is at or before now: the order is cancelled with
+// the note "unpaid", its appointments expire, its reserved stock is released
+// and an "order.cancelled" event with Reason "unpaid" is enqueued. The holds
+// and each order are their own write transaction. It returns how many holds
+// and orders it expired.
+//
+// Only orders awaiting fulfillment are cancelled: one already shipped or
+// completed cannot move to cancelled, so it is left to the admin.
+func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders int, err error) {
+	ts := utcString(now)
+	res, err := s.DB.ExecContext(ctx, `UPDATE appointments SET status = 'expired', updated_at = ?
+		WHERE status = 'held' AND hold_expires_at <= ?`, ts, ts)
+	if err != nil {
+		return 0, 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+	holds = int(n)
+
+	ids, err := dueUnpaidOrders(ctx, s.DB, ts)
+	if err != nil {
+		return holds, 0, err
+	}
+	for _, id := range ids {
+		done, err := s.expireUnpaidOrder(ctx, id, now)
+		if err != nil {
+			return holds, orders, err
+		}
+		if done {
+			orders++
+		}
+	}
+	return holds, orders, nil
+}
+
+// dueUnpaidOrders lists the orders ExpireBooking cancels at ts.
+func dueUnpaidOrders(ctx context.Context, q rowsQueryer, ts string) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT o.id FROM orders o
+		JOIN appointments a ON a.order_id = o.id
+		WHERE o.paid_at IS NULL AND o.status = ? AND a.status = 'pending' AND a.pay_by <= ?
+		ORDER BY o.id`, StatusAwaitingFulfillment, ts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// expireUnpaidOrder cancels one order for non-payment in its own write
+// transaction, re-checking inside it that the order is still due (a payment
+// may have come in since it was listed).
+func (s *Store) expireUnpaidOrder(ctx context.Context, id int64, now time.Time) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	o, err := loadOrder(ctx, tx, `id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	done, err := cancelIfUnpaid(ctx, tx, &o, now)
+	if err != nil || !done {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+// unpaidDue reports whether order o is cancelled for non-payment at now: it
+// is unpaid, awaiting fulfillment and has a pending appointment whose pay_by
+// is at or before now.
+func unpaidDue(o Order, now time.Time) bool {
+	if o.PaidAt != nil || o.Status != StatusAwaitingFulfillment {
+		return false
+	}
+	ts := utcString(now)
+	for _, l := range o.Lines {
+		if a := l.Appointment; a != nil && a.Status == "pending" && a.PayBy != nil && *a.PayBy <= ts {
+			return true
+		}
+	}
+	return false
+}
+
+// cancelIfUnpaid cancels *o for non-payment inside tx when unpaidDue says so,
+// and reloads *o. It releases the reserved stock, expires the appointments,
+// writes the order_events row (note "unpaid") and enqueues
+// order.status_changed and order.cancelled, both with Reason "unpaid".
+func cancelIfUnpaid(ctx context.Context, tx *sql.Tx, o *Order, now time.Time) (bool, error) {
+	if !unpaidDue(*o, now) {
+		return false, nil
+	}
+	ts := utcString(now)
+	from := o.Status
+	if err := moveStock(ctx, tx, *o, StatusCancelled); err != nil {
+		return false, err
+	}
+	if err := endAppointments(ctx, tx, o.ID, "expired", ts); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE orders SET status = ?, updated_at = ? WHERE id = ?`,
+		StatusCancelled, ts, o.ID); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO order_events (order_id, from_status, to_status, note, created_at)
+		VALUES (?, ?, ?, ?, ?)`, o.ID, from, StatusCancelled, unpaidReason, ts); err != nil {
+		return false, err
+	}
+	reloaded, err := loadOrder(ctx, tx, `id = ?`, o.ID)
+	if err != nil {
+		return false, err
+	}
+	*o = reloaded
+	for _, typ := range []string{"order.status_changed", "order.cancelled"} {
+		if err := enqueueEventReason(ctx, tx, typ, *o, from, unpaidReason, now); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// BookingSweeper expires run-out holds and unpaid orders once at start and
+// then every Interval.
+type BookingSweeper struct {
+	Store *Store
+	// Now is the clock (nil: time.Now); Interval is the period (0: 1 min).
+	Now      func() time.Time
+	Interval time.Duration
+	// After, if set, is called after each sweep (tests).
+	After func()
+}
+
+// Run sweeps until ctx is cancelled.
+func (w *BookingSweeper) Run(ctx context.Context) {
+	interval := w.Interval
+	if interval <= 0 {
+		interval = defaultBookingSweepInterval
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		w.RunOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// RunOnce expires what is due now. It logs counts only, never customer data.
+func (w *BookingSweeper) RunOnce(ctx context.Context) {
+	now := time.Now()
+	if w.Now != nil {
+		now = w.Now()
+	}
+	holds, orders, err := w.Store.ExpireBooking(ctx, now)
+	if err != nil && ctx.Err() == nil {
+		log.Printf("booking: expire: %v", err)
+	}
+	if holds > 0 || orders > 0 {
+		log.Printf("booking: expired %d holds, cancelled %d unpaid orders", holds, orders)
+	}
+	if w.After != nil {
+		w.After()
+	}
+}

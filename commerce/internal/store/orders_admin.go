@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"slices"
 	"strconv"
@@ -79,7 +80,8 @@ func (s *Store) OrderEvents(ctx context.Context, orderID int64) ([]OrderEvent, e
 
 // ChangeStatus moves the order to status `to` in one write transaction:
 //   - shipped commits the stock checkout reserved (on_hand and reserved drop);
-//   - cancelled releases it (reserved drops);
+//   - cancelled releases it (reserved drops) and cancels the order's live
+//     (held, pending or confirmed) appointments, which frees their time;
 //   - completed sets paid_at for a cash-on-delivery order.
 //
 // It writes an order_events row and an order.status_changed outbox row (plus
@@ -102,21 +104,11 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at 
 		return Order{}, &TransitionError{From: from, To: to}
 	}
 
-	for _, l := range o.Lines {
-		if l.ReservedQty == 0 || l.VariantID == 0 {
-			continue
-		}
-		// Clamped: an admin may have set on_hand below what is reserved.
-		var q string
-		switch to {
-		case StatusShipped:
-			q = `UPDATE stock SET on_hand = MAX(on_hand - ?1, 0), reserved = MAX(reserved - ?1, 0) WHERE variant_id = ?2`
-		case StatusCancelled:
-			q = `UPDATE stock SET reserved = MAX(reserved - ?1, 0) WHERE variant_id = ?2`
-		default:
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, q, l.ReservedQty, l.VariantID); err != nil {
+	if err := moveStock(ctx, tx, o, to); err != nil {
+		return Order{}, err
+	}
+	if to == StatusCancelled {
+		if err := endAppointments(ctx, tx, id, "cancelled", ts); err != nil {
 			return Order{}, err
 		}
 	}
@@ -149,6 +141,39 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at 
 		return Order{}, err
 	}
 	return o, nil
+}
+
+// moveStock applies a move of order o to status to to the stock checkout
+// reserved: shipping commits it (on_hand and reserved drop), cancelling
+// releases it (reserved drops); other moves leave it.
+func moveStock(ctx context.Context, tx *sql.Tx, o Order, to string) error {
+	for _, l := range o.Lines {
+		if l.ReservedQty == 0 || l.VariantID == 0 {
+			continue
+		}
+		// Clamped: an admin may have set on_hand below what is reserved.
+		var q string
+		switch to {
+		case StatusShipped:
+			q = `UPDATE stock SET on_hand = MAX(on_hand - ?1, 0), reserved = MAX(reserved - ?1, 0) WHERE variant_id = ?2`
+		case StatusCancelled:
+			q = `UPDATE stock SET reserved = MAX(reserved - ?1, 0) WHERE variant_id = ?2`
+		default:
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, q, l.ReservedQty, l.VariantID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// endAppointments moves the order's live (held, pending or confirmed)
+// appointments to status (cancelled or expired), so they stop blocking.
+func endAppointments(ctx context.Context, tx *sql.Tx, orderID int64, status, ts string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE appointments SET status = ?, updated_at = ?
+		WHERE order_id = ? AND status IN ('held', 'pending', 'confirmed')`, status, ts, orderID)
+	return err
 }
 
 // SetInternalNote replaces the order's internal note.

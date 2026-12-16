@@ -28,6 +28,7 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/admin/orders", h.listOrders)
 	g.GET("/admin/orders/:id", h.getOrder)
 	g.POST("/admin/orders/:id/status", h.setStatus)
+	g.POST("/admin/orders/:id/paid", h.markPaid)
 	g.PUT("/admin/orders/:id/note", h.setNote)
 
 	g.GET("/admin/settings", h.getSettings)
@@ -197,6 +198,24 @@ func (h adminHandler) setStatus(c echo.Context) error {
 		return respondError(c, http.StatusUnprocessableEntity, te.Error(), "invalid_transition")
 	case err != nil:
 		return internalError(c, "failed to change the status", err)
+	}
+	return h.respondOrder(c, o)
+}
+
+// markPaid — POST /internal/admin/orders/:id/paid records the payment of an
+// order (offline payment). A repeat returns the order unchanged; a payment
+// after the order was cancelled is flagged for review (payment_review).
+func (h adminHandler) markPaid(c echo.Context) error {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return respondError(c, http.StatusBadRequest, "invalid order id", "invalid_id")
+	}
+	o, err := h.st.MarkPaid(c.Request().Context(), id, clock(h.cfg))
+	if errors.Is(err, store.ErrNotFound) {
+		return respondError(c, http.StatusNotFound, "order not found", "not_found")
+	}
+	if err != nil {
+		return internalError(c, "failed to mark the order paid", err)
 	}
 	return h.respondOrder(c, o)
 }

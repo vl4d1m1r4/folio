@@ -395,10 +395,16 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 // as it is. An expired one (still held, or already marked expired) is taken
 // again only if its start is still one the public times query would offer,
 // leaving the appointment itself out of the busy time; otherwise, or for any
-// other status, the line's slot is taken (*SlotTakenError). A product that is
-// no longer bookable on the calendar is ErrUnavailable.
+// other status, the line's slot is taken (*SlotTakenError). A start that is
+// not after at is refused the same way, live hold or not (checkout answers
+// 409 slot_taken, so the buyer picks another time). A product that is no
+// longer bookable on the calendar is ErrUnavailable.
 func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time) error {
 	b := l.Booking
+	// A start that has come can no longer be bought, even under a live hold.
+	if !b.Start.After(at) {
+		return &SlotTakenError{LineID: l.LineID}
+	}
 	if !b.Live {
 		if b.Status != "held" && b.Status != "expired" {
 			return &SlotTakenError{LineID: l.LineID}

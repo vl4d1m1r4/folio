@@ -222,7 +222,8 @@ func existingHold(ctx context.Context, tx *sql.Tx, cartID int64, key string) (ke
 }
 
 // RemoveCartLine removes a cart line by id and, for a booking line, deletes
-// its appointment while it is still held (any other status is left alone),
+// its appointment while it is a hold that was never ordered (held, or
+// expired by the sweeper; anything else is left alone),
 // in one transaction. A line that is not in the cart is ErrNotInCart.
 func (s *Store) RemoveCartLine(ctx context.Context, cartID, lineID int64, at time.Time) error {
 	tx, err := s.DB.BeginTx(ctx, nil)
@@ -244,7 +245,10 @@ func (s *Store) RemoveCartLine(ctx context.Context, cartID, lineID int64, at tim
 		return err
 	}
 	if appt.Valid {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM appointments WHERE id = ? AND status = 'held'`, appt.Int64); err != nil {
+		// Only a hold that was never ordered (held, or expired by the
+		// sweeper) goes; an appointment with an order is never deleted.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM appointments WHERE id = ? AND order_id IS NULL
+			AND status IN ('held', 'expired')`, appt.Int64); err != nil {
 			return err
 		}
 	}

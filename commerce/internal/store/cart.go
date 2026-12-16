@@ -253,6 +253,9 @@ func cartLines(ctx context.Context, q rowsQueryer, cartID int64, at time.Time) (
 		if l.Booking, err = lineBooking(ctx, q, appts[i].Int64, at); err != nil {
 			return nil, err
 		}
+		// A booking line sells a time, not a unit: it is never stock-checked
+		// or reserved, even when its variant tracks stock.
+		l.Tracked, l.Stock = false, 0
 		if err := applyLiveFee(ctx, q, l); err != nil {
 			return nil, err
 		}

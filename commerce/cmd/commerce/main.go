@@ -45,6 +45,8 @@ func main() {
 	go w.Run(context.Background())
 	// Carts outlive their cookie by nothing: sweep them at start and hourly.
 	go (&store.CartSweeper{Store: st}).Run(context.Background())
+	// Run-out holds and unpaid bookings past pay_by: at start and every minute.
+	go (&store.BookingSweeper{Store: st}).Run(context.Background())
 	log.Printf("delivering order events to %s%s", folioURL, outbox.EventsPath)
 
 	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure})

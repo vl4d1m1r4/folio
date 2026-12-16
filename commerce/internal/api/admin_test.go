@@ -344,3 +344,46 @@ func TestZones_CountryInOneZoneOnly(t *testing.T) {
 	expectError(t, internal(t, e, http.MethodPut, "/internal/admin/zones/"+id,
 		map[string]any{"name": "Balkans", "countries": []string{"AL", "MK"}, "rate_minor": 25000, "sort": 1}), 422, "invalid_field")
 }
+
+func TestAdminMarkPaid(t *testing.T) {
+	e, st, now := clockedBookingApp(t)
+	ck, _ := holdLine(t, e, "2026-12-16T16:30:00Z", "mark-paid-key", nil)
+	rec := checkout(t, e, bookingCheckoutBody(150000), ck)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
+	}
+	var id int64
+	if err := st.DB.QueryRow(`SELECT id FROM orders`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Hour)
+	path := "/internal/admin/orders/" + strconv.FormatInt(id, 10) + "/paid"
+	type paidResp struct {
+		ID            int64   `json:"id"`
+		PaidAt        *string `json:"paid_at"`
+		PaymentReview bool    `json:"payment_review"`
+		Lines         []struct {
+			Appointment *struct {
+				Status string `json:"status"`
+			} `json:"appointment"`
+		} `json:"lines"`
+		Events []any `json:"events"`
+	}
+	rec = internal(t, e, http.MethodPost, path, nil)
+	r := decode[paidResp](t, rec.Body.Bytes())
+	if rec.Code != 200 || r.ID != id || r.PaidAt == nil || *r.PaidAt != "2026-12-01T10:00:00Z" || r.PaymentReview ||
+		len(r.Lines) != 1 || r.Lines[0].Appointment == nil || r.Lines[0].Appointment.Status != "confirmed" ||
+		r.Events == nil {
+		t.Fatalf("paid: %d %s", rec.Code, rec.Body)
+	}
+	*now = now.Add(time.Hour)
+	rec = internal(t, e, http.MethodPost, path, nil)
+	if r := decode[paidResp](t, rec.Body.Bytes()); rec.Code != 200 || *r.PaidAt != "2026-12-01T10:00:00Z" {
+		t.Fatalf("again: %d %s", rec.Code, rec.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM outbox WHERE type = 'order.paid'`); n != 1 {
+		t.Fatalf("order.paid events = %d", n)
+	}
+	expectError(t, internal(t, e, http.MethodPost, "/internal/admin/orders/999/paid", nil), 404, "not_found")
+	expectError(t, internal(t, e, http.MethodPost, "/internal/admin/orders/x/paid", nil), 400, "invalid_id")
+}
