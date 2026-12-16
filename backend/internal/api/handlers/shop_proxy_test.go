@@ -397,3 +397,32 @@ func TestSelling_FlagAndShopOpen(t *testing.T) {
 		}
 	}
 }
+
+// POST /shop/api/booking/hold gets the cart limiter (a hold can create a
+// cart); the booking GETs stay unlimited.
+func TestShopProxy_HoldIsRateLimited(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := echo.New()
+	admin := e.Group("/api/v1/admin")
+	cartLimit := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			return c.JSON(http.StatusTooManyRequests, map[string]string{"error": "limited"})
+		}
+	}
+	RegisterShopRoutes(e, admin, f.config(t), nil, nil, cartLimit)
+
+	rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/api/booking/hold", strings.NewReader("{}")))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("hold: status = %d, want 429 from the limiter", rec.Code)
+	}
+	for _, target := range []string{"/shop/api/booking/hold/", "/shop/api/booking/x/../hold"} {
+		if rec := serve(e, httptest.NewRequest(http.MethodPost, target, strings.NewReader("{}"))); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", target, rec.Code)
+		}
+	}
+	for _, target := range []string{"/shop/api/booking/times", "/shop/api/booking/days"} {
+		if rec := serve(e, httptest.NewRequest(http.MethodGet, target, nil)); rec.Code != http.StatusOK {
+			t.Errorf("GET %s: status = %d, want 200", target, rec.Code)
+		}
+	}
+}

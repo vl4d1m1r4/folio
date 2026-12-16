@@ -12,6 +12,7 @@ test("shopStrings keeps only the shop keys", () => {
       product_sold_out: "Sold out",
       product_choose_options: "Choose",
       product_back: "Back",
+      booking_book: "Book",
       contact_title: "Contact",
     }),
     {
@@ -21,6 +22,7 @@ test("shopStrings keeps only the shop keys", () => {
       shop_error_generic: "Oops",
       product_sold_out: "Sold out",
       product_choose_options: "Choose",
+      booking_book: "Book",
     },
   );
   assert.deepEqual(shopStrings(undefined), {});

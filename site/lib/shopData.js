@@ -3,7 +3,7 @@
  */
 
 /** ui_strings keys shop.js needs in the browser. */
-const SHOP_STRING_PREFIXES = ["cart_", "checkout_", "order_", "shop_error_"];
+const SHOP_STRING_PREFIXES = ["cart_", "checkout_", "order_", "shop_error_", "booking_"];
 const SHOP_STRING_KEYS = new Set(["product_sold_out", "product_choose_options"]);
 
 /** The shop.js subset of one language's ui strings. */

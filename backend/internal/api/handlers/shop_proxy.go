@@ -31,7 +31,8 @@ const (
 
 // RegisterShopRoutes mounts the commerce proxies: /shop/* on e (sameOrigin on
 // writes), POST /shop/api/cart/items with cartLimit as well (each add can
-// create a cart row), POST /shop/api/checkout with checkoutGuards as well,
+// create a cart row), POST /shop/api/booking/hold likewise (a hold can
+// create a cart), POST /shop/api/checkout with checkoutGuards as well,
 // and /shop/* on the admin group, which must already apply sameOrigin and
 // the JWT check. open (ShopOpen) runs first on every public route. A nil
 // open, sameOrigin or cartLimit is skipped (tests).
@@ -54,6 +55,7 @@ func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
 	}
 	shop := ShopProxy(cfg)
 	e.POST("/shop/api/cart/items", shop, with(cartLimit)...)
+	e.POST("/shop/api/booking/hold", shop, with(cartLimit)...)
 	e.POST("/shop/api/checkout", shop, with(checkoutGuards...)...)
 	e.Any("/shop/*", shop, base...)
 	admin.Any("/shop/*", AdminShopProxy(cfg))
