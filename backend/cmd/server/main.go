@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -240,6 +241,19 @@ func main() {
 	authH := handlers.NewAuthHandler(repo, jwtSecret)
 	publicH := handlers.NewPublicHandler(repo, cfg)
 	adminH := handlers.NewAdminHandler(repo, cfg, uploadDir)
+	if v := os.Getenv("STORAGE_QUOTA_MB"); v != "" {
+		mb, err := strconv.ParseInt(v, 10, 64)
+		switch {
+		case err != nil:
+			log.Printf("ignoring unparsable STORAGE_QUOTA_MB %q: %v", v, err)
+		case mb > 0:
+			files := []string{dbPath, dbPath + "-wal", dbPath + "-shm"}
+			if c := getEnv("COMMERCE_DB_PATH", ""); c != "" {
+				files = append(files, c, c+"-wal", c+"-shm")
+			}
+			adminH.SetStorageQuota(handlers.NewStorageQuota(mb<<20, files, uploadDir))
+		}
+	}
 	contactH := handlers.NewContactHandler(repo, emailSvc, contactEmail, cfg)
 	newsletterH := handlers.NewNewsletterHandler(repo)
 	settingsH := handlers.NewSettingsHandler(repo, emailProvider, emailConfigured, emailSvc)

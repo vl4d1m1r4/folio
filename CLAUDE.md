@@ -90,7 +90,7 @@ The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-script
 - Migrations are numbered SQL files in `internal/db/migrations/` (`004_*.sql`, …). They are embedded and applied automatically on `db.Open`.
 - Send responses through `respondError(c, code, msg)` / `msgResponse(c, code, msg)`, and paginate with `paginationParams(c)`.
 - Optimistic concurrency: article updates take `knownUpdatedAt`, and settings writes go through `SetSettingIfFresh`, which compares against `MAX(updated_at)`. Handlers turn `ErrStaleWrite` into a 409. See `repository_concurrency_test.go`.
-- Uploads are flat, UUID-named files in `$UPLOAD_DIR` with no subdirectories.
+- Uploads are flat, UUID-named files in `$UPLOAD_DIR` with no subdirectories. When `STORAGE_QUOTA_MB` is set, `UploadMedia` refuses uploads (413) once the database files plus `$UPLOAD_DIR` would exceed it (`storage_quota.go`; usage is cached for 60 s and invalidated on upload/delete).
 - Path resolution depends on the working directory. In dev the server runs from `backend/` and finds `../config.yaml` and `../site/build.sh`. In Docker, `CONFIG_PATH`, `SITE_BUILD_SCRIPT`, `ADMIN_DIST` and `SITE_DIST` are set explicitly.
 
 ## Admin conventions

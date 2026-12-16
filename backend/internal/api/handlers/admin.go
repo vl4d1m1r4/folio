@@ -29,7 +29,12 @@ type AdminHandler struct {
 	optimize imageOptimizer
 	// webp encodes generated thumbnails (cwebp in production).
 	webp media.WebPEncoder
+	// quota refuses uploads past the storage limit; nil means unlimited.
+	quota *storageQuota
 }
+
+// SetStorageQuota enables the storage limit for media uploads.
+func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.quota = q }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
@@ -367,6 +372,16 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
 	}
 
+	if h.quota != nil {
+		ok, err := h.quota.Allows(file.Size)
+		if err != nil {
+			// Never block an upload on a measuring failure.
+			log.Printf("[media] storage quota check failed, allowing upload: %v", err)
+		} else if !ok {
+			return respondError(c, http.StatusRequestEntityTooLarge, "Storage limit reached. Delete media or buy more storage.")
+		}
+	}
+
 	src, err := file.Open()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to open upload")
@@ -408,6 +423,9 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to record media")
 	}
 	mf.ID = id
+	if h.quota != nil {
+		h.quota.Invalidate()
+	}
 	return c.JSON(http.StatusCreated, mf)
 }
 
@@ -430,6 +448,9 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to delete media")
 	}
 	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
+	if h.quota != nil {
+		h.quota.Invalidate()
+	}
 	return c.NoContent(http.StatusNoContent)
 }
 
