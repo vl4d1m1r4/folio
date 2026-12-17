@@ -97,6 +97,7 @@ var ErrBadSignature = errors.New("payments: bad signature")
 
 var registry = map[string]Provider{
 	"cpay": CPay{},
+	"halk": Halk{},
 }
 
 // Get returns the provider with the given id.
