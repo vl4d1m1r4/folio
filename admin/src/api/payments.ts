@@ -1,4 +1,4 @@
-export type CardMode = "mock" | "test" | "live";
+export type CardMode = "mock" | "test" | "prod";
 
 export interface CardSettings {
   provider: string;

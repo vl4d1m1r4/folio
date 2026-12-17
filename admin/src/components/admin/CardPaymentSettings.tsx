@@ -16,7 +16,7 @@ const KEY = ["admin", "shop", "payments"];
 const MODE_LABELS: Record<string, string> = {
   mock: "Mock (testing, no real payments)",
   test: "Test",
-  live: "Live",
+  prod: "Live",
 };
 
 /** Card payments: the toggle and the provider details, saved on their own. */
@@ -61,8 +61,8 @@ export default function CardPaymentSettings() {
 
   const provider = data.providers.find((p) => p.id === form.settings.provider);
   const modes: CardMode[] = data.mock_available
-    ? ["mock", "test", "live"]
-    : ["test", "live"];
+    ? ["mock", "test", "prod"]
+    : ["test", "prod"];
   function patch(next: Partial<CardForm>) {
     setForm({ ...form!, ...next });
     setOk(false);
