@@ -240,6 +240,8 @@ type OrderSummary struct {
 	CreatedAt     string  `json:"created_at"`
 	PaidAt        *string `json:"paid_at"`
 	PaymentReview bool    `json:"payment_review"`
+	// AwaitingPayment: a card order the gateway has not confirmed yet.
+	AwaitingPayment bool `json:"awaiting_payment"`
 }
 
 // OrderFilter selects orders: Status exactly (empty: any); Q matches the
@@ -248,7 +250,11 @@ type OrderFilter struct {
 	Status      string
 	Q           string
 	Page, Limit int
+	// IncludeAwaitingPayment lists unpaid card orders, hidden by default.
+	IncludeAwaitingPayment bool
 }
+
+const awaitingPaymentSQL = `payment_method = 'card' AND paid_at IS NULL AND status = 'awaiting_fulfillment'`
 
 // ListOrders returns one page of matching orders, newest first, and how many
 // match in all.
@@ -257,21 +263,27 @@ type OrderFilter struct {
 // buyers' names are often Cyrillic.
 func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]OrderSummary, int, error) {
 	q := `SELECT id, number, status, buyer_name, email, total_minor, currency, payment_method, created_at,
-		paid_at, payment_review FROM orders`
+		paid_at, payment_review, (` + awaitingPaymentSQL + `) FROM orders`
 	var args []any
+	var conds []string
 	if f.Status != "" {
-		q += ` WHERE status = ?`
+		conds = append(conds, `status = ?`)
 		args = append(args, f.Status)
 	}
+	if !f.IncludeAwaitingPayment {
+		conds = append(conds, `NOT (`+awaitingPaymentSQL+`)`)
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = ` WHERE ` + strings.Join(conds, ` AND `)
+	}
+	q += where
 	q += ` ORDER BY id DESC`
 	offset := (f.Page - 1) * f.Limit
 	search := strings.TrimSpace(f.Q)
 	if search == "" {
 		var total int
-		cq := `SELECT COUNT(*) FROM orders`
-		if f.Status != "" {
-			cq += ` WHERE status = ?`
-		}
+		cq := `SELECT COUNT(*) FROM orders` + where
 		if err := s.DB.QueryRowContext(ctx, cq, args...).Scan(&total); err != nil {
 			return nil, 0, err
 		}
@@ -309,7 +321,7 @@ func (s *Store) scanSummaries(ctx context.Context, q string, args ...any) ([]Ord
 	for rows.Next() {
 		var o OrderSummary
 		if err := rows.Scan(&o.ID, &o.Number, &o.Status, &o.BuyerName, &o.Email, &o.TotalMinor, &o.Currency,
-			&o.PaymentMethod, &o.CreatedAt, &o.PaidAt, &o.PaymentReview); err != nil {
+			&o.PaymentMethod, &o.CreatedAt, &o.PaidAt, &o.PaymentReview, &o.AwaitingPayment); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

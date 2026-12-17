@@ -263,3 +263,52 @@ func TestCart_AddedAtUsesClock(t *testing.T) {
 		t.Fatalf("added_at %s / %s, created_at %s", a, b, created)
 	}
 }
+
+// Unpaid card orders awaiting the gateway stay out of the admin list unless
+// asked for; they are flagged when shown.
+func TestListOrders_HidesAwaitingCardPayment(t *testing.T) {
+	st := newStore(t)
+	seedShop(t, st, nil)
+	ctx := context.Background()
+	cod, err := st.PlaceOrder(ctx, newCart(t, st, map[int64]int{40: 1}), input(135000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	card, err := st.PlaceOrder(ctx, newCart(t, st, map[int64]int{40: 1}), input(135000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE orders SET payment_method = 'card', paid_at = NULL,
+		status = 'awaiting_fulfillment' WHERE id = ?`, card.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, total, err := st.ListOrders(ctx, store.OrderFilter{Page: 1, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 1 || len(rows) != 1 || rows[0].ID != cod.ID {
+		t.Fatalf("hidden: total %d rows %+v", total, rows)
+	}
+	rows, total, err = st.ListOrders(ctx, store.OrderFilter{Page: 1, Limit: 20, IncludeAwaitingPayment: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 || len(rows) != 2 {
+		t.Fatalf("shown: total %d rows %+v", total, rows)
+	}
+	for _, r := range rows {
+		if r.AwaitingPayment != (r.ID == card.ID) {
+			t.Fatalf("awaiting flag wrong: %+v", r)
+		}
+	}
+	// A search must hide them too.
+	rows, _, err = st.ListOrders(ctx, store.OrderFilter{Page: 1, Limit: 20, Q: "@"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if r.ID == card.ID {
+			t.Fatalf("search leaked awaiting order")
+		}
+	}
+}

@@ -1,3 +1,4 @@
+import type { CardPayments } from "./payments";
 import type {
   Article,
   Language,
@@ -378,12 +379,15 @@ export const adminApi = {
       status,
       q,
       page = 1,
+      awaitingPayment,
     }: {
       status?: OrderStatus | "";
       q?: string;
       page?: number;
+      awaitingPayment?: boolean;
     }) => {
       const qs = new URLSearchParams({ page: String(page) });
+      if (awaitingPayment) qs.set("awaiting_payment", "1");
       if (status) qs.set("status", status);
       if (q?.trim()) qs.set("q", q.trim());
       return request<PaginatedOrders>(shopPath(`orders?${qs}`), { auth: true });
@@ -405,6 +409,14 @@ export const adminApi = {
       request<Order>(shopPath(`orders/${id}/note`), {
         method: "PUT",
         body: JSON.stringify({ internal_note: note }),
+        auth: true,
+      }),
+    getPayments: () =>
+      request<CardPayments>(shopPath("payments"), { auth: true }),
+    putPayments: (body: unknown) =>
+      request<CardPayments>(shopPath("payments"), {
+        method: "PUT",
+        body: JSON.stringify(body),
         auth: true,
       }),
     getSettings: () =>

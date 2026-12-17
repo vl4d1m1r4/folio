@@ -1,3 +1,5 @@
+import type { PaymentAttempt } from "./payments";
+
 // ── Article ───────────────────────────────────────────────────────────────────
 
 export interface ArticleTranslation {
@@ -438,6 +440,8 @@ export interface OrderSummary {
   created_at: string;
   paid_at: string | null;
   payment_review: boolean;
+  /** A card order the gateway has not confirmed yet. */
+  awaiting_payment: boolean;
 }
 export interface PaginatedOrders {
   items: OrderSummary[];
@@ -509,6 +513,7 @@ export interface Order {
   /** False for orders of bookings only: they go to completed, not shipped. */
   needs_shipping: boolean;
   events: OrderEvent[];
+  attempts: PaymentAttempt[];
 }
 export interface CommerceSettings {
   shipping_vat_rate_bp: number;

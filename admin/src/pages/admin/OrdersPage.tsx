@@ -26,6 +26,7 @@ export default function OrdersPage() {
   const rawStatus = params.get("status");
   const status: OrderStatus | "" = isStatus(rawStatus) ? rawStatus : "";
   const q = params.get("q") ?? "";
+  const awaiting = params.get("awaiting") === "1";
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [search, setSearch] = useState(q);
 
@@ -36,7 +37,7 @@ export default function OrdersPage() {
   const lang =
     languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
 
-  const filters = { status, q, page };
+  const filters = { status, q, page, awaitingPayment: awaiting };
   const { data, isLoading, error } = useQuery({
     queryKey: ["admin", "shop", "orders", filters],
     queryFn: () => adminApi.shop.listOrders(filters),
@@ -46,11 +47,17 @@ export default function OrdersPage() {
   const totalPages = Math.ceil((data?.total ?? 0) / (data?.limit ?? 20));
 
   /** Updates the URL filters; any filter change goes back to page 1. */
-  function setFilters(next: { status?: string; q?: string; page?: number }) {
-    const merged = { status, q, page: 1, ...next };
+  function setFilters(next: {
+    status?: string;
+    q?: string;
+    page?: number;
+    awaiting?: boolean;
+  }) {
+    const merged = { status, q, page: 1, awaiting, ...next };
     const out = new URLSearchParams();
     if (merged.status) out.set("status", merged.status);
     if (merged.q) out.set("q", merged.q);
+    if (merged.awaiting) out.set("awaiting", "1");
     if (merged.page > 1) out.set("page", String(merged.page));
     setParams(out);
   }
@@ -76,6 +83,15 @@ export default function OrdersPage() {
             </option>
           ))}
         </select>
+        <label className="flex items-center gap-2 text-sm cursor-pointer">
+          <input
+            type="checkbox"
+            checked={awaiting}
+            onChange={(e) => setFilters({ awaiting: e.target.checked })}
+            className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          Show awaiting payment
+        </label>
         <form
           className="flex gap-2"
           onSubmit={(e) => {
@@ -179,6 +195,11 @@ export default function OrdersPage() {
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={o.status} />
+                    {o.awaiting_payment && (
+                      <span className="ml-2 inline-block px-2 py-0.5 rounded text-xs bg-(--color-bg) border border-(--color-border) text-(--color-muted)">
+                        Awaiting payment
+                      </span>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <PaymentBadge state={paymentState(o)} />

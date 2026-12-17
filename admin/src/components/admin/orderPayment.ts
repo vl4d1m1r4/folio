@@ -70,6 +70,7 @@ export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
 export function paymentLabel(method: string): string {
   if (method === "cod") return "Cash on delivery";
   if (method === "bank_transfer") return "Bank transfer";
+  if (method === "card") return "Card";
   return method;
 }
 

@@ -138,7 +138,8 @@ func (h adminHandler) listOrders(c echo.Context) error {
 	page := queryInt(c, "page", 1)
 	limit := min(queryInt(c, "limit", defaultPageSize), maxPageSize)
 	items, total, err := h.st.ListOrders(c.Request().Context(), store.OrderFilter{
-		Status: status, Q: c.QueryParam("q"), Page: page, Limit: limit})
+		Status: status, Q: c.QueryParam("q"), Page: page, Limit: limit,
+		IncludeAwaitingPayment: c.QueryParam("awaiting_payment") == "1"})
 	if err != nil {
 		return internalError(c, "failed to list orders", err)
 	}
@@ -148,7 +149,8 @@ func (h adminHandler) listOrders(c echo.Context) error {
 // adminOrder is the admin order (store.Order's JSON) plus its status history.
 type adminOrder struct {
 	store.Order
-	Events []store.OrderEvent `json:"events"`
+	Events   []store.OrderEvent `json:"events"`
+	Attempts []store.Attempt    `json:"attempts"`
 }
 
 // respondOrder answers 200 with the admin order and its events.
@@ -157,7 +159,11 @@ func (h adminHandler) respondOrder(c echo.Context, o store.Order) error {
 	if err != nil {
 		return internalError(c, "failed to load order", err)
 	}
-	return c.JSON(http.StatusOK, adminOrder{o, evs})
+	atts, err := h.st.Attempts(c.Request().Context(), o.ID)
+	if err != nil {
+		return internalError(c, "failed to load order", err)
+	}
+	return c.JSON(http.StatusOK, adminOrder{o, evs, atts})
 }
 
 // getOrder — GET /internal/admin/orders/:id

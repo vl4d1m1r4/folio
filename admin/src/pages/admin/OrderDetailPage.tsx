@@ -344,6 +344,35 @@ function OrderView({ order }: { order: Order }) {
                 </li>
               ))}
             </ol>
+            {order.attempts?.length > 0 && (
+              <>
+                <h3 className="text-sm font-semibold pt-2">Payment attempts</h3>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-(--color-muted)">
+                      <th className="pr-3 font-medium">Time</th>
+                      <th className="pr-3 font-medium">Provider</th>
+                      <th className="pr-3 font-medium">Mode</th>
+                      <th className="pr-3 font-medium">Status</th>
+                      <th className="font-medium">Bank ref</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {order.attempts.map((a) => (
+                      <tr key={a.id}>
+                        <td className="pr-3 whitespace-nowrap">
+                          {new Date(a.created_at).toLocaleString()}
+                        </td>
+                        <td className="pr-3">{a.provider}</td>
+                        <td className="pr-3">{a.mode}</td>
+                        <td className="pr-3">{a.status}</td>
+                        <td className="font-mono">{a.bank_ref || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </section>
         </div>
 
