@@ -391,6 +391,11 @@ export const adminApi = {
         body: JSON.stringify({ status, note }),
         auth: true,
       }),
+    markOrderPaid: (id: number) =>
+      request<Order>(shopPath(`orders/${id}/paid`), {
+        method: "POST",
+        auth: true,
+      }),
     setOrderNote: (id: number, note: string) =>
       request<Order>(shopPath(`orders/${id}/note`), {
         method: "PUT",
@@ -399,7 +404,10 @@ export const adminApi = {
       }),
     getSettings: () =>
       request<CommerceSettings>(shopPath("settings"), { auth: true }),
-    putSettings: (s: Pick<CommerceSettings, "shipping_vat_rate_bp" | "cod_enabled">) =>
+    putSettings: (s: Pick<
+        CommerceSettings,
+        "shipping_vat_rate_bp" | "cod_enabled" | "bank_transfer_enabled"
+      >) =>
       request<CommerceSettings>(shopPath("settings"), {
         method: "PUT",
         body: JSON.stringify(s),

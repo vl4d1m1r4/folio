@@ -3,10 +3,12 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type { OrderStatus } from "../../api/types";
+import { paymentState } from "../../components/admin/orderPayment";
 import { formatPrice } from "../../utils/price";
 import {
   EmailNotConfiguredBanner,
   STATUS_LABELS,
+  PaymentBadge,
   StatusBadge,
   paymentLabel,
 } from "../../components/admin/shopShared";
@@ -178,7 +180,12 @@ export default function OrdersPage() {
                   <td className="px-4 py-3">
                     <StatusBadge status={o.status} />
                   </td>
-                  <td className="px-4 py-3">{paymentLabel(o.payment_method)}</td>
+                  <td className="px-4 py-3">
+                    <PaymentBadge state={paymentState(o)} />
+                    <div className="text-xs text-(--color-muted) mt-1">
+                      {paymentLabel(o.payment_method)}
+                    </div>
+                  </td>
                 </tr>
               ))
             )}

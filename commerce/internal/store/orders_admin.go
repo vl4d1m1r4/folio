@@ -216,15 +216,17 @@ func (s *Store) SetInternalNote(ctx context.Context, id int64, note string, at t
 
 // OrderSummary is one row of the admin order list.
 type OrderSummary struct {
-	ID            int64  `json:"id"`
-	Number        int64  `json:"number"`
-	Status        string `json:"status"`
-	BuyerName     string `json:"buyer_name"`
-	Email         string `json:"email"`
-	TotalMinor    int64  `json:"total_minor"`
-	Currency      string `json:"currency"`
-	PaymentMethod string `json:"payment_method"`
-	CreatedAt     string `json:"created_at"`
+	ID            int64   `json:"id"`
+	Number        int64   `json:"number"`
+	Status        string  `json:"status"`
+	BuyerName     string  `json:"buyer_name"`
+	Email         string  `json:"email"`
+	TotalMinor    int64   `json:"total_minor"`
+	Currency      string  `json:"currency"`
+	PaymentMethod string  `json:"payment_method"`
+	CreatedAt     string  `json:"created_at"`
+	PaidAt        *string `json:"paid_at"`
+	PaymentReview bool    `json:"payment_review"`
 }
 
 // OrderFilter selects orders: Status exactly (empty: any); Q matches the
@@ -241,8 +243,8 @@ type OrderFilter struct {
 // The search runs in Go: SQLite's lower() and LIKE fold ASCII only, and the
 // buyers' names are often Cyrillic.
 func (s *Store) ListOrders(ctx context.Context, f OrderFilter) ([]OrderSummary, int, error) {
-	q := `SELECT id, number, status, buyer_name, email, total_minor, currency, payment_method, created_at
-		FROM orders`
+	q := `SELECT id, number, status, buyer_name, email, total_minor, currency, payment_method, created_at,
+		paid_at, payment_review FROM orders`
 	var args []any
 	if f.Status != "" {
 		q += ` WHERE status = ?`
@@ -294,7 +296,7 @@ func (s *Store) scanSummaries(ctx context.Context, q string, args ...any) ([]Ord
 	for rows.Next() {
 		var o OrderSummary
 		if err := rows.Scan(&o.ID, &o.Number, &o.Status, &o.BuyerName, &o.Email, &o.TotalMinor, &o.Currency,
-			&o.PaymentMethod, &o.CreatedAt); err != nil {
+			&o.PaymentMethod, &o.CreatedAt, &o.PaidAt, &o.PaymentReview); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

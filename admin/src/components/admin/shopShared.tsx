@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, api } from "../../api/client";
 import type { OrderStatus } from "../../api/types";
+import { PAYMENT_STATE_LABELS, type PaymentState } from "./orderPayment";
 
 /** Admin (English) labels of the order statuses, in lifecycle order. */
 export const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -31,10 +32,25 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
   );
 }
 
-/** "cod" → "Cash on delivery"; other methods are shown as stored. */
-export function paymentLabel(method: string): string {
-  return method === "cod" ? "Cash on delivery" : method;
+const PAYMENT_COLOR: Record<PaymentState, string> = {
+  paid: "var(--color-success)",
+  unpaid: "var(--color-warning)",
+  review: "var(--color-destructive)",
+};
+
+export function PaymentBadge({ state }: { state: PaymentState }) {
+  const color = PAYMENT_COLOR[state];
+  return (
+    <span
+      className="inline-block text-xs px-2 py-0.5 rounded-full border whitespace-nowrap"
+      style={{ color, borderColor: color }}
+    >
+      {PAYMENT_STATE_LABELS[state]}
+    </span>
+  );
 }
+
+export { paymentLabel } from "./orderPayment";
 
 /** Public /config/shop, shared under the ["shopConfig"] key. */
 export function useShopConfig() {

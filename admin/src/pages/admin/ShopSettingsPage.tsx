@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { adminApi } from "../../api/client";
-import type { ShippingZone, ShopSettings } from "../../api/types";
+import { adminApi, ApiError } from "../../api/client";
+import type { BookingSettings, ShippingZone, ShopSettings } from "../../api/types";
 import {
   formatPrice,
   parsePriceInput,
   priceToInput,
   VAT_OPTIONS,
 } from "../../utils/price";
+import { timeZones } from "../../components/admin/booking/timeZones";
 import {
   EmailNotConfiguredBanner,
   WarningNotice,
@@ -63,6 +64,7 @@ export default function ShopSettingsPage() {
       )}
       <OwnerEmailSection />
       <CheckoutSection />
+      <BookingSection />
       <ZonesSection currency={currency} />
       <ResyncSection />
     </div>
@@ -153,16 +155,22 @@ function CheckoutSection() {
   });
   const [vat, setVat] = useState(1800);
   const [cod, setCod] = useState(true);
+  const [bank, setBank] = useState(false);
   useEffect(() => {
     if (!data) return;
     setVat(data.shipping_vat_rate_bp);
     setCod(data.cod_enabled);
+    setBank(!!data.bank_transfer_enabled);
   }, [data]);
   const [ok, setOk] = useState(false);
 
   const mutation = useMutation({
     mutationFn: () =>
-      adminApi.shop.putSettings({ shipping_vat_rate_bp: vat, cod_enabled: cod }),
+      adminApi.shop.putSettings({
+        shipping_vat_rate_bp: vat,
+        cod_enabled: cod,
+        bank_transfer_enabled: bank,
+      }),
     onMutate: () => setOk(false),
     onSuccess: (s) => {
       qc.setQueryData(["admin", "shop", "settings"], s);
@@ -170,7 +178,10 @@ function CheckoutSection() {
     },
   });
   const dirty =
-    !!data && (vat !== data.shipping_vat_rate_bp || cod !== data.cod_enabled);
+    !!data &&
+    (vat !== data.shipping_vat_rate_bp ||
+      cod !== data.cod_enabled ||
+      bank !== !!data.bank_transfer_enabled);
   // A stored rate outside the presets still shows as an option.
   const vatOptions = VAT_OPTIONS.some((o) => o.bp === vat)
     ? VAT_OPTIONS
@@ -227,6 +238,22 @@ function CheckoutSection() {
         />
         <span className="text-sm">Cash on delivery</span>
       </label>
+      <label className="flex items-center gap-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={bank}
+          disabled={!data}
+          onChange={(e) => {
+            setBank(e.target.checked);
+            setOk(false);
+          }}
+          className="h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+        />
+        <span className="text-sm">
+          Bank transfer (the only method for appointments; you mark orders
+          paid by hand)
+        </span>
+      </label>
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -240,6 +267,153 @@ function CheckoutSection() {
         {mutation.error && (
           <span role="alert" className="text-sm text-(--color-destructive)">
             {mutation.error.message}
+          </span>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// ── Booking settings (commerce) ───────────────────────────────────────────────
+
+const BOOKING_FIELDS: {
+  key: keyof BookingSettings;
+  label: string;
+  hint: string;
+}[] = [
+  { key: "hold_minutes", label: "Hold time (minutes)", hint: "How long a chosen time is kept while the buyer checks out." },
+  { key: "unpaid_limit_hours", label: "Payment window (hours)", hint: "Unpaid bookings are cancelled after this, or at their start if sooner." },
+  { key: "min_notice_minutes", label: "Minimum notice (minutes)", hint: "The earliest bookable time is this far from now." },
+  { key: "max_advance_days", label: "Book at most (days ahead)", hint: "" },
+];
+
+function BookingSection() {
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["admin", "shop", "booking-settings"],
+    queryFn: adminApi.getBookingSettings,
+  });
+  const [draft, setDraft] = useState<BookingSettings | null>(null);
+  useEffect(() => {
+    if (data) setDraft(data);
+  }, [data]);
+  const [ok, setOk] = useState(false);
+
+  const mutation = useMutation({
+    mutationFn: (b: BookingSettings) => adminApi.putBookingSettings(b),
+    onMutate: () => setOk(false),
+    onSuccess: (s) => {
+      qc.setQueryData(["admin", "shop", "booking-settings"], s);
+      setOk(true);
+    },
+  });
+  const err = mutation.error;
+  const badField =
+    err instanceof ApiError
+      ? (err.body as { field?: string } | null)?.field
+      : undefined;
+  const set = (patch: Partial<BookingSettings>) => {
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+    setOk(false);
+  };
+  const dirty = !!data && !!draft && JSON.stringify(data) !== JSON.stringify(draft);
+  const zones = timeZones();
+  const fieldCls = (k: string) =>
+    `${inputCls} w-full ${badField === k ? "border-(--color-destructive)" : ""}`;
+
+  return (
+    <section className={sectionCls}>
+      <div>
+        <h2 className="font-semibold">Booking</h2>
+        <p className="text-xs text-(--color-muted) mt-1">
+          Settings for appointments sold through the shop.
+        </p>
+      </div>
+      {draft && (
+        <div className="grid sm:grid-cols-2 gap-4">
+          {BOOKING_FIELDS.map((f) => (
+            <div key={f.key}>
+              <label className="block text-sm font-medium mb-1" htmlFor={`bk-${f.key}`}>
+                {f.label}
+              </label>
+              <input
+                id={`bk-${f.key}`}
+                type="number"
+                min={0}
+                step={1}
+                value={draft[f.key] as number}
+                onChange={(e) =>
+                  set({ [f.key]: e.target.value === "" ? 0 : Number(e.target.value) })
+                }
+                className={fieldCls(f.key)}
+              />
+              {f.hint && (
+                <p className="text-xs text-(--color-muted) mt-1">{f.hint}</p>
+              )}
+            </div>
+          ))}
+          <div>
+            <label className="block text-sm font-medium mb-1" htmlFor="bk-afternoon">
+              Afternoon starts at
+            </label>
+            <input
+              id="bk-afternoon"
+              type="time"
+              value={draft.afternoon_from}
+              onChange={(e) => set({ afternoon_from: e.target.value })}
+              className={fieldCls("afternoon_from")}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-1" htmlFor="bk-evening">
+              Evening starts at
+            </label>
+            <input
+              id="bk-evening"
+              type="time"
+              value={draft.evening_from}
+              onChange={(e) => set({ evening_from: e.target.value })}
+              className={fieldCls("evening_from")}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="block text-sm font-medium mb-1" htmlFor="bk-zone">
+              Display time zone
+            </label>
+            <select
+              id="bk-zone"
+              value={draft.display_time_zone}
+              onChange={(e) => set({ display_time_zone: e.target.value })}
+              className={fieldCls("display_time_zone")}
+            >
+              {(zones.includes(draft.display_time_zone)
+                ? zones
+                : [draft.display_time_zone, ...zones]
+              ).map((z) => (
+                <option key={z} value={z}>
+                  {z}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-(--color-muted) mt-1">
+              Shown to buyers until they pick their own.
+            </p>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => draft && mutation.mutate(draft)}
+          disabled={!dirty || mutation.isPending}
+          className="px-4 py-2 rounded text-sm btn-accent disabled:opacity-50"
+        >
+          {mutation.isPending ? "Saving…" : "Save"}
+        </button>
+        {ok && <span className="text-sm text-(--color-success)">Saved ✓</span>}
+        {err && (
+          <span role="alert" className="text-sm text-(--color-destructive)">
+            {err.message}
           </span>
         )}
       </div>

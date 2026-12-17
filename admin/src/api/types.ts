@@ -435,6 +435,8 @@ export interface OrderSummary {
   currency: string;
   payment_method: string;
   created_at: string;
+  paid_at: string | null;
+  payment_review: boolean;
 }
 export interface PaginatedOrders {
   items: OrderSummary[];
@@ -452,6 +454,21 @@ export interface OrderLine {
   vat_minor: number;
   variant_id: number;
   product_id: number;
+  appointment?: OrderAppointment | null;
+}
+export interface OrderAppointment {
+  id: number;
+  calendar_id: number;
+  start_utc: string;
+  end_utc: string;
+  calendar_tz: string;
+  buyer_tz: string;
+  duration_min: number;
+  base_minor: number;
+  fee_minor: number;
+  status: string;
+  pay_by: string | null;
+  needs_review: string;
 }
 export interface OrderEvent {
   from_status: OrderStatus | null;
@@ -486,11 +503,16 @@ export interface Order {
   total_minor: number;
   internal_note: string;
   paid_at: string | null;
+  /** A payment came in after the order was cancelled. */
+  payment_review: boolean;
+  /** False for orders of bookings only: they go to completed, not shipped. */
+  needs_shipping: boolean;
   events: OrderEvent[];
 }
 export interface CommerceSettings {
   shipping_vat_rate_bp: number;
   cod_enabled: boolean;
+  bank_transfer_enabled: boolean;
   /** Read-only: comes from Folio's shop.currency. */
   currency: string;
 }
