@@ -53,6 +53,15 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 			errs = append(errs, ctx.Err())
 			break
 		}
+		// A card payment the buyer never came back from is asked of the
+		// bank first (outside the write transaction).
+		if ok, err := s.reconcileBeforeExpiry(ctx, id, now); err != nil || !ok {
+			if err != nil {
+				log.Printf("booking: reconcile order %d: %v", id, err)
+				errs = append(errs, fmt.Errorf("order %d: %w", id, err))
+			}
+			continue
+		}
 		done, err := s.expireUnpaidOrder(ctx, id, now)
 		if err != nil {
 			log.Printf("booking: expire order %d: %v", id, err)
@@ -197,7 +206,13 @@ type BookingSweeper struct {
 	Interval time.Duration
 	// After, if set, is called after each sweep (tests).
 	After func()
+
+	lastReconcile time.Time
 }
+
+// reconcileInterval is how often the sweeper asks the bank about the
+// unresolved card payments.
+const reconcileInterval = 10 * time.Minute
 
 // Run sweeps until ctx is cancelled.
 func (w *BookingSweeper) Run(ctx context.Context) {
@@ -229,6 +244,14 @@ func (w *BookingSweeper) RunOnce(ctx context.Context) {
 	}
 	if holds > 0 || orders > 0 {
 		log.Printf("booking: expired %d holds, cancelled %d unpaid orders", holds, orders)
+	}
+	if w.lastReconcile.IsZero() || now.Sub(w.lastReconcile) >= reconcileInterval {
+		w.lastReconcile = now
+		if n, err := w.Store.ReconcileUnresolved(ctx, now); err != nil && ctx.Err() == nil {
+			log.Printf("payments: reconcile: %v", err)
+		} else if n > 0 {
+			log.Printf("payments: resolved %d card payments with the bank", n)
+		}
 	}
 	if w.After != nil {
 		w.After()

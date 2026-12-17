@@ -41,6 +41,13 @@ func loadAttempt(ctx context.Context, q rowsQueryer, ref string) (Attempt, error
 // failed or unresolved result updates a pending attempt only (failed also an
 // unresolved one).
 func (s *Store) ApplyPaymentResult(ctx context.Context, r payments.Result, at time.Time) (Order, error) {
+	return s.applyPaymentResult(ctx, r, at, false)
+}
+
+// applyPaymentResult is ApplyPaymentResult. With inTime (a status query of
+// an order not yet cancelled: the bank took the money while the order was
+// payable), a success pays the order even past its pay_by.
+func (s *Store) applyPaymentResult(ctx context.Context, r payments.Result, at time.Time, inTime bool) (Order, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Order{}, err
@@ -61,7 +68,7 @@ func (s *Store) ApplyPaymentResult(ctx context.Context, r payments.Result, at ti
 				updated_at = ? WHERE id = ?`, r.BankRef, ts, a.ID); err != nil {
 				return Order{}, err
 			}
-			o, err := markPaidTx(ctx, tx, a.OrderID, at)
+			o, err := markPaidTx(ctx, tx, a.OrderID, at, inTime)
 			if err != nil {
 				return Order{}, err
 			}

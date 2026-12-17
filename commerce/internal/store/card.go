@@ -167,9 +167,8 @@ func (s *Store) CardSecret(ctx context.Context, provider string, mode payments.M
 }
 
 // SaveCardConfig writes the card switch, provider settings and payment
-// window. A nil secret, or one whose values are all empty, keeps the stored
-// credentials of that provider and mode; otherwise the non-empty values
-// replace them.
+// window. The secret is merged per field into the stored credentials of that
+// provider and mode: a missing or blank field keeps its stored value.
 func (s *Store) SaveCardConfig(ctx context.Context, enabled bool, set payments.Settings, windowMin int, secret payments.Secret) error {
 	raw, err := json.Marshal(set)
 	if err != nil {
@@ -190,13 +189,30 @@ func (s *Store) SaveCardConfig(ctx context.Context, enabled bool, set payments.S
 			return err
 		}
 	}
-	keep := payments.Secret{}
+	changed := payments.Secret{}
 	for k, v := range secret {
 		if v != "" {
-			keep[k] = v
+			changed[k] = v
 		}
 	}
-	if len(keep) > 0 && set.Provider != "" {
+	if len(changed) > 0 && set.Provider != "" {
+		// Merge per field: a blank field keeps its stored value. Stored
+		// values that can no longer be decrypted are dropped.
+		keep := payments.Secret{}
+		var blob []byte
+		err := tx.QueryRowContext(ctx, `SELECT ciphertext FROM payment_secrets WHERE provider = ? AND mode = ?`,
+			set.Provider, string(set.Mode)).Scan(&blob)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil {
+			if old, err := s.openSecret(set.Provider, set.Mode, blob); err == nil {
+				keep = old
+			}
+		}
+		for k, v := range changed {
+			keep[k] = v
+		}
 		plain, err := json.Marshal(keep)
 		if err != nil {
 			return err

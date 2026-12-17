@@ -16,15 +16,18 @@ type paymentProviderInfo struct {
 }
 
 type adminPayments struct {
-	Enabled          bool                  `json:"enabled"`
-	Settings         payments.Settings     `json:"settings"`
-	WindowMinutes    int                   `json:"window_minutes"`
-	SecretSet        bool                  `json:"secret_set"`
-	SecretUnreadable bool                  `json:"secret_unreadable"`
-	Ready            bool                  `json:"ready"`
-	NotReadyReason   string                `json:"not_ready_reason"`
-	MockAvailable    bool                  `json:"mock_available"`
-	Providers        []paymentProviderInfo `json:"providers"`
+	Enabled          bool              `json:"enabled"`
+	Settings         payments.Settings `json:"settings"`
+	WindowMinutes    int               `json:"window_minutes"`
+	SecretSet        bool              `json:"secret_set"`
+	SecretUnreadable bool              `json:"secret_unreadable"`
+	Ready            bool              `json:"ready"`
+	NotReadyReason   string            `json:"not_ready_reason"`
+	MockAvailable    bool              `json:"mock_available"`
+	// StatusQuery: the provider can ask the bank for a payment's status
+	// with the stored credentials.
+	StatusQuery bool                  `json:"status_query"`
+	Providers   []paymentProviderInfo `json:"providers"`
 }
 
 func (h adminHandler) paymentsView(c echo.Context) (adminPayments, error) {
@@ -43,6 +46,7 @@ func (h adminHandler) paymentsView(c echo.Context) (adminPayments, error) {
 		Ready: cfg.Ready, NotReadyReason: cfg.NotReadyReason, MockAvailable: h.st.MockAllowed,
 		Providers: []paymentProviderInfo{},
 	}
+	out.StatusQuery = h.st.StatusQueryReady(ctx, cfg.Settings)
 	for _, id := range payments.IDs() {
 		p, _ := payments.Get(id)
 		out.Providers = append(out.Providers, paymentProviderInfo{id, p.SecretFields(), p.Currencies()})

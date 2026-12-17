@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 
 	"folio-commerce/internal/payments"
@@ -18,6 +19,8 @@ type Store struct {
 	// the bank sends buyers and pushes back. Live card payments need an
 	// https address the bank can reach.
 	PublicURL string
+	// StatusQuery, if set, replaces QueryAttempt's bank query (tests).
+	StatusQuery func(ctx context.Context, a Attempt) (payments.Result, error)
 }
 
 func New(db *sql.DB) *Store { return &Store{DB: db} }

@@ -24,7 +24,7 @@ func (s *Store) MarkPaid(ctx context.Context, orderID int64, at time.Time) (Orde
 		return Order{}, err
 	}
 	defer tx.Rollback()
-	o, err := markPaidTx(ctx, tx, orderID, at)
+	o, err := markPaidTx(ctx, tx, orderID, at, false)
 	if err != nil {
 		return Order{}, err
 	}
@@ -42,7 +42,7 @@ func (s *Store) MarkPaid(ctx context.Context, orderID int64, at time.Time) (Orde
 // markPaidTx is MarkPaid inside tx. For a card order that is not cancelled
 // it also enqueues "order.created" (held back at checkout) before
 // "order.paid", and empties the cart still paying it.
-func markPaidTx(ctx context.Context, tx *sql.Tx, orderID int64, at time.Time) (Order, error) {
+func markPaidTx(ctx context.Context, tx *sql.Tx, orderID int64, at time.Time, inTime bool) (Order, error) {
 	ts := utcString(at)
 	o, err := loadOrder(ctx, tx, `id = ?`, orderID)
 	if err != nil {
@@ -51,8 +51,10 @@ func markPaidTx(ctx context.Context, tx *sql.Tx, orderID int64, at time.Time) (O
 	if o.PaidAt != nil {
 		return o, nil
 	}
-	if _, err := cancelIfUnpaid(ctx, tx, &o, at); err != nil {
-		return Order{}, err
+	if !inTime {
+		if _, err := cancelIfUnpaid(ctx, tx, &o, at); err != nil {
+			return Order{}, err
+		}
 	}
 
 	event := "order.paid"

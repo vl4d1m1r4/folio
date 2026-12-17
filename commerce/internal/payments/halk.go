@@ -32,7 +32,7 @@ var halkNumeric = map[string]string{"MKD": "807", "EUR": "978", "USD": "840"}
 type Halk struct{}
 
 func (Halk) ID() string             { return "halk" }
-func (Halk) SecretFields() []string { return []string{"store_key"} }
+func (Halk) SecretFields() []string { return []string{"store_key", "api_username", "api_password"} }
 func (Halk) Currencies() []string   { return []string{"MKD", "EUR", "USD"} }
 
 func (Halk) ValidateSettings(s Settings) error {
@@ -50,6 +50,9 @@ func (Halk) ValidateSettings(s Settings) error {
 		if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil || u.Fragment != "" {
 			return errors.New("payments: invalid checkout url")
 		}
+	}
+	if s.APIURL != "" && !validHalkAPIURL(s.APIURL) {
+		return errors.New("payments: invalid api url")
 	}
 	if s.Mode == ModeProd && s.CheckoutURL == "" {
 		return errors.New("payments: halk production needs a checkout url")

@@ -31,9 +31,11 @@ type Settings struct {
 	MerchantID   string `json:"merchant_id"`
 	MerchantName string `json:"merchant_name"`
 	CheckoutURL  string `json:"checkout_url,omitempty"` // override
+	APIURL       string `json:"api_url,omitempty"`      // halk status API; required in production
 }
 
-// Secret holds the write-only credentials: cpay {"checksum_key"}, halk {"store_key"}.
+// Secret holds the write-only credentials: cpay {"checksum_key"}, halk {"store_key"}
+// plus the optional "api_username" and "api_password" of its status API.
 type Secret map[string]string
 
 // Checkout is what a provider needs to build the payment form.

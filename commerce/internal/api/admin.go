@@ -29,6 +29,7 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/admin/orders/:id", h.getOrder)
 	g.POST("/admin/orders/:id/status", h.setStatus)
 	g.POST("/admin/orders/:id/paid", h.markPaid)
+	g.POST("/admin/orders/:id/check-payment", h.checkPayment)
 	g.PUT("/admin/orders/:id/note", h.setNote)
 
 	g.GET("/admin/settings", h.getSettings)
@@ -228,6 +229,30 @@ func (h adminHandler) markPaid(c echo.Context) error {
 	}
 	if err != nil {
 		return internalError(c, "failed to mark the order paid", err)
+	}
+	return h.respondOrder(c, o)
+}
+
+// checkPayment — POST /internal/admin/orders/:id/check-payment asks the bank
+// about the order's card payment attempts and records the answers. 409
+// not_supported when the provider cannot query (or has no API
+// credentials), 502 query_failed when the bank did not answer.
+func (h adminHandler) checkPayment(c echo.Context) error {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return respondError(c, http.StatusBadRequest, "invalid order id", "invalid_id")
+	}
+	o, err := h.st.CheckPayment(c.Request().Context(), id, clock(h.cfg))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return respondError(c, http.StatusNotFound, "order not found", "not_found")
+	case errors.Is(err, store.ErrQueryUnsupported):
+		return respondError(c, http.StatusConflict, err.Error(), "not_supported")
+	case errors.Is(err, store.ErrQueryFailed):
+		c.Logger().Warnf("check payment of order %d: %v", id, err)
+		return respondError(c, http.StatusBadGateway, store.ErrQueryFailed.Error(), "query_failed")
+	case err != nil:
+		return internalError(c, "failed to check the payment", err)
 	}
 	return h.respondOrder(c, o)
 }

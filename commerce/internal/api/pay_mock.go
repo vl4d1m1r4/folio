@@ -109,6 +109,12 @@ func (h payHandler) mock(c echo.Context) error {
 	if err != nil {
 		return badCallback(c)
 	}
+	// Record the choice so a status query finds it even if the return
+	// below never reaches the shop.
+	if err := h.st.RecordMockOutcome(ctx, a.Reference, action == "approve"); err != nil {
+		c.Logger().Errorf("pay mock: record outcome: %v", err)
+		return c.String(http.StatusInternalServerError, "Internal error.")
+	}
 	keys := mockReturnURLs[prov.ID()]
 	target := fields[keys[0]]
 	if action == "decline" {
