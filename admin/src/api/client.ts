@@ -23,6 +23,11 @@ import type {
   Staff,
   BookingSettings,
   CalendarRule,
+  AppointmentDetail,
+  AppointmentFilters,
+  BookingDay,
+  NewAppointmentInput,
+  PaginatedAppointments,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -446,6 +451,77 @@ export const adminApi = {
         body: JSON.stringify(s),
         auth: true,
       }),
+    listAppointments: (f: AppointmentFilters) => {
+      const qs = new URLSearchParams({ page: String(f.page ?? 1) });
+      if (f.from) qs.set("from", f.from);
+      if (f.to) qs.set("to", f.to);
+      if (f.product_id) qs.set("product_id", String(f.product_id));
+      if (f.calendar_id) qs.set("calendar_id", String(f.calendar_id));
+      if (f.status) qs.set("status", f.status);
+      if (f.review) qs.set("review", "1");
+      if (f.sort) qs.set("sort", f.sort);
+      return request<PaginatedAppointments>(
+        shopPath(`booking/appointments?${qs}`),
+        { auth: true },
+      );
+    },
+    getAppointment: (id: number) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}`), {
+        auth: true,
+      }),
+    createAppointment: (b: NewAppointmentInput) =>
+      request<AppointmentDetail>(shopPath("booking/appointments"), {
+        method: "POST",
+        body: JSON.stringify(b),
+        auth: true,
+      }),
+    moveAppointment: (id: number, startUtc: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/move`), {
+        method: "POST",
+        body: JSON.stringify({ start_utc: startUtc }),
+        auth: true,
+      }),
+    cancelAppointment: (id: number, note: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/cancel`), {
+        method: "POST",
+        body: JSON.stringify({ note }),
+        auth: true,
+      }),
+    completeAppointment: (id: number) =>
+      request<AppointmentDetail>(
+        shopPath(`booking/appointments/${id}/complete`),
+        { method: "POST", auth: true },
+      ),
+    setAppointmentNote: (id: number, note: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/note`), {
+        method: "PUT",
+        body: JSON.stringify({ note }),
+        auth: true,
+      }),
+    clearAppointmentReview: (id: number) =>
+      request<AppointmentDetail>(
+        shopPath(`booking/appointments/${id}/review/clear`),
+        { method: "POST", auth: true },
+      ),
+    /** One date's free starts under the admin policy; exclude: the appointment being moved. */
+    adminAvailability: (q: {
+      product: number;
+      calendar: number;
+      date: string;
+      tz: string;
+      exclude?: number;
+    }) => {
+      const qs = new URLSearchParams({
+        product: String(q.product),
+        calendar: String(q.calendar),
+        date: q.date,
+        tz: q.tz,
+      });
+      if (q.exclude) qs.set("exclude", String(q.exclude));
+      return request<BookingDay>(shopPath(`booking/availability?${qs}`), {
+        auth: true,
+      });
+    },
     /** Pushes the whole catalog to the shop service (Folio endpoint). */
     resync: () =>
       request<{ products: number }>("/admin/shop-resync", {

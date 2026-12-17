@@ -53,6 +53,11 @@ const catalogLinks: readonly NavItem[] = [
   { label: "Product Card", to: "/admin/product-card-builder", section: false },
 ];
 const ordersLink: NavItem = { label: "Orders", to: "/admin/orders", section: false };
+const appointmentsLink: NavItem = {
+  label: "Appointments",
+  to: "/admin/appointments",
+  section: false,
+};
 const calendarsLink: NavItem = {
   label: "Calendars",
   to: "/admin/calendars",
@@ -66,8 +71,8 @@ const shopSettingsLink: NavItem = {
 };
 
 /** Nav entries: the Shop section goes before Customization. It lists the
- *  catalog pages when the catalog is on, and Orders / Shop settings while the
- *  shop is selling. With selling off, Orders stays while the shop service has
+ *  catalog pages when the catalog is on, and Orders, the booking pages and Shop
+ *  settings while the shop is selling. With selling off, Orders stays while the shop service has
  *  any order, so existing orders can still be shipped or cancelled. */
 function useNavLinks(): readonly NavItem[] {
   const { data: settings } = useQuery({
@@ -86,7 +91,7 @@ function useNavLinks(): readonly NavItem[] {
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
     ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
-    ...(selling ? [calendarsLink, staffLink, shopSettingsLink] : []),
+    ...(selling ? [appointmentsLink, calendarsLink, staffLink, shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");

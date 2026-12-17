@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { adminApi, api } from "../../api/client";
 import type { OrderStatus } from "../../api/types";
 import { PAYMENT_STATE_LABELS, type PaymentState } from "./orderPayment";
+import { APPOINTMENT_STATUS_LABELS } from "./booking/appointments";
 
 /** Admin (English) labels of the order statuses, in lifecycle order. */
 export const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -112,5 +113,26 @@ export function WarningNotice({
         </button>
       )}
     </div>
+  );
+}
+
+const APPOINTMENT_COLOR: Record<string, string> = {
+  held: "var(--color-muted)",
+  pending: "var(--color-warning)",
+  confirmed: "var(--color-accent)",
+  completed: "var(--color-success)",
+  cancelled: "var(--color-muted)",
+  expired: "var(--color-muted)",
+};
+
+export function AppointmentStatusBadge({ status }: { status: string }) {
+  const color = APPOINTMENT_COLOR[status] ?? "var(--color-muted)";
+  return (
+    <span
+      className="inline-block text-xs px-2 py-0.5 rounded-full border whitespace-nowrap"
+      style={{ color, borderColor: color }}
+    >
+      {APPOINTMENT_STATUS_LABELS[status] ?? status}
+    </span>
   );
 }

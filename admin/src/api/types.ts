@@ -579,3 +579,80 @@ export interface BookingSettings {
   evening_from: string;
   display_time_zone: string;
 }
+export type AppointmentStatus =
+  | "held"
+  | "pending"
+  | "confirmed"
+  | "completed"
+  | "cancelled"
+  | "expired";
+/** One row of the admin appointment list (no contact details). */
+export interface AppointmentRow {
+  id: number;
+  status: AppointmentStatus;
+  /** Why it needs a look; "" when it does not. */
+  needs_review: string;
+  source: string;
+  customer_name: string;
+  guest: boolean;
+  order_id: number | null;
+  order_number: number | null;
+  order_status: OrderStatus | null;
+  payment_state: "paid" | "unpaid" | "review" | "none";
+  start_utc: string;
+  end_utc: string;
+  calendar_tz: string;
+  duration_min: number;
+  product_id: number;
+  product_title: string;
+  calendar_id: number;
+  qty: number;
+}
+export interface AppointmentDetail extends AppointmentRow {
+  customer_email: string;
+  customer_phone: string;
+  note: string;
+  base_minor: number;
+  fee_minor: number;
+  pay_by: string | null;
+  created_at: string;
+}
+export interface PaginatedAppointments {
+  items: AppointmentRow[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface AppointmentFilters {
+  from?: string;
+  to?: string;
+  product_id?: number;
+  calendar_id?: number;
+  status?: AppointmentStatus | "";
+  review?: boolean;
+  sort?: "start_asc" | "start_desc";
+  page?: number;
+}
+export interface NewAppointmentInput {
+  product_id: number;
+  calendar_id: number;
+  start_utc: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  note: string;
+  order_id: number | null;
+}
+/** A bookable start as commerce shows it in a zone. */
+export interface BookingSlot {
+  start_utc: string;
+  end_utc: string;
+  local_start: string;
+  local_end: string;
+  offset: string;
+  daypart: string;
+}
+export interface BookingDay {
+  date: string;
+  slots: BookingSlot[];
+}
