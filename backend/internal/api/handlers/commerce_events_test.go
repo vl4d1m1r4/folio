@@ -389,6 +389,9 @@ func TestCommerceEvents_EmailsPerEvent(t *testing.T) {
 	}{
 		{"created card", "order.created", nil, orderJSON("en", "card"), []string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}},
 		{"paid card", "order.paid", &awaiting, orderJSON("en", "card"), nil},
+		{"created card booking", "order.created", nil,
+			strings.Replace(bookingOrderJSON("en"), `"bank_transfer"`, `"card"`, 1),
+			[]string{"owner@example.com|New order #1003", "ana@example.com|Booking #1003 confirmed"}},
 		{"paid cod", "order.paid", &awaiting, orderJSON("en", "cod"), nil},
 		{"paid bank transfer", "order.paid", &awaiting, orderJSON("en", "bank_transfer"),
 			[]string{"ana@example.com|Order #1002 confirmed"}},

@@ -216,7 +216,8 @@ func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
 // emailsFor lists the emails an event sends:
 //   - order.created: owner notification (every payment method), then the
 //     buyer's confirmation for cash on delivery and card (paid right after,
-//     so order.paid sends nothing for card) or "received" (with the
+//     so order.paid sends nothing for card; "booking confirmed" for a card
+//     order with an appointment) or "received" (with the
 //     transfer instructions) for bank transfer;
 //   - order.paid: for bank transfer only, buyer "booking confirmed" when the
 //     order has an appointment, else the buyer confirmation (cash on
@@ -245,8 +246,14 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 	case commerce.EventOrderCreated:
 		owner(emails.KindOwner)
 		switch ev.Order.PaymentMethod {
-		case commerce.PaymentCOD, commerce.PaymentCard:
+		case commerce.PaymentCOD:
 			out = append(out, outgoingEmail{emails.KindConfirmation, buyer})
+		case commerce.PaymentCard:
+			kind := emails.KindConfirmation
+			if ev.Order.HasAppointment() {
+				kind = emails.KindBookingConfirmed
+			}
+			out = append(out, outgoingEmail{kind, buyer})
 		case commerce.PaymentBankTransfer:
 			out = append(out, outgoingEmail{emails.KindReceived, buyer})
 		}
