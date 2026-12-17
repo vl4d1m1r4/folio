@@ -102,7 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ── Sub-navigation block, expand and dropdown modes ─────────────────────────
   // The server renders every child visible; collapsing is done here so the
   // links stay reachable without JavaScript.
-  const wireToggles = (root, onSync) => {
+  const wireToggles = (root, onSync, onClick) => {
     const items = [];
     root.querySelectorAll("li.folio-subnav-item.has-children").forEach((li) => {
       const kids = li.querySelector(":scope > .folio-subnav-children");
@@ -124,7 +124,10 @@ document.addEventListener("DOMContentLoaded", () => {
       items.push(item);
       sync(li.classList.contains("is-open"));
       toggles.forEach((t) =>
-        t.addEventListener("click", () => sync(kids.hidden)),
+        t.addEventListener("click", () => {
+          if (onClick && onClick(item)) return;
+          sync(kids.hidden);
+        }),
       );
     });
     return items;
@@ -149,9 +152,24 @@ document.addEventListener("DOMContentLoaded", () => {
     let items = [];
     let suppress = false;
     const closeOthers = (keep) => {
-      items.forEach((it) => { if (it.li !== keep && it.isOpen()) it.sync(false); });
+      // Ancestors of `keep` stay open, so a nested parent keeps its panel.
+      items.forEach((it) => {
+        if (it.li !== keep && !(keep && it.li.contains(keep)) && it.isOpen()) it.sync(false);
+      });
     };
-    items = wireToggles(root, (li) => { if (desktop.matches) closeOthers(li); });
+    // A click right after hover opened the panel keeps it open (the pointer
+    // user meant "open"); later clicks toggle as usual.
+    const hoverOpened = new Set();
+    items = wireToggles(
+      root,
+      (li) => { if (desktop.matches) closeOthers(li); },
+      (it) => {
+        if (!hoverOpened.has(it)) return false;
+        hoverOpened.delete(it);
+        if (!it.isOpen()) it.sync(true);
+        return true;
+      },
+    );
     // Panels always start closed in dropdown mode.
     items.forEach((it) => it.sync(false));
 
@@ -171,12 +189,13 @@ document.addEventListener("DOMContentLoaded", () => {
       it.li.addEventListener("mouseenter", () => {
         if (!desktop.matches || !canHover.matches) return;
         clearTimeout(timer);
-        it.sync(true);
+        if (!it.isOpen()) { it.sync(true); hoverOpened.add(it); }
       });
       it.li.addEventListener("mouseleave", () => {
         if (!desktop.matches || !canHover.matches) return;
         clearTimeout(timer);
         timer = setTimeout(() => {
+          hoverOpened.delete(it);
           if (!it.li.contains(document.activeElement) || pointerFocus) it.sync(false);
         }, 150);
       });
@@ -189,18 +208,22 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
 
-    root.addEventListener("keydown", (e) => {
+    // Document level: Escape closes this block's open panel wherever focus is.
+    document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      const open = items.find((it) => it.isOpen() && it.li.contains(document.activeElement))
-        || items.find((it) => it.isOpen());
+      const open = items.filter((it) => it.isOpen() && it.li.contains(document.activeElement)).pop()
+        || items.filter((it) => it.isOpen()).pop();
       if (open) {
         open.sync(false);
-        suppress = true;
-        open.toggles[open.toggles.length - 1].focus();
-        suppress = false;
+        hoverOpened.delete(open);
+        if (root.contains(document.activeElement) || document.activeElement === document.body) {
+          suppress = true;
+          open.toggles[open.toggles.length - 1].focus();
+          suppress = false;
+        }
       } else if (root.classList.contains("is-open")) {
         setMenu(false);
-        if (burger) burger.focus();
+        if (burger && root.contains(document.activeElement)) burger.focus();
       }
     });
     document.addEventListener("click", (e) => {

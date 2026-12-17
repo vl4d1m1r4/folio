@@ -6,27 +6,24 @@
 {%- set childrenMode = cfg.children or "hide" -%}
 {%- set sourceLinks = footer.byLang[lang] if source === "footer" else nav.byLang[lang] -%}
 {#- gap: Tailwind gap step (like the row block's gapX); unset keeps the old spacing. -#}
-{%- set hasGap = cfg.gap === 0 or cfg.gap -%}
+{%- set gapN = cfg | subnavGap -%}
+{%- set hasGap = gapN !== null -%}
 {%- if layout === "horizontal" or childrenMode === "dropdown" -%}
-  {%- set layoutClass = "flex flex-wrap gap-" + (cfg.gap if hasGap else 4) -%}
+  {%- set layoutClass = "flex flex-wrap gap-" + (gapN if hasGap else 4) -%}
 {%- elif layout === "grid" -%}
-  {%- set layoutClass = "grid grid-cols-2 gap-" + (cfg.gap if hasGap else 2) -%}
+  {%- set layoutClass = "grid grid-cols-2 gap-" + (gapN if hasGap else 2) -%}
 {%- else -%}
-  {%- set layoutClass = ("flex flex-col gap-" + cfg.gap) if hasGap else "space-y-2" -%}
+  {%- set layoutClass = ("flex flex-col gap-" + gapN) if hasGap else "space-y-2" -%}
 {%- endif -%}
 {#- Text settings: applied to the top-level links only. -#}
-{%- set textStyle = "" -%}
-{%- if cfg.font_size %}{% set textStyle = textStyle + "font-size:" + cfg.font_size + "px;" %}{% endif -%}
-{%- if cfg.text_transform and cfg.text_transform !== "none" %}{% set textStyle = textStyle + "text-transform:" + cfg.text_transform + ";" %}{% endif -%}
-{%- if cfg.letter_spacing or cfg.letter_spacing === 0 %}{% set textStyle = textStyle + "letter-spacing:" + cfg.letter_spacing + "em;" %}{% endif -%}
-{%- if cfg.font_weight %}{% set textStyle = textStyle + "font-weight:" + cfg.font_weight + ";" %}{% endif -%}
+{%- set textStyle = cfg | subnavTextStyle -%}
 {%- set openCurrent = cfg.open_current !== false and childrenMode !== "dropdown" -%}
 {%- set hoverIn = "this.style.color='var(--color-text)'" -%}
 {%- set hoverOut = "this.style.color='" + linkColor + "'" -%}
 {%- set chevronSvg -%}<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>{%- endset -%}
 
 {#- Nested rendering (children = show | expand | dropdown). Only for the top level; the server never hides children, nav.js collapses them in expand and dropdown mode. textStyle is passed for the top level only. -#}
-{% macro subnavItems(items, mode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg) %}
+{% macro subnavItems(items, mode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg, markTrail) %}
   {% for item in items %}
     {% if item.divider %}
       <li class="folio-subnav-divider" role="separator"></li>
@@ -34,7 +31,7 @@
       {%- set hasKids = item.children | length -%}
       {%- set kidsId = prefix + "-" + loop.index -%}
       {%- set toggled = hasKids and (mode === "expand" or mode === "dropdown") -%}
-      <li class="folio-subnav-item{% if item.current or (mode === "dropdown" and item.trail) %} is-current{% endif %}{% if item.open %} is-open{% endif %}{% if hasKids %} has-children{% endif %}">
+      <li class="folio-subnav-item{% if item.current or (markTrail and item.trail) %} is-current{% endif %}{% if item.open %} is-open{% endif %}{% if hasKids %} has-children{% endif %}">
         {% if item.isGroup or not item.href %}
           {% if toggled %}
             <button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:{{ linkColor }};{{ textStyle }}" aria-expanded="true" aria-controls="{{ kidsId }}" onmouseover="{{ hoverIn }}" onmouseout="{{ hoverOut }}">{{ item.label }}{% if mode === "dropdown" %} {{ chevronSvg | safe }}{% endif %}</button>
@@ -49,7 +46,7 @@
         {% endif %}
         {% if hasKids %}
           <ul class="folio-subnav-children space-y-2 pl-4 pt-2" id="{{ kidsId }}">
-            {{ subnavItems(item.children, mode, linkColor, kidsId, hoverIn, hoverOut, "", chevronSvg) }}
+            {{ subnavItems(item.children, mode, linkColor, kidsId, hoverIn, hoverOut, "", chevronSvg, markTrail) }}
           </ul>
         {% endif %}
       </li>
@@ -66,7 +63,7 @@
     <div class="folio-subnav--dropdown{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} data-subnav="dropdown">
       <button type="button" class="folio-subnav-burger" hidden aria-expanded="false" aria-controls="{{ prefix }}-panel" aria-label="{{ i18n[lang].nav_menu }}" style="color:{{ linkColor }};"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <ul class="folio-subnav folio-subnav-panel {{ layoutClass }} items-center text-sm" id="{{ prefix }}-panel">
-        {{ subnavItems(tree, childrenMode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg) }}
+        {{ subnavItems(tree, childrenMode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg, true) }}
       </ul>
     </div>
   {% endif %}
@@ -74,7 +71,7 @@
   {%- set tree = sourceLinks | navItems(lang, page.url, { openCurrent: openCurrent }) -%}
   {% if tree | length %}
     <ul class="folio-subnav {{ layoutClass }} text-sm{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} data-subnav="{{ childrenMode }}">
-      {{ subnavItems(tree, childrenMode, linkColor, "subnav-" + (block.id or "x"), hoverIn, hoverOut, textStyle, chevronSvg) }}
+      {{ subnavItems(tree, childrenMode, linkColor, "subnav-" + (block.id or "x"), hoverIn, hoverOut, textStyle, chevronSvg, childrenMode === "expand" and not openCurrent) }}
     </ul>
   {% endif %}
 {% else %}

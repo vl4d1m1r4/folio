@@ -2427,20 +2427,24 @@ function templatePlaceholderHtml(block: RenderBlock): string {
 // Top-level link text style and list spacing of the Sub-navigation block
 // (mirrors the textStyle / layoutClass logic in subnav-links.njk).
 function subnavTextStyle(c: Record<string, unknown>): string {
+  // Numbers coerced and the case whitelisted, as in the template.
   let st = "";
-  if (c.font_size) st += `font-size:${Number(c.font_size)}px;`;
-  if (c.text_transform && c.text_transform !== "none")
-    st += `text-transform:${String(c.text_transform)};`;
-  if (c.letter_spacing || c.letter_spacing === 0)
-    st += `letter-spacing:${Number(c.letter_spacing)}em;`;
-  if (c.font_weight) st += `font-weight:${Number(c.font_weight)};`;
+  const fs = Number(c.font_size);
+  if (fs > 0) st += `font-size:${fs}px;`;
+  if (c.text_transform === "uppercase" || c.text_transform === "capitalize")
+    st += `text-transform:${c.text_transform};`;
+  const ls = Number(c.letter_spacing);
+  if ((c.letter_spacing || c.letter_spacing === 0) && Number.isFinite(ls))
+    st += `letter-spacing:${ls}em;`;
+  const fw = Math.trunc(Number(c.font_weight));
+  if (fw > 0) st += `font-weight:${fw};`;
   return st;
 }
 
 function subnavLayoutClass(c: Record<string, unknown>, mode: string): string {
   const layout = (c.layout as string) ?? "vertical";
   const hasGap = c.gap === 0 || !!c.gap;
-  const gap = Number(c.gap);
+  const gap = Math.max(0, Math.trunc(Number(c.gap)) || 0);
   if (layout === "horizontal" || mode === "dropdown")
     return `flex flex-wrap gap-${hasGap ? gap : 4}`;
   if (layout === "grid") return `grid grid-cols-2 gap-${hasGap ? gap : 2}`;
@@ -2609,7 +2613,7 @@ function navBlockHtml(
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
-        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:${c.gap === 0 || c.gap ? Number(c.gap) * 4 : 8}px;padding:12px;">
+        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:${c.gap === 0 || c.gap ? Math.max(0, Math.trunc(Number(c.gap)) || 0) * 4 : 8}px;padding:12px;">
         ${label}${childHtml}
       </div>`;
     }
