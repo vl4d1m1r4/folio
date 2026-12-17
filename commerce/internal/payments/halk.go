@@ -18,6 +18,8 @@ import (
 const (
 	// halkSandboxURL is the Asseco sandbox endpoint, used in test mode.
 	halkSandboxURL = "https://torus-stage-halkbankmacedonia.asseco-see.com.tr/fim/est3Dgate"
+	// halkProdURL is Halkbank Macedonia's production 3D Pay Hosting gate.
+	halkProdURL = "https://epay.halkbank.mk/fim/est3Dgate"
 	// halkRefreshSeconds is how long the hosted page shows its result before
 	// it posts to okUrl or failUrl (the bank waits ~30 s without the field and
 	// most buyers close the page first).
@@ -54,9 +56,6 @@ func (Halk) ValidateSettings(s Settings) error {
 	if s.APIURL != "" && !validHalkAPIURL(s.APIURL) {
 		return errors.New("payments: invalid api url")
 	}
-	if s.Mode == ModeProd && s.CheckoutURL == "" {
-		return errors.New("payments: halk production needs a checkout url")
-	}
 	return nil
 }
 
@@ -77,6 +76,9 @@ func halkURL(s Settings) string {
 	}
 	if s.CheckoutURL != "" {
 		return s.CheckoutURL
+	}
+	if s.Mode == ModeProd {
+		return halkProdURL
 	}
 	return halkSandboxURL
 }

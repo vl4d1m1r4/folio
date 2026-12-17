@@ -74,8 +74,8 @@ func TestHalkCheckoutFields(t *testing.T) {
 }
 
 func TestHalkValidateSettings(t *testing.T) {
-	if err := (Halk{}).ValidateSettings(halkSettings(ModeProd)); err == nil {
-		t.Fatal("prod without checkout url must fail")
+	if err := (Halk{}).ValidateSettings(halkSettings(ModeProd)); err != nil {
+		t.Fatalf("prod uses the default gate: %v", err)
 	}
 	s := halkSettings(ModeProd)
 	s.CheckoutURL = "https://bank.example/fim/est3Dgate"

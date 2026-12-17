@@ -20,6 +20,9 @@ import (
 // halkSandboxAPIURL is the Asseco sandbox XML API, used in test mode.
 const halkSandboxAPIURL = "https://torus-stage-halkbankmacedonia.asseco-see.com.tr/fim/api"
 
+// halkProdAPIURL is Halkbank Macedonia's production XML API.
+const halkProdAPIURL = "https://epay.halkbank.mk/fim/api"
+
 // ErrNotConfigured means the provider cannot query a payment's status: it
 // has no API credentials (or, in production, no API URL).
 var ErrNotConfigured = errors.New("payments: status query is not configured")
@@ -41,8 +44,7 @@ func MockQueryResult(issued Checkout, outcome string) Result {
 }
 
 // HalkQueryConfigured reports whether QueryStatus can run with s and sec:
-// mock mode always can; otherwise both API credentials are needed, and in
-// production an API URL.
+// mock mode always can; otherwise both API credentials are needed.
 func HalkQueryConfigured(s Settings, sec Secret) bool {
 	if s.Mode == ModeMock {
 		return true
@@ -50,17 +52,17 @@ func HalkQueryConfigured(s Settings, sec Secret) bool {
 	if sec["api_username"] == "" || sec["api_password"] == "" {
 		return false
 	}
-	return s.Mode != ModeProd || s.APIURL != ""
+	return true
 }
 
 func halkAPIURL(s Settings) string {
 	if s.APIURL != "" {
 		return s.APIURL
 	}
-	if s.Mode == ModeTest {
-		return halkSandboxAPIURL
+	if s.Mode == ModeProd {
+		return halkProdAPIURL
 	}
-	return ""
+	return halkSandboxAPIURL
 }
 
 func publicHalkIP(ip netip.Addr) bool {

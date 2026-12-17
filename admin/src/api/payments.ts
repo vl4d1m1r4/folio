@@ -6,7 +6,7 @@ export interface CardSettings {
   merchant_id: string;
   merchant_name: string;
   checkout_url: string;
-  /** Halk status API URL; required in live mode for the status query. */
+  /** Halk status API URL override; blank uses the sandbox (test) or epay.halkbank.mk (live). */
   api_url?: string;
 }
 

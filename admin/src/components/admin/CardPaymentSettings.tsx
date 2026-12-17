@@ -147,26 +147,26 @@ export default function CardPaymentSettings() {
           </div>
           <div className="sm:col-span-2">
             <label className="block text-sm font-medium mb-1" htmlFor="card-url">
-              Checkout URL override
+              Payment page URL (optional)
             </label>
             <input
               id="card-url"
               value={form.settings.checkout_url}
               onChange={(e) => patchSettings({ checkout_url: e.target.value })}
-              placeholder="Leave blank for the provider's default"
+              placeholder="Blank: the bank's default (test or live)"
               className={`${inputCls} w-full`}
             />
           </div>
           {form.settings.provider === "halk" && (
             <div className="sm:col-span-2">
               <label className="block text-sm font-medium mb-1" htmlFor="card-api-url">
-                Status API URL
+                Status API URL (optional)
               </label>
               <input
                 id="card-api-url"
                 value={form.settings.api_url ?? ""}
                 onChange={(e) => patchSettings({ api_url: e.target.value })}
-                placeholder="https://…/fim/api (blank: the test default; required for live)"
+                placeholder="Blank: the bank's default (test or live)"
                 className={`${inputCls} w-full`}
               />
             </div>

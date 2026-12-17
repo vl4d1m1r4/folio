@@ -184,8 +184,6 @@ func TestHalkQueryStatusNeedsCredentials(t *testing.T) {
 	}{
 		{halkSettings(ModeTest), Secret{"store_key": "k"}},
 		{halkSettings(ModeTest), Secret{"store_key": "k", "api_username": "u"}},
-		{Settings{Provider: "halk", Mode: ModeProd, MerchantID: "m", MerchantName: "n", CheckoutURL: "https://bank.example.com/fim/est3Dgate"},
-			Secret{"store_key": "k", "api_username": "u", "api_password": "p"}}, // no api_url
 	} {
 		if _, err := (Halk{}).QueryStatus(context.Background(), tc.set, tc.sec, queryCheckout("P1", 1)); !errors.Is(err, ErrNotConfigured) {
 			t.Fatalf("%+v: %v", tc.set, err)
@@ -193,6 +191,29 @@ func TestHalkQueryStatusNeedsCredentials(t *testing.T) {
 	}
 	if !HalkQueryConfigured(halkSettings(ModeMock), Secret{}) {
 		t.Fatal("mock needs no api credentials")
+	}
+}
+
+func TestHalkProdDefaults(t *testing.T) {
+	s := halkSettings(ModeProd)
+	if err := (Halk{}).ValidateSettings(s); err != nil {
+		t.Fatalf("prod without url overrides: %v", err)
+	}
+	if halkURL(s) != "https://epay.halkbank.mk/fim/est3Dgate" || halkAPIURL(s) != "https://epay.halkbank.mk/fim/api" {
+		t.Fatalf("prod defaults: %s %s", halkURL(s), halkAPIURL(s))
+	}
+	if !validHalkAPIURL(halkAPIURL(s)) {
+		t.Fatal("prod api default rejected by validation")
+	}
+	if !HalkQueryConfigured(s, Secret{"api_username": "u", "api_password": "p"}) {
+		t.Fatal("prod with credentials should be queryable")
+	}
+	s.CheckoutURL, s.APIURL = "https://bank.example.com/fim/est3Dgate", "https://bank.example.com/fim/api"
+	if halkURL(s) != s.CheckoutURL || halkAPIURL(s) != s.APIURL {
+		t.Fatal("overrides ignored")
+	}
+	if halkURL(halkSettings(ModeTest)) != halkSandboxURL || halkAPIURL(halkSettings(ModeTest)) != halkSandboxAPIURL {
+		t.Fatal("test defaults")
 	}
 }
 
