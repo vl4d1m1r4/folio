@@ -73,6 +73,8 @@ const REASONS: Record<string, string> = {
   currency_unsupported:
     "The shop currency is not supported by this provider.",
   mock_disabled: "Mock mode is not enabled on this server.",
+  public_url:
+    "Set COMMERCE_PUBLIC_URL to the shop's public https address.",
 };
 
 /** Readable text for a `not_ready_reason`. */

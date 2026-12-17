@@ -26,20 +26,26 @@ func TestCardConfig_NotReadyReasons(t *testing.T) {
 		secret   payments.Secret
 		currency string
 		mock     bool
+		url      string
 		want     string
 	}{
-		{"no provider", payments.Settings{}, nil, "", false, "no_provider"},
-		{"invalid settings", payments.Settings{Provider: "cpay", Mode: payments.ModeTest}, secret, "", false, "invalid_settings"},
-		{"no secret", goodCPay, nil, "", false, "no_secret"},
-		{"currency", goodCPay, secret, "EUR", false, "currency_unsupported"},
-		{"mock disabled", payments.Settings{Provider: "cpay", Mode: payments.ModeMock, MerchantID: "m", MerchantName: "n"}, secret, "", false, "mock_disabled"},
-		{"ready", goodCPay, secret, "", false, ""},
-		{"mock allowed", payments.Settings{Provider: "cpay", Mode: payments.ModeMock, MerchantID: "m", MerchantName: "n"}, secret, "", true, ""},
+		{"no provider", payments.Settings{}, nil, "", false, "", "no_provider"},
+		{"invalid settings", payments.Settings{Provider: "cpay", Mode: payments.ModeTest}, secret, "", false, "", "invalid_settings"},
+		{"no secret", goodCPay, nil, "", false, "", "no_secret"},
+		{"currency", goodCPay, secret, "EUR", false, "", "currency_unsupported"},
+		{"mock disabled", payments.Settings{Provider: "cpay", Mode: payments.ModeMock, MerchantID: "m", MerchantName: "n"}, secret, "", false, "", "mock_disabled"},
+		{"ready", goodCPay, secret, "", false, "", ""},
+		{"prod loopback", payments.Settings{Provider: "cpay", Mode: payments.ModeProd, MerchantID: "m1", MerchantName: "Shop", CheckoutURL: "https://bank.example/pay"}, secret, "", false, "http://127.0.0.1:8080", "public_url"},
+		{"prod private https", payments.Settings{Provider: "cpay", Mode: payments.ModeProd, MerchantID: "m1", MerchantName: "Shop", CheckoutURL: "https://bank.example/pay"}, secret, "", false, "https://192.168.1.5", "public_url"},
+		{"prod public https", payments.Settings{Provider: "cpay", Mode: payments.ModeProd, MerchantID: "m1", MerchantName: "Shop", CheckoutURL: "https://bank.example/pay"}, secret, "", false, "https://shop.example", ""},
+		{"test loopback", goodCPay, secret, "", false, "http://127.0.0.1:8080", ""},
+		{"mock allowed", payments.Settings{Provider: "cpay", Mode: payments.ModeMock, MerchantID: "m", MerchantName: "n"}, secret, "", true, "", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			st := cardStore(t)
 			st.MockAllowed = tc.mock
+			st.PublicURL = tc.url
 			if tc.currency != "" {
 				if _, err := st.DB.Exec(`UPDATE settings SET value = ? WHERE key = 'currency'`, tc.currency); err != nil {
 					t.Fatal(err)

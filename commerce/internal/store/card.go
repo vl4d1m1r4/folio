@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"folio-commerce/internal/payments"
@@ -23,6 +26,7 @@ const (
 	NotReadySecretUnreadable    = "secret_unreadable"
 	NotReadyCurrencyUnsupported = "currency_unsupported"
 	NotReadyMockDisabled        = "mock_disabled"
+	NotReadyPublicURL           = "public_url"
 )
 
 // CardConfig is the card payment configuration and whether it can be used.
@@ -33,6 +37,26 @@ type CardConfig struct {
 	SecretUnreadable bool
 	Ready            bool
 	NotReadyReason   string
+}
+
+// PublicURLReachable reports whether u is an https URL whose host a bank
+// could reach: not localhost, loopback, private, link-local or unspecified.
+func PublicURLReachable(u string) bool {
+	p, err := url.Parse(strings.TrimSpace(u))
+	if err != nil || p.Scheme != "https" {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(p.Hostname()), ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() {
+			return false
+		}
+	}
+	return true
 }
 
 func secretAAD(provider string, mode payments.Mode) string {
@@ -93,6 +117,8 @@ func (s *Store) cardConfig(ctx context.Context, q rowsQueryer, currency string) 
 		cfg.NotReadyReason = NotReadyCurrencyUnsupported
 	case cfg.Settings.Mode == payments.ModeMock && !s.MockAllowed:
 		cfg.NotReadyReason = NotReadyMockDisabled
+	case cfg.Settings.Mode == payments.ModeProd && !PublicURLReachable(s.PublicURL):
+		cfg.NotReadyReason = NotReadyPublicURL
 	case !cfg.SecretSet:
 		cfg.NotReadyReason = NotReadyNoSecret
 	case cfg.SecretUnreadable:

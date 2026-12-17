@@ -68,6 +68,10 @@ func main() {
 	st := store.New(d)
 	st.Cipher = payments.NewCipher(secret)
 	st.MockAllowed = strings.ToLower(os.Getenv("COMMERCE_PAYMENT_MOCK")) == "true"
+	st.PublicURL = publicURL
+	if !store.PublicURLReachable(publicURL) {
+		log.Printf("warning: COMMERCE_PUBLIC_URL (%q) is not a public https address; live card payments stay off and test-mode bank returns will not reach this shop", publicURL)
+	}
 	pushCIDRs, err := parseCIDRs(os.Getenv("COMMERCE_CPAY_PUSH_CIDRS"))
 	if err != nil {
 		log.Fatalf("COMMERCE_CPAY_PUSH_CIDRS: %v", err)

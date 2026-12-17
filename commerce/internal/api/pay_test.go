@@ -36,6 +36,7 @@ func payApp(t *testing.T, provider string, mode payments.Mode, mock bool, cfg ap
 	st := store.New(d)
 	st.Cipher = payments.NewCipher("0123456789abcdef0123456789abcdef")
 	st.MockAllowed = mock
+	st.PublicURL = "https://shop.example"
 	cfg.Secret, cfg.PublicURL = secret, "https://shop.example"
 	e := api.New(st, cfg)
 	seedCheckout(t, e, st)
@@ -230,5 +231,25 @@ func TestCPayPush_PaysMockAttempt(t *testing.T) {
 	// The route's provider must be the attempt's.
 	if rec := postForm(e, "/shop/pay/halk/ok", ret, ""); rec.Code != 400 {
 		t.Fatalf("wrong provider: %d", rec.Code)
+	}
+}
+
+func TestPay_MockAttemptRefusedWhenMockOff(t *testing.T) {
+	e, st := payApp(t, "cpay", payments.ModeMock, true, api.Config{})
+	r := cardCheckout(t, e)
+	page := httptest.NewRecorder()
+	e.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/shop/pay/mock?"+toValues(r.Payment.Fields).Encode(), nil))
+	action, fields := parseForm(t, page.Body.String())
+	fields.Set("action", "approve")
+	sub := postForm(e, action, fields, "")
+	target, ret := parseForm(t, sub.Body.String())
+
+	st.MockAllowed = false
+	back := postForm(e, strings.TrimPrefix(target, "https://shop.example"), ret, "")
+	if back.Code != 400 {
+		t.Fatalf("return: %d %s", back.Code, back.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM orders WHERE paid_at IS NOT NULL`); n != 0 {
+		t.Fatalf("paid orders = %d", n)
 	}
 }

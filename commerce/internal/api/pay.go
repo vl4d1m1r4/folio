@@ -77,6 +77,10 @@ func (h payHandler) verified(c echo.Context, provider string, v url.Values, ch p
 		}
 		return payments.Result{}, store.Attempt{}, false
 	}
+	if a.Mode == string(payments.ModeMock) && !h.st.MockAllowed {
+		c.Logger().Warnf("pay: attempt %d: mock callback refused, mock payments are off", a.ID)
+		return payments.Result{}, store.Attempt{}, false
+	}
 	set, sec, err := h.st.AttemptCredentials(ctx, a)
 	if err != nil {
 		c.Logger().Errorf("pay: credentials for attempt %d: %v", a.ID, err)
