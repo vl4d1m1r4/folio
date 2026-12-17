@@ -1,3 +1,4 @@
+import { CustomClassSection, ElementIdSection } from "./InspectorShared";
 interface ArticlesInspectorProps {
   config: Record<string, unknown>;
   onConfigChange: (key: string, value: unknown) => void;
@@ -145,6 +146,10 @@ export function ArticlesInspector({
               />
             </div>
           </div>
+        </div>
+        <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
+          <ElementIdSection config={c} onChange={onConfigChange} />
+          <CustomClassSection config={c} onChange={onConfigChange} />
         </div>
       </div>
     </div>

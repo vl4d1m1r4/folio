@@ -1,3 +1,4 @@
+import { CustomClassSection, ElementIdSection } from "./InspectorShared";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi } from "../../../api/client";
 import type {
@@ -171,6 +172,10 @@ export function ProductGridInspector({
               className={sel}
             />
           </div>
+        </div>
+        <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
+          <ElementIdSection config={c} onChange={onConfigChange} />
+          <CustomClassSection config={c} onChange={onConfigChange} />
         </div>
       </div>
     </div>

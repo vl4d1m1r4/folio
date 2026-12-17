@@ -4,7 +4,7 @@
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}
 {%- set hoverColor = cfg.hover_color or "var(--color-text)" -%}
 {% if social | length %}
-  <ul class="{% if layout === 'horizontal' %}flex flex-wrap gap-4{% else %}space-y-2{% endif %} text-sm">
+  <ul{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} class="{% if layout === 'horizontal' %}flex flex-wrap gap-4{% else %}space-y-2{% endif %} text-sm{% if cfg.customClass %} {{ cfg.customClass | escape }}{% endif %}">
     {% for s in social %}
       {% if s.url %}
         <li>

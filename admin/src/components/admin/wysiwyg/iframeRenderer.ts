@@ -419,12 +419,9 @@ const INNER_CLASS_TYPES = new Set<string>([
   "article-date",
   "article-tag",
   "article-image",
-  "nav-links",
   "subnav-links",
   "single-nav-item",
-  "social-links",
   "single-social-link",
-  "article-grid",
   "article-card",
   "product-title",
   "product-price",
@@ -433,7 +430,6 @@ const INNER_CLASS_TYPES = new Set<string>([
   "product-sku",
   "product-duration",
   "product-image",
-  "product-grid",
 ]);
 
 /** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
@@ -2595,12 +2591,13 @@ function navBlockHtml(
           ? rawColor.slice(0, -1) + ",#3b82f6)"
           : rawColor || "#3b82f6";
       const label2 = found?.label ?? (linkKey || "— select a link —");
+      const hooks = linkHooks(c);
       const btnHtml =
         found?.type === "group"
-          ? `<span style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
+          ? `<span${hooks} style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
           : renderAs === "button"
-          ? `<a href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
-          : `<a href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
+          ? `<a${hooks} href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
+          : `<a${hooks} href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-nav-item" style="display:inline-block;padding:4px;">
         ${label}
         ${btnHtml}
@@ -2637,7 +2634,7 @@ function navBlockHtml(
         found?.platform ?? (platform || "— select a platform —");
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-social-link" style="display:inline-block;padding:8px;">
         ${label}
-        <a href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
+        <a${linkHooks(c)} href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
           ${showIcon ? socialIconSvg(displayName) : ""}${escHtml(displayName)}
         </a>
       </div>`;
@@ -2646,6 +2643,14 @@ function navBlockHtml(
     default:
       return templatePlaceholderHtml(block);
   }
+}
+
+/** id/class attributes for the link a single nav item or social link renders
+ *  (the site puts them on that element, not on a wrapper). */
+function linkHooks(c: Record<string, unknown>): string {
+  const id = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const cls = customClassOf(c);
+  return `${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""}`;
 }
 
 function navBlockLabel(type: string): string {

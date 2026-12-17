@@ -3,8 +3,8 @@
 {%- set bgColor = cfg.bg_color or "var(--color-bg-surface)" -%}
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}
 {%- set dropdownStyle = cfg.dropdown_style or "simple" -%}
-<nav style="background:{{ bgColor }};border-bottom:1px solid var(--color-border);"
-     class="{% if isSticky %}sticky top-0 z-30{% endif %}">
+<nav{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} style="background:{{ bgColor }};border-bottom:1px solid var(--color-border);"
+     class="{% if isSticky %}sticky top-0 z-30{% endif %}{% if cfg.customClass %} {{ cfg.customClass | escape }}{% endif %}">
   <div class="max-w-5xl mx-auto px-6 h-16 flex items-center justify-between">
     <a href="/{{ lang }}/" class="flex items-center" style="color:var(--color-accent);">
       {% if site.logo %}
