@@ -269,7 +269,14 @@ export function applySubnavLinksDefaults(
   config.parent_key = "";
   config.layout = "vertical"; // "vertical" | "horizontal" | "grid"
   config.link_color = null;
-  config.children = "hide"; // "hide" | "show" | "expand"
+  config.children = "hide"; // "hide" | "show" | "expand" | "dropdown"
+  config.open_current = true; // expand: the current section starts open
+  // Top-level link text; null keeps the defaults (text-sm, gap-4).
+  config.font_size = null; // px
+  config.text_transform = "none"; // "none" | "uppercase" | "capitalize"
+  config.letter_spacing = null; // em
+  config.font_weight = null; // 400 | 500 | 600 | 700
+  config.gap = null; // Tailwind gap step
   config.elementId = "";
   config.customClass = "";
 }

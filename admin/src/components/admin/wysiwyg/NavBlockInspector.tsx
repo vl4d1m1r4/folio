@@ -145,9 +145,25 @@ export function NavBlockInspector({
                 <option value="hide">Hide</option>
                 <option value="show">Show</option>
                 <option value="expand">Expand (click to open)</option>
+                <option value="dropdown">
+                  Dropdown (phone menu below md)
+                </option>
               </select>
             </div>
           )}
+          {!(c.parent_key as string) && c.children === "expand" && (
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={c.open_current !== false}
+                onChange={(e) =>
+                  onConfigChange("open_current", e.target.checked)
+                }
+              />
+              Open the current section
+            </label>
+          )}
+          {c.children !== "dropdown" || (c.parent_key as string) ? (
           <div>
             <label className="block text-xs font-medium mb-1">Layout</label>
             <select
@@ -160,6 +176,106 @@ export function NavBlockInspector({
               <option value="grid">Grid (2 columns)</option>
             </select>
           </div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Font size (px)
+              </label>
+              <input
+                type="number"
+                min={8}
+                max={48}
+                value={(c.font_size as number | null) ?? ""}
+                placeholder="14"
+                onChange={(e) =>
+                  onConfigChange(
+                    "font_size",
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+                className={sel}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Weight</label>
+              <select
+                value={String((c.font_weight as number | null) ?? "")}
+                onChange={(e) =>
+                  onConfigChange(
+                    "font_weight",
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+                className={sel}
+              >
+                <option value="">Default</option>
+                <option value="400">Normal</option>
+                <option value="500">Medium</option>
+                <option value="600">Semibold</option>
+                <option value="700">Bold</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Case</label>
+              <select
+                value={(c.text_transform as string) ?? "none"}
+                onChange={(e) =>
+                  onConfigChange("text_transform", e.target.value)
+                }
+                className={sel}
+              >
+                <option value="none">As written</option>
+                <option value="uppercase">UPPERCASE</option>
+                <option value="capitalize">Capitalize</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Letter spacing (em)
+              </label>
+              <input
+                type="number"
+                step={0.01}
+                min={-0.1}
+                max={0.5}
+                value={(c.letter_spacing as number | null) ?? ""}
+                placeholder="0"
+                onChange={(e) =>
+                  onConfigChange(
+                    "letter_spacing",
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+                className={sel}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">
+                Gap (step)
+              </label>
+              <select
+                value={String((c.gap as number | null) ?? "")}
+                onChange={(e) =>
+                  onConfigChange(
+                    "gap",
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+                className={sel}
+              >
+                <option value="">Default</option>
+                {[0, 1, 2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
+                  <option key={n} value={n}>
+                    {n} ({n * 4}px)
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <p className="text-xs text-(--color-muted)">
+            Text settings apply to the top-level links.
+          </p>
           <ColorRow
             label="Link Color"
             value={c.link_color as string | null}

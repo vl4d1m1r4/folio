@@ -14,7 +14,11 @@ function sorted(list) {
     .map(([l]) => l);
 }
 
-export function navItems(links, lang, pageUrl) {
+// opts.openCurrent (default true): mark the parents of the current page open.
+// When false every parent starts closed; `trail` still marks the current
+// page's ancestors (and the page itself) for styling.
+export function navItems(links, lang, pageUrl, opts) {
+  const openCurrent = !(opts && opts.openCurrent === false);
   const page = normalise(pageUrl);
   const build = (list) =>
     sorted(Array.isArray(list) ? list : []).map((l) => {
@@ -27,6 +31,7 @@ export function navItems(links, lang, pageUrl) {
       const label = (l.labels && l.labels[lang]) || l.label || "";
       const children = build(l.children);
       const current = !!href && !external && !!page && normalise(href) === page;
+      const trail = current || children.some((c) => c.trail);
       return {
         label,
         href,
@@ -34,7 +39,8 @@ export function navItems(links, lang, pageUrl) {
         isGroup,
         divider,
         current,
-        open: children.length > 0 && (current || children.some((c) => c.current || c.open)),
+        trail,
+        open: openCurrent && children.length > 0 && trail,
         children,
       };
     });

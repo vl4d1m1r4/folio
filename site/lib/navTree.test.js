@@ -88,3 +88,23 @@ test("a current parent with children is open", () => {
   assert.equal(items[0].open, true);
   assert.equal(items[1].open, false);
 });
+
+test("openCurrent false starts every parent closed but keeps the trail", () => {
+  const items = navItems(links, "mk", "/mk/stanbeni/", { openCurrent: false });
+  assert.equal(items[1].open, false);
+  assert.equal(items[1].trail, true);
+  assert.equal(items[1].children[0].current, true);
+  assert.equal(items[1].children[0].trail, true);
+  assert.equal(items[2].trail, false);
+  const own = navItems(
+    [{ type: "page", label: "P", url: "/p/", children: [{ type: "page", label: "C", url: "/c/" }] }],
+    "mk", "/mk/p/", { openCurrent: false },
+  );
+  assert.equal(own[0].current, true);
+  assert.equal(own[0].open, false);
+});
+
+test("openCurrent defaults to true", () => {
+  assert.equal(navItems(links, "mk", "/mk/stanbeni/", {}).at(1).open, true);
+  assert.equal(navItems(links, "mk", "/mk/stanbeni/", { openCurrent: true })[1].open, true);
+});

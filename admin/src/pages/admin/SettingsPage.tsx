@@ -1875,6 +1875,10 @@ const UI_STRING_GROUPS: {
   keys: { key: string; label: string }[];
 }[] = [
   {
+    label: "Navigation",
+    keys: [{ key: "nav_menu", label: "Sub-navigation menu button (phones)" }],
+  },
+  {
     label: "Contact page",
     keys: [
       { key: "contact_title", label: "Page title" },

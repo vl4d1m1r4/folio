@@ -99,11 +99,11 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // ── Sub-navigation block, expand mode ────────────────────────────────────────
+  // ── Sub-navigation block, expand and dropdown modes ─────────────────────────
   // The server renders every child visible; collapsing is done here so the
   // links stay reachable without JavaScript.
-  document.querySelectorAll('[data-subnav="expand"]').forEach((root) => {
-    root.classList.add("folio-subnav--js");
+  const wireToggles = (root, onSync) => {
+    const items = [];
     root.querySelectorAll("li.folio-subnav-item.has-children").forEach((li) => {
       const kids = li.querySelector(":scope > .folio-subnav-children");
       const toggles = li.querySelectorAll(":scope > .folio-subnav-toggle");
@@ -116,12 +116,98 @@ document.addEventListener("DOMContentLoaded", () => {
           t.hidden = false;
           t.setAttribute("aria-expanded", open ? "true" : "false");
         });
-        if (chevron) chevron.style.transform = open ? "rotate(180deg)" : "";
+        if (chevron && !root.closest("[data-subnav='dropdown']"))
+          chevron.style.transform = open ? "rotate(180deg)" : "";
+        if (open && onSync) onSync(li);
       };
+      const item = { li, kids, toggles, sync, isOpen: () => !kids.hidden };
+      items.push(item);
       sync(li.classList.contains("is-open"));
       toggles.forEach((t) =>
         t.addEventListener("click", () => sync(kids.hidden)),
       );
     });
+    return items;
+  };
+
+  document.querySelectorAll('[data-subnav="expand"]').forEach((root) => {
+    root.classList.add("folio-subnav--js");
+    wireToggles(root);
+  });
+
+  // Dropdown: hover / keyboard focus / tap opens a parent's panel from md up;
+  // below md a burger opens the whole list and parents expand in place.
+  const desktop = window.matchMedia("(min-width: 768px)");
+  const canHover = window.matchMedia("(hover: hover) and (pointer: fine)");
+  let pointerFocus = false;
+  document.addEventListener("pointerdown", () => { pointerFocus = true; }, true);
+  document.addEventListener("keydown", () => { pointerFocus = false; }, true);
+
+  document.querySelectorAll('[data-subnav="dropdown"]').forEach((root) => {
+    const burger = root.querySelector(":scope > .folio-subnav-burger");
+    root.classList.add("folio-subnav--js");
+    let items = [];
+    let suppress = false;
+    const closeOthers = (keep) => {
+      items.forEach((it) => { if (it.li !== keep && it.isOpen()) it.sync(false); });
+    };
+    items = wireToggles(root, (li) => { if (desktop.matches) closeOthers(li); });
+    // Panels always start closed in dropdown mode.
+    items.forEach((it) => it.sync(false));
+
+    const setMenu = (open) => {
+      if (open && burger)
+        root.style.setProperty("--folio-subnav-top", Math.round(burger.getBoundingClientRect().bottom + 8) + "px");
+      root.classList.toggle("is-open", open);
+      if (burger) burger.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    if (burger) {
+      burger.hidden = false;
+      burger.addEventListener("click", () => setMenu(!root.classList.contains("is-open")));
+    }
+
+    items.forEach((it) => {
+      let timer = null;
+      it.li.addEventListener("mouseenter", () => {
+        if (!desktop.matches || !canHover.matches) return;
+        clearTimeout(timer);
+        it.sync(true);
+      });
+      it.li.addEventListener("mouseleave", () => {
+        if (!desktop.matches || !canHover.matches) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          if (!it.li.contains(document.activeElement) || pointerFocus) it.sync(false);
+        }, 150);
+      });
+      // Keyboard focus opens the panel; a pointer press leaves that to click.
+      it.li.addEventListener("focusin", () => {
+        if (desktop.matches && !pointerFocus && !suppress) it.sync(true);
+      });
+      it.li.addEventListener("focusout", (e) => {
+        if (desktop.matches && !it.li.contains(e.relatedTarget)) it.sync(false);
+      });
+    });
+
+    root.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      const open = items.find((it) => it.isOpen() && it.li.contains(document.activeElement))
+        || items.find((it) => it.isOpen());
+      if (open) {
+        open.sync(false);
+        suppress = true;
+        open.toggles[open.toggles.length - 1].focus();
+        suppress = false;
+      } else if (root.classList.contains("is-open")) {
+        setMenu(false);
+        if (burger) burger.focus();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (root.contains(e.target)) return;
+      closeOthers(null);
+      setMenu(false);
+    });
+    desktop.addEventListener("change", () => { closeOthers(null); setMenu(false); });
   });
 });

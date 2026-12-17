@@ -180,7 +180,7 @@ export function buildSrcdoc(
     .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
     .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
-    button.folio-subnav-toggle:not([data-wysiwyg-id]) { pointer-events: auto; }
+    button.folio-subnav-toggle:not([data-wysiwyg-id]), button.folio-subnav-burger:not([data-wysiwyg-id]) { pointer-events: auto; }
     .folio-subnav-children[hidden], .folio-subnav-toggle[hidden] { display: none !important; }
     .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
   </style>
@@ -1622,6 +1622,7 @@ const SHOP_STRINGS = {
   cartQty: "Quantity",
   searchTitle: "Search",
   searchPlaceholder: "Search products…",
+  navMenu: "Menu",
 };
 
 /**
@@ -2423,7 +2424,30 @@ function templatePlaceholderHtml(block: RenderBlock): string {
 
 // ── Nav-aware blocks ──────────────────────────────────────────────────────────
 
-// Mirrors partials/blocks/subnav-links.njk (children = show | expand). The
+// Top-level link text style and list spacing of the Sub-navigation block
+// (mirrors the textStyle / layoutClass logic in subnav-links.njk).
+function subnavTextStyle(c: Record<string, unknown>): string {
+  let st = "";
+  if (c.font_size) st += `font-size:${Number(c.font_size)}px;`;
+  if (c.text_transform && c.text_transform !== "none")
+    st += `text-transform:${String(c.text_transform)};`;
+  if (c.letter_spacing || c.letter_spacing === 0)
+    st += `letter-spacing:${Number(c.letter_spacing)}em;`;
+  if (c.font_weight) st += `font-weight:${Number(c.font_weight)};`;
+  return st;
+}
+
+function subnavLayoutClass(c: Record<string, unknown>, mode: string): string {
+  const layout = (c.layout as string) ?? "vertical";
+  const hasGap = c.gap === 0 || !!c.gap;
+  const gap = Number(c.gap);
+  if (layout === "horizontal" || mode === "dropdown")
+    return `flex flex-wrap gap-${hasGap ? gap : 4}`;
+  if (layout === "grid") return `grid grid-cols-2 gap-${hasGap ? gap : 2}`;
+  return hasGap ? `flex flex-col gap-${gap}` : "space-y-2";
+}
+
+// Mirrors partials/blocks/subnav-links.njk (children = show | expand | dropdown). The
 // canvas starts collapsed in expand mode, like nav.js does on the site; the
 // canvas script toggles `.folio-subnav-toggle`. Nothing is "current" here.
 function subnavTreeHtml(
@@ -2435,22 +2459,22 @@ function subnavTreeHtml(
   mode: string,
 ): string {
   const c = block.config;
-  const layout = (c.layout as string) ?? "vertical";
   const linkColor = (c.link_color as string) || "var(--color-muted)";
   const color = escAttr(linkColor);
-  const layoutClass =
-    layout === "horizontal"
-      ? "flex flex-wrap gap-4"
-      : layout === "grid"
-        ? "grid grid-cols-2 gap-2"
-        : "space-y-2";
+  const layoutClass = subnavLayoutClass(c, mode);
+  const textStyle = escAttr(subnavTextStyle(c));
+  const toggledMode = mode === "expand" || mode === "dropdown";
   const chevron = `<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>`;
   const sorted = (list: NavSnapLink[] | undefined) =>
     (Array.isArray(list) ? list : [])
       .map((l, i) => [l, i] as const)
       .sort((a, b) => (a[0].order ?? 0) - (b[0].order ?? 0) || a[1] - b[1])
       .map(([l]) => l);
-  const items = (list: NavSnapLink[] | undefined, prefix: string): string =>
+  const items = (
+    list: NavSnapLink[] | undefined,
+    prefix: string,
+    top = false,
+  ): string =>
     sorted(list)
       .map((l, i) => {
         if (l.type === "divider")
@@ -2463,18 +2487,19 @@ function subnavTreeHtml(
           l.type !== "group" &&
           (l.type === "builtin" || l.type === "page" || l.type === "external") &&
           !!l.url;
-        const expand = kids > 0 && mode === "expand";
+        const expand = kids > 0 && toggledMode;
+        const ts = top ? textStyle : "";
         let head: string;
         if (!isLink) {
           head = expand
-            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}</button>`
-            : `<span class="folio-subnav-link" style="color:${color};">${text}</span>`;
+            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
+            : `<span class="folio-subnav-link" style="color:${color};${ts}">${text}</span>`;
         } else {
           const ext =
             l.type === "external"
               ? ` target="_blank" rel="noopener noreferrer"`
               : "";
-          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};">${text}</a>`;
+          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;
           if (expand)
             head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(raw)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
         }
@@ -2484,7 +2509,19 @@ function subnavTreeHtml(
         return `<li class="folio-subnav-item${kids ? " has-children" : ""}">${head}${kidsHtml}</li>`;
       })
       .join("");
-  const body = items(links, `subnav-${block.id || "x"}`);
+  const prefix = `subnav-${block.id || "x"}`;
+  const body = items(links, prefix, true);
+  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
+  if (mode === "dropdown") {
+    // Static desktop layout; the canvas script opens panels and the burger.
+    if (!body)
+      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}<span style="color:#9ca3af;font-size:12px;">No links configured</span></div>`;
+    const wrapCls = ["folio-subnav--dropdown", "folio-subnav--js", c.customClass]
+      .filter(Boolean)
+      .join(" ");
+    const burger = `<button type="button" class="folio-subnav-burger" aria-expanded="false" aria-controls="${escAttr(prefix)}-panel" aria-label="${escAttr(SHOP_STRINGS.navMenu)}" style="color:${color};"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`;
+    return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}<div class="${escAttr(wrapCls)}"${elId} data-subnav="dropdown">${burger}<ul class="${escAttr(`folio-subnav folio-subnav-panel ${layoutClass} items-center text-sm`)}" id="${escAttr(prefix)}-panel">${body}</ul></div></div>`;
+  }
   const cls = [
     "folio-subnav",
     mode === "expand" ? "folio-subnav--js" : "",
@@ -2494,7 +2531,6 @@ function subnavTreeHtml(
   ]
     .filter(Boolean)
     .join(" ");
-  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
   const inner = body
     ? `<ul class="${escAttr(cls)}"${elId} data-subnav="${escAttr(mode)}">${body}</ul>`
     : `<span style="color:#9ca3af;font-size:12px;">No links configured</span>`;
@@ -2541,7 +2577,12 @@ function navBlockHtml(
       const layout = (c.layout as string) ?? "vertical";
       const linkColor = (c.link_color as string) || "var(--color-muted)";
       const childrenMode = (c.children as string) ?? "hide";
-      if (!parentKey && (childrenMode === "show" || childrenMode === "expand")) {
+      if (
+        !parentKey &&
+        (childrenMode === "show" ||
+          childrenMode === "expand" ||
+          childrenMode === "dropdown")
+      ) {
         return subnavTreeHtml(block, links, lang, id, label, childrenMode);
       }
       const flexDir = layout === "vertical" ? "column" : "row";
@@ -2560,7 +2601,7 @@ function navBlockHtml(
         ? renderLinks
             .filter((ch) => (ch as any).type !== "divider")
             .map((ch) => {
-              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}`;
+              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}${escAttr(subnavTextStyle(c))}`;
               return (ch as any).type === "group"
                 ? `<span style="${st}">${escHtml(ch.label)}</span>`
                 : `<a href="#" style="${st}">${escHtml(ch.label)}</a>`;
@@ -2568,7 +2609,7 @@ function navBlockHtml(
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
-        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:8px;padding:12px;">
+        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:${c.gap === 0 || c.gap ? Number(c.gap) * 4 : 8}px;padding:12px;">
         ${label}${childHtml}
       </div>`;
     }
@@ -2892,7 +2933,16 @@ function buildInteractionScript(): string {
       t=t.parentElement;
     }
   },true);
-  // Sub-navigation expand mode: toggle a group like nav.js does on the site
+  // Sub-navigation dropdown mode: the burger opens the list below md
+  document.addEventListener('click',function(e){
+    var b=e.target&&e.target.closest?e.target.closest('.folio-subnav-burger'):null;
+    if(!b)return;
+    var root=b.closest('.folio-subnav--dropdown');if(!root)return;
+    var open=!root.classList.contains('is-open');
+    root.classList.toggle('is-open',open);
+    b.setAttribute('aria-expanded',open?'true':'false');
+  },true);
+  // Sub-navigation expand / dropdown mode: toggle a group like nav.js does on the site
   document.addEventListener('click',function(e){
     var tg=e.target&&e.target.closest?e.target.closest('.folio-subnav-toggle'):null;
     if(!tg)return;

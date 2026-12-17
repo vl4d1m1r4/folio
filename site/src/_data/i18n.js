@@ -44,6 +44,7 @@ const EN_DEFAULTS = {
   products_none_found: "No products found.",
   search_title: "Search",
   search_placeholder: "Search products…",
+  nav_menu: "Menu",
   search_see_all: "See all results",
   search_no_results: "No products match your search.",
   search_count: "Products found: {count}",
