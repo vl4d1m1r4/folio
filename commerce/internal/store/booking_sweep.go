@@ -68,10 +68,12 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 
 // dueUnpaidOrders lists the orders ExpireBooking cancels at ts.
 func dueUnpaidOrders(ctx context.Context, q rowsQueryer, ts string) ([]int64, error) {
-	rows, err := q.QueryContext(ctx, `SELECT DISTINCT o.id FROM orders o
-		JOIN appointments a ON a.order_id = o.id
-		WHERE o.paid_at IS NULL AND o.status = ? AND a.order_line_id IS NOT NULL AND a.status = 'pending' AND a.pay_by <= ?
-		ORDER BY o.id`, StatusAwaitingFulfillment, ts)
+	rows, err := q.QueryContext(ctx, `SELECT o.id FROM orders o
+		WHERE o.paid_at IS NULL AND o.status = ? AND (
+			(o.payment_method = ? AND o.pay_by IS NOT NULL AND o.pay_by <= ?)
+			OR EXISTS (SELECT 1 FROM appointments a WHERE a.order_id = o.id AND a.order_line_id IS NOT NULL
+				AND a.status = 'pending' AND a.pay_by <= ?))
+		ORDER BY o.id`, StatusAwaitingFulfillment, PaymentMethodCard, ts, ts)
 	if err != nil {
 		return nil, err
 	}
@@ -108,30 +110,45 @@ func (s *Store) expireUnpaidOrder(ctx context.Context, id int64, now time.Time) 
 }
 
 // unpaidDue reports whether order o is cancelled for non-payment at now: it
-// is unpaid, awaiting fulfillment and has a pending appointment whose pay_by
-// is at or before now.
-func unpaidDue(o Order, now time.Time) bool {
+// is unpaid, awaiting fulfillment and either is a card order whose pay_by is
+// at or before now or has a pending appointment whose pay_by is.
+func unpaidDue(ctx context.Context, q rowsQueryer, o Order, now time.Time) (bool, error) {
 	if o.PaidAt != nil || o.Status != StatusAwaitingFulfillment {
-		return false
+		return false, nil
 	}
 	ts := utcString(now)
-	for _, l := range o.Lines {
-		if a := l.Appointment; a != nil && a.Status == "pending" && a.PayBy != nil && *a.PayBy <= ts {
-			return true
+	if o.PaymentMethod == PaymentMethodCard {
+		var payBy sql.NullString
+		if err := q.QueryRowContext(ctx, `SELECT pay_by FROM orders WHERE id = ?`, o.ID).Scan(&payBy); err != nil {
+			return false, err
+		}
+		if payBy.Valid && payBy.String <= ts {
+			return true, nil
 		}
 	}
-	return false
+	for _, l := range o.Lines {
+		if a := l.Appointment; a != nil && a.Status == "pending" && a.PayBy != nil && *a.PayBy <= ts {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // cancelIfUnpaid cancels *o for non-payment inside tx when unpaidDue says so,
 // and reloads *o. It releases the reserved stock, expires the appointments,
 // writes the order_events row (note "unpaid") and enqueues
-// order.status_changed and order.cancelled, both with Reason "unpaid".
+// order.status_changed and order.cancelled, both with Reason "unpaid". The
+// order's pending card attempts are superseded.
 func cancelIfUnpaid(ctx context.Context, tx *sql.Tx, o *Order, now time.Time) (bool, error) {
-	if !unpaidDue(*o, now) {
-		return false, nil
+	due, err := unpaidDue(ctx, tx, *o, now)
+	if err != nil || !due {
+		return false, err
 	}
 	if err := cancelOrder(ctx, tx, o, "expired", unpaidReason, now); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_attempts SET status = 'superseded', updated_at = ?
+		WHERE order_id = ? AND status = 'pending'`, utcString(now), o.ID); err != nil {
 		return false, err
 	}
 	return true, nil

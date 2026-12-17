@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
@@ -18,13 +19,31 @@ import (
 // is enqueued (Folio decides which emails that sends). An unknown order is
 // ErrNotFound.
 func (s *Store) MarkPaid(ctx context.Context, orderID int64, at time.Time) (Order, error) {
-	ts := utcString(at)
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return Order{}, err
 	}
 	defer tx.Rollback()
+	o, err := markPaidTx(ctx, tx, orderID, at)
+	if err != nil {
+		return Order{}, err
+	}
+	// Paid by hand: any card attempt still open no longer counts.
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_attempts SET status = 'superseded', updated_at = ?
+		WHERE order_id = ? AND status = 'pending'`, utcString(at), o.ID); err != nil {
+		return Order{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Order{}, err
+	}
+	return o, nil
+}
 
+// markPaidTx is MarkPaid inside tx. For a card order that is not cancelled
+// it also enqueues "order.created" (held back at checkout) before
+// "order.paid", and empties the cart still paying it.
+func markPaidTx(ctx context.Context, tx *sql.Tx, orderID int64, at time.Time) (Order, error) {
+	ts := utcString(at)
 	o, err := loadOrder(ctx, tx, `id = ?`, orderID)
 	if err != nil {
 		return Order{}, err
@@ -56,14 +75,26 @@ func (s *Store) MarkPaid(ctx context.Context, orderID int64, at time.Time) (Orde
 			WHERE order_id = ? AND order_line_id IS NOT NULL AND status = 'pending'`, ts, o.ID); err != nil {
 			return Order{}, err
 		}
+		if o.PaymentMethod == PaymentMethodCard {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id IN
+				(SELECT id FROM carts WHERE pending_order_id = ?)`, o.ID); err != nil {
+				return Order{}, err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE carts SET pending_order_id = NULL WHERE pending_order_id = ?`,
+				o.ID); err != nil {
+				return Order{}, err
+			}
+		}
 	}
 	if o, err = loadOrder(ctx, tx, `id = ?`, o.ID); err != nil {
 		return Order{}, err
 	}
-	if err := EnqueueEvent(ctx, tx, event, o, "", at); err != nil {
-		return Order{}, err
+	if event == "order.paid" && o.PaymentMethod == PaymentMethodCard {
+		if err := EnqueueEvent(ctx, tx, "order.created", o, "", at); err != nil {
+			return Order{}, err
+		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := EnqueueEvent(ctx, tx, event, o, "", at); err != nil {
 		return Order{}, err
 	}
 	return o, nil
