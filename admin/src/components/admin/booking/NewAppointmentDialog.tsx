@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError, adminApi } from "../../../api/client";
 import type { AppointmentDetail, BookingSlot } from "../../../api/types";
@@ -46,11 +46,14 @@ export default function NewAppointmentDialog({
   const [note, setNote] = useState("");
   const [fieldError, setFieldError] = useState<{ field?: string; message: string } | null>(null);
 
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const firstFieldRef = useRef<HTMLSelectElement>(null);
+  // Focus the first field on open; give focus back to the opener on close.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+    const opener = document.activeElement as HTMLElement | null;
+    firstFieldRef.current?.focus();
+    return () => opener?.focus?.();
+  }, []);
 
   const product = services.find((p) => p.id === productId);
   const persons = product?.booking?.calendars.map((c) => c.calendar_id) ?? [];
@@ -95,6 +98,35 @@ export default function NewAppointmentDialog({
     },
   });
 
+  /** Escape closes (not while booking); Tab stays inside the dialog. */
+  const onKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (!create.isPending) onClose();
+      return;
+    }
+    if (e.key !== "Tab" || !dialogRef.current) return;
+    const focusable = Array.from(
+      dialogRef.current.querySelectorAll<HTMLElement>(
+        'button, input, select, textarea, a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !(el as HTMLButtonElement).disabled && el.offsetParent !== null);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+  const close = () => {
+    if (!create.isPending) onClose();
+  };
+
   const ready = productId > 0 && calendarId > 0 && !!slot && name.trim() !== "";
   const errFor = (f: string) =>
     fieldError?.field === f ? (
@@ -106,6 +138,8 @@ export default function NewAppointmentDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <form
+        ref={dialogRef}
+        onKeyDown={onKeyDown}
         role="dialog"
         aria-modal="true"
         aria-label="New appointment"
@@ -120,7 +154,8 @@ export default function NewAppointmentDialog({
           <button
             type="button"
             aria-label="Close"
-            onClick={onClose}
+            onClick={close}
+            disabled={create.isPending}
             className="text-(--color-muted) hover:text-(--color-text) text-xl leading-none"
           >
             ×
@@ -131,6 +166,7 @@ export default function NewAppointmentDialog({
           <label className="text-sm space-y-1">
             <span className="font-medium">Service</span>
             <select
+              ref={firstFieldRef}
               value={productId}
               onChange={(e) => {
                 const id = Number(e.target.value);
@@ -238,7 +274,8 @@ export default function NewAppointmentDialog({
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
+            disabled={create.isPending}
             className="px-4 py-2 rounded text-sm border border-(--color-border) hover:bg-(--color-bg)"
           >
             Close
