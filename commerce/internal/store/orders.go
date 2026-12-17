@@ -394,7 +394,8 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 // hold), so it blocks its time from now on. A live hold of the cart is kept
 // as it is. An expired one (still held, or already marked expired) is taken
 // again only if its start is still one the public times query would offer,
-// leaving the appointment itself out of the busy time; otherwise, or for any
+// leaving the appointment itself out of the busy time, and then takes the
+// product's current duration and buffer; otherwise, or for any
 // other status, the line's slot is taken (*SlotTakenError). A start that is
 // not after at is refused the same way, live hold or not (checkout answers
 // 409 slot_taken, so the buyer picks another time). A product that is no
@@ -426,6 +427,14 @@ func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time) e
 			return &SlotTakenError{LineID: l.LineID}
 		}
 		if err != nil {
+			return err
+		}
+		// The start was checked with the product's current length and
+		// buffer, so the appointment takes them too.
+		end := b.Start.Add(time.Duration(t.booking.DurationMin) * time.Minute)
+		blockEnd := end.Add(time.Duration(t.booking.BufferAfterMin) * time.Minute)
+		if _, err := tx.ExecContext(ctx, `UPDATE appointments SET end_utc = ?, block_end_utc = ?, duration_min = ?
+			WHERE id = ?`, utcString(end), utcString(blockEnd), t.booking.DurationMin, b.AppointmentID); err != nil {
 			return err
 		}
 	}

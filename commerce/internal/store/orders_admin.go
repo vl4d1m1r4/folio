@@ -101,7 +101,11 @@ func (s *Store) OrderEvents(ctx context.Context, orderID int64) ([]OrderEvent, e
 //   - shipped commits the stock checkout reserved (on_hand and reserved drop);
 //   - cancelled releases it (reserved drops) and cancels the order's live
 //     (held, pending or confirmed) appointments, which frees their time;
+//   - refunded cancels the live appointments that have not started yet;
 //   - completed sets paid_at for a cash-on-delivery order.
+//
+// Only appointments bought on the order (with an order line) are touched; an
+// admin appointment merely linked to the order keeps its own lifecycle.
 //
 // It writes an order_events row and an order.status_changed outbox row (plus
 // order.cancelled for a cancellation). It returns ErrNotFound, a
@@ -130,8 +134,16 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, to, note string, at 
 	if err := moveStock(ctx, tx, o, to); err != nil {
 		return Order{}, err
 	}
-	if to == StatusCancelled {
+	switch to {
+	case StatusCancelled:
 		if err := endAppointments(ctx, tx, id, "cancelled", ts); err != nil {
+			return Order{}, err
+		}
+	case StatusRefunded:
+		// Money returned: the time still to come stops blocking.
+		if _, err := tx.ExecContext(ctx, `UPDATE appointments SET status = 'cancelled', updated_at = ?
+			WHERE order_id = ? AND order_line_id IS NOT NULL AND status IN ('held', 'pending', 'confirmed')
+			AND start_utc > ?`, ts, id, ts); err != nil {
 			return Order{}, err
 		}
 	}
@@ -191,11 +203,12 @@ func moveStock(ctx context.Context, tx *sql.Tx, o Order, to string) error {
 	return nil
 }
 
-// endAppointments moves the order's live (held, pending or confirmed)
-// appointments to status (cancelled or expired), so they stop blocking.
+// endAppointments moves the live (held, pending or confirmed) appointments
+// bought on the order (those with an order line) to status (cancelled or
+// expired), so they stop blocking.
 func endAppointments(ctx context.Context, tx *sql.Tx, orderID int64, status, ts string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE appointments SET status = ?, updated_at = ?
-		WHERE order_id = ? AND status IN ('held', 'pending', 'confirmed')`, status, ts, orderID)
+		WHERE order_id = ? AND order_line_id IS NOT NULL AND status IN ('held', 'pending', 'confirmed')`, status, ts, orderID)
 	return err
 }
 

@@ -70,7 +70,7 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 func dueUnpaidOrders(ctx context.Context, q rowsQueryer, ts string) ([]int64, error) {
 	rows, err := q.QueryContext(ctx, `SELECT DISTINCT o.id FROM orders o
 		JOIN appointments a ON a.order_id = o.id
-		WHERE o.paid_at IS NULL AND o.status = ? AND a.status = 'pending' AND a.pay_by <= ?
+		WHERE o.paid_at IS NULL AND o.status = ? AND a.order_line_id IS NOT NULL AND a.status = 'pending' AND a.pay_by <= ?
 		ORDER BY o.id`, StatusAwaitingFulfillment, ts)
 	if err != nil {
 		return nil, err
