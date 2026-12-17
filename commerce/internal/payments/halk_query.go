@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -175,10 +176,13 @@ func (h Halk) QueryStatus(ctx context.Context, s Settings, sec Secret, issued Ch
 // failure, anything else unresolved; a malformed or contradictory answer is
 // an error.
 func parseHalkOrderStatus(raw []byte, s Settings, issued Checkout) (Result, error) {
-	fail := func() (Result, error) { return Result{}, errors.New("payments: halk status unresolved") }
+	var fields map[string]string
+	fail := func() (Result, error) {
+		return Result{}, &QueryError{ErrMsg: fields["ErrMsg"], ProcReturnCode: fields["ProcReturnCode"]}
+	}
 	dec := xml.NewDecoder(strings.NewReader(string(raw)))
 	dec.CharsetReader = halkCharsetReader
-	fields := map[string]string{}
+	fields = map[string]string{}
 	path := []string{}
 	roots := 0
 	for {
@@ -222,7 +226,14 @@ func parseHalkOrderStatus(raw []byte, s Settings, issued Checkout) (Result, erro
 			}
 		}
 	}
-	if roots != 1 || len(path) != 0 || fields["Response"] != "Approved" || fields["ProcReturnCode"] != "00" {
+	if roots != 1 || len(path) != 0 {
+		return fail()
+	}
+	if halkNoRecord(fields, issued.Reference) {
+		return Result{Reference: issued.Reference, Status: StatusFailed, AmountMinor: issued.AmountMinor,
+			Currency: issued.Currency, Raw: fields}, nil
+	}
+	if fields["Response"] != "Approved" || fields["ProcReturnCode"] != "00" {
 		return fail()
 	}
 	if pairs := fields["ORDERSTATUS"]; pairs != "" {
@@ -282,6 +293,36 @@ func parseHalkOrderStatus(raw []byte, s Settings, issued Checkout) (Result, erro
 		res.Status = StatusFailed
 	}
 	return res, nil
+}
+
+// QueryError is a status answer that could not be used. It carries the
+// bank's ErrMsg and ProcReturnCode (never credentials) for the log.
+type QueryError struct{ ErrMsg, ProcReturnCode string }
+
+func (e *QueryError) Error() string {
+	return fmt.Sprintf("payments: halk status unresolved (ProcReturnCode %q, ErrMsg %q)", e.ProcReturnCode, e.ErrMsg)
+}
+
+// halkNoRecord reports whether a well-formed answer says the bank has no
+// transaction for the reference at all (the buyer never paid): Response
+// Error, no TransId, no transaction details, an ErrMsg saying "not found"
+// or "no record", and an OrderId, if any, equal to the reference. The
+// manual does not document this wording; anything else stays an error.
+func halkNoRecord(f map[string]string, ref string) bool {
+	if f["Response"] != "Error" || f["TransId"] != "" || f["TRANS_STAT"] != "" || f["ORDERSTATUS"] != "" ||
+		f["TRANS_ID"] != "" || f["ORD_ID"] != "" {
+		return false
+	}
+	if id, ok := f["OrderId"]; ok && id != "" && id != ref {
+		return false
+	}
+	msg := strings.ToLower(f["ErrMsg"])
+	for _, p := range []string{"no record", "record(s) not found", "record not found", "not found"} {
+		if strings.Contains(msg, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // halkCharsetReader decodes the API's ISO-8859-9 answers (encoding/xml

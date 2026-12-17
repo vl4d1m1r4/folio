@@ -225,3 +225,34 @@ func TestMockQueryResult(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestHalkQueryNoRecord(t *testing.T) {
+	co := queryCheckout("P100", 12345)
+	ans := func(order, trans, msg string) []byte {
+		return []byte(`<CC5Response><OrderId>` + order + `</OrderId><Response>Error</Response><ProcReturnCode>99</ProcReturnCode><TransId>` + trans + `</TransId><ErrMsg>` + msg + `</ErrMsg></CC5Response>`)
+	}
+	for _, msg := range []string{"No record found for P100", "Record(s) not found", "RECORD NOT FOUND", "Order not found"} {
+		if res, err := parseHalkOrderStatus(ans("P100", "", msg), halkSettings(ModeTest), co); err != nil || res.Status != StatusFailed {
+			t.Fatalf("%s: %+v %v", msg, res, err)
+		}
+	}
+	if res, err := parseHalkOrderStatus(ans("", "", "No record found"), halkSettings(ModeTest), co); err != nil || res.Status != StatusFailed {
+		t.Fatalf("no OrderId: %+v %v", res, err)
+	}
+	for name, raw := range map[string][]byte{
+		"other order": ans("P999", "", "No record found for P999"),
+		"trans id":    ans("P100", "T1", "No record found for P100"),
+		"other error": ans("P100", "", "Invalid credentials"),
+		"details":     []byte(`<CC5Response><OrderId>P100</OrderId><Response>Error</Response><TransId></TransId><ErrMsg>No record found</ErrMsg><Extra><TRANS_STAT>C</TRANS_STAT></Extra></CC5Response>`),
+	} {
+		_, err := parseHalkOrderStatus(raw, halkSettings(ModeTest), co)
+		if err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+	_, err := parseHalkOrderStatus(ans("P100", "", "Invalid credentials"), halkSettings(ModeTest), co)
+	var qe *QueryError
+	if !errors.As(err, &qe) || qe.ErrMsg != "Invalid credentials" || qe.ProcReturnCode != "99" {
+		t.Fatalf("query error details: %v", err)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"folio-commerce/internal/payments"
@@ -22,8 +23,33 @@ var ErrQueryFailed = errors.New("the bank did not answer the status query")
 const queryTimeout = 10 * time.Second
 
 // expiryGrace is how long past pay_by an order whose status query keeps
-// failing is kept before it is cancelled anyway.
-const expiryGrace = 24 * time.Hour
+// failing (or stays unresolved) is kept before it is cancelled anyway: long
+// enough to ride out a short bank outage, short enough not to hold stock
+// and appointments for long.
+const expiryGrace = 2 * time.Hour
+
+// queryLogEvery is how often a failing query of one attempt is logged.
+const queryLogEvery = time.Hour
+
+var (
+	queryLogMu   sync.Mutex
+	queryLogLast = map[int64]time.Time{}
+)
+
+// logQueryError logs a failed status query of attempt id at most once per
+// queryLogEvery. err carries the bank's ErrMsg and ProcReturnCode, never
+// credentials.
+func logQueryError(id int64, now time.Time, err error) {
+	queryLogMu.Lock()
+	last, seen := queryLogLast[id]
+	if seen && now.Sub(last) < queryLogEvery && now.Sub(last) >= 0 {
+		queryLogMu.Unlock()
+		return
+	}
+	queryLogLast[id] = now
+	queryLogMu.Unlock()
+	log.Printf("payments: status query of attempt %d: %v", id, err)
+}
 
 // unresolvedMaxAge is how old an unresolved attempt the periodic pass still
 // queries.
@@ -201,7 +227,7 @@ func (s *Store) reconcileBeforeExpiry(ctx context.Context, id int64, now time.Ti
 			}
 		}
 		if err != nil {
-			log.Printf("payments: status query of attempt %d: %v", a.ID, err)
+			logQueryError(a.ID, now, err)
 		}
 		open = true
 	}
@@ -212,7 +238,7 @@ func (s *Store) reconcileBeforeExpiry(ctx context.Context, id int64, now time.Ti
 	if err != nil || now.Before(deadline.Add(expiryGrace)) {
 		return false, nil
 	}
-	log.Printf("payments: order %d: payment status still unknown a day after pay_by; cancelling", id)
+	log.Printf("payments: order %d: payment status still unknown 2 hours after pay_by; cancelling", id)
 	return true, nil
 }
 
@@ -238,7 +264,7 @@ func (s *Store) ReconcileUnresolved(ctx context.Context, now time.Time) (int, er
 			_, err = s.applyPaymentResult(ctx, res, now, true)
 		}
 		if err != nil {
-			log.Printf("payments: status query of attempt %d: %v", a.ID, err)
+			logQueryError(a.ID, now, err)
 			errs = append(errs, fmt.Errorf("attempt %d: %w", a.ID, err))
 			continue
 		}

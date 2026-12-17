@@ -1,8 +1,12 @@
 package store_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -67,20 +71,20 @@ func TestSweep_QueryDeclinedCancels(t *testing.T) {
 	}
 }
 
-func TestSweep_QueryErrorWaitsADay(t *testing.T) {
+func TestSweep_QueryErrorWaitsTwoHours(t *testing.T) {
 	ctx := context.Background()
 	st := halkShop(t)
 	o, _, _ := cardOrder(t, st)
 	fakeQuery(st, "", true)
-	for _, after := range []time.Duration{31 * time.Minute, 30*time.Minute + 23*time.Hour} {
+	for _, after := range []time.Duration{31 * time.Minute, 30*time.Minute + 119*time.Minute} {
 		if _, n, err := st.ExpireBooking(ctx, clock.Add(after)); err != nil || n != 0 {
 			t.Fatalf("sweep at %v: %d %v", after, n, err)
 		}
 	}
 	if got, _ := st.OrderByID(ctx, o.ID); got.Status == store.StatusCancelled {
-		t.Fatal("cancelled before pay_by + 24h")
+		t.Fatal("cancelled before pay_by + 2h")
 	}
-	if _, n, err := st.ExpireBooking(ctx, clock.Add(30*time.Minute+24*time.Hour)); err != nil || n != 1 {
+	if _, n, err := st.ExpireBooking(ctx, clock.Add(30*time.Minute+2*time.Hour)); err != nil || n != 1 {
 		t.Fatalf("late sweep: %d %v", n, err)
 	}
 	if got, _ := st.OrderByID(ctx, o.ID); got.Status != store.StatusCancelled {
@@ -211,5 +215,28 @@ func TestSaveCardConfig_MergesSecretFields(t *testing.T) {
 	sec, err := st.CardSecret(ctx, "halk", payments.ModeTest)
 	if err != nil || sec["store_key"] != "k1" || sec["api_username"] != "u" || sec["api_password"] != "p2" {
 		t.Fatalf("secret = %v, %v", sec, err)
+	}
+}
+
+// A failing query is logged once per attempt per hour, with the bank's words.
+func TestSweep_QueryErrorLogThrottled(t *testing.T) {
+	ctx := context.Background()
+	st := halkShop(t)
+	cardOrder(t, st)
+	st.StatusQuery = func(context.Context, store.Attempt) (payments.Result, error) {
+		return payments.Result{}, &payments.QueryError{ErrMsg: "Strange answer", ProcReturnCode: "99"}
+	}
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	for m := 31; m < 31+59; m++ {
+		st.ExpireBooking(ctx, clock.Add(time.Duration(m)*time.Minute))
+	}
+	if n := strings.Count(buf.String(), "status query of attempt"); n != 1 || !strings.Contains(buf.String(), "Strange answer") {
+		t.Fatalf("%d logs: %s", n, buf.String())
+	}
+	st.ExpireBooking(ctx, clock.Add(91*time.Minute))
+	if n := strings.Count(buf.String(), "status query of attempt"); n != 2 {
+		t.Fatalf("%d logs after an hour", n)
 	}
 }
