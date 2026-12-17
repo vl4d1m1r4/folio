@@ -14,6 +14,7 @@ import {
   LATE_PAYMENT_CONFIRM,
   appointmentWhen,
   canRecordLatePayment,
+  canCheckWithBank,
   markPaidConfirm,
   nextStatuses,
   paymentRequired,
@@ -111,6 +112,21 @@ function OrderView({ order }: { order: Order }) {
     onMutate: () => setActionError(null),
     onSuccess: (o) => {
       adopt(o);
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
+    },
+    onError: (e: Error) => setActionError(e.message),
+  });
+
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const checkMutation = useMutation({
+    mutationFn: () => adminApi.shop.checkOrderPayment(order.id),
+    onMutate: () => {
+      setActionError(null);
+      setCheckNote(null);
+    },
+    onSuccess: (o) => {
+      adopt(o);
+      setCheckNote(o.paid_at ? "The bank confirmed the payment." : "The bank has no payment for this order yet.");
       qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
     },
     onError: (e: Error) => setActionError(e.message),
@@ -405,6 +421,23 @@ function OrderView({ order }: { order: Order }) {
             <div>
               <h2 className="font-semibold mb-1">Payment</h2>
               <p>{paymentLabel(order.payment_method)}</p>
+              {canCheckWithBank(order) && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => checkMutation.mutate()}
+                    disabled={checkMutation.isPending}
+                    className="px-3 py-1 rounded text-xs border border-(--color-border) hover:bg-(--color-bg) disabled:opacity-50"
+                  >
+                    {checkMutation.isPending ? "Checking…" : "Check with bank"}
+                  </button>
+                  {checkNote && (
+                    <p role="status" className="text-xs text-(--color-muted) mt-1">
+                      {checkNote}
+                    </p>
+                  )}
+                </div>
+              )}
               {order.paid_at ? (
                 <p className="text-(--color-muted)">
                   Paid {new Date(order.paid_at).toLocaleString()}

@@ -34,3 +34,14 @@ test("not-ready reasons are readable", () => {
   assert.equal(notReadyText("secret_unreadable"), "Key unreadable, enter it again");
   assert.equal(notReadyText("weird"), "weird");
 });
+
+test("statusQueryWarning: halk without api credentials", async () => {
+  const { statusQueryWarning } = await import("../src/api/payments.ts");
+  assert.match(
+    statusQueryWarning("halk", "test", false) ?? "",
+    /Without API credentials, a payment is missed if the buyer doesn't return to the shop\./,
+  );
+  assert.equal(statusQueryWarning("halk", "test", true), null);
+  assert.equal(statusQueryWarning("halk", "mock", false), null);
+  assert.equal(statusQueryWarning("cpay", "test", false), null);
+});

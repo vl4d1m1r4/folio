@@ -4,6 +4,7 @@ import { adminApi } from "../../api/client";
 import {
   cardFormPayload,
   notReadyText,
+  statusQueryWarning,
   type CardForm,
   type CardMode,
 } from "../../api/payments";
@@ -156,6 +157,20 @@ export default function CardPaymentSettings() {
               className={`${inputCls} w-full`}
             />
           </div>
+          {form.settings.provider === "halk" && (
+            <div className="sm:col-span-2">
+              <label className="block text-sm font-medium mb-1" htmlFor="card-api-url">
+                Status API URL
+              </label>
+              <input
+                id="card-api-url"
+                value={form.settings.api_url ?? ""}
+                onChange={(e) => patchSettings({ api_url: e.target.value })}
+                placeholder="https://…/fim/api (blank: the test default; required for live)"
+                className={`${inputCls} w-full`}
+              />
+            </div>
+          )}
           {(provider?.secret_fields ?? []).map((f) => (
             <div key={f}>
               <label className="block text-sm font-medium mb-1" htmlFor={`card-secret-${f}`}>
@@ -170,7 +185,13 @@ export default function CardPaymentSettings() {
                   setTouched(true);
                   patch({ secret: { ...form.secret, [f]: e.target.value } });
                 }}
-                placeholder={data.secret_set ? "Saved, leave blank to keep" : ""}
+                placeholder={
+                  f.startsWith("api_")
+                    ? "Optional, for the status query; blank keeps the saved value"
+                    : data.secret_set
+                      ? "Saved, leave blank to keep"
+                      : ""
+                }
                 className={`${inputCls} w-full`}
               />
             </div>
@@ -193,6 +214,13 @@ export default function CardPaymentSettings() {
           </div>
         </div>
       )}
+      {form.enabled &&
+        data.settings.provider === form.settings.provider &&
+        statusQueryWarning(form.settings.provider, form.settings.mode, data.status_query) && (
+          <p role="status" className="text-sm pl-7 text-(--color-warning)">
+            {statusQueryWarning(form.settings.provider, form.settings.mode, data.status_query)}
+          </p>
+        )}
       {showStatus && (
         <p
           className={`text-sm pl-7 ${data.ready ? "text-(--color-success)" : "text-(--color-muted)"}`}

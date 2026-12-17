@@ -104,3 +104,13 @@ test("markPaidConfirm: past pay_by warns of the cancellation", () => {
     /buyer is told that it is paid/,
   );
 });
+
+test("canCheckWithBank: unpaid card orders with an attempt", async () => {
+  const { canCheckWithBank } = await import("../src/components/admin/orderPayment.ts");
+  const card = { ...base, payment_method: "card", attempts: [{ id: 1 }] };
+  assert.equal(canCheckWithBank(card), true);
+  assert.equal(canCheckWithBank({ ...card, status: "cancelled" as const }), true);
+  assert.equal(canCheckWithBank({ ...card, paid_at: "2026-12-16T10:00:00Z" }), false);
+  assert.equal(canCheckWithBank({ ...card, attempts: [] }), false);
+  assert.equal(canCheckWithBank({ ...base, attempts: [{ id: 1 }] }), false);
+});

@@ -6,6 +6,8 @@ export interface CardSettings {
   merchant_id: string;
   merchant_name: string;
   checkout_url: string;
+  /** Halk status API URL; required in live mode for the status query. */
+  api_url?: string;
 }
 
 export interface PaymentProviderInfo {
@@ -23,6 +25,8 @@ export interface CardPayments {
   ready: boolean;
   not_ready_reason: string;
   mock_available: boolean;
+  /** The provider can ask the bank for a payment's status. */
+  status_query: boolean;
   providers: PaymentProviderInfo[];
 }
 
@@ -80,4 +84,17 @@ const REASONS: Record<string, string> = {
 /** Readable text for a `not_ready_reason`. */
 export function notReadyText(reason: string): string {
   return REASONS[reason] ?? reason;
+}
+
+/**
+ * The warning shown for Halk without API credentials: it has no server
+ * push, so only the status query finds a payment whose buyer never returns.
+ */
+export function statusQueryWarning(
+  provider: string,
+  mode: string,
+  statusQuery: boolean,
+): string | null {
+  if (provider !== "halk" || mode === "mock" || statusQuery) return null;
+  return "Without API credentials, a payment is missed if the buyer doesn't return to the shop.";
 }

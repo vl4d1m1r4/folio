@@ -405,6 +405,11 @@ export const adminApi = {
         method: "POST",
         auth: true,
       }),
+    checkOrderPayment: (id: number) =>
+      request<Order>(shopPath(`orders/${id}/check-payment`), {
+        method: "POST",
+        auth: true,
+      }),
     setOrderNote: (id: number, note: string) =>
       request<Order>(shopPath(`orders/${id}/note`), {
         method: "PUT",
