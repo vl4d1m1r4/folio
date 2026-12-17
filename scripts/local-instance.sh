@@ -2,6 +2,8 @@
 # Run an isolated local Folio instance under .local/ (own DB, uploads, site build).
 # Never touches backend/blog.db or the default dev port 8080, and ignores .env.
 # Also runs the commerce service on FOLIO_LOCAL_COMMERCE_PORT (default 18090);
+# COMMERCE_PAYMENT_MOCK=true is set for it (the mock card gateway at
+# /shop/pay/mock) unless FOLIO_LOCAL_PAYMENT_MOCK=0.
 # FOLIO_LOCAL_COMMERCE=0 starts Folio without it (blog-only / catalog-only).
 # FOLIO_LOCAL_DIR (default .local, relative to the repo) and FOLIO_LOCAL_PORT
 # run a second instance side by side, e.g. FOLIO_LOCAL_DIR=.local-dma
@@ -151,6 +153,7 @@ start_commerce() {
     COMMERCE_DB_PATH="$LOCAL/commerce.db" \
     COMMERCE_SECRET="$(cat "$LOCAL/commerce_secret")" \
     COMMERCE_SECURE_COOKIES=false \
+    COMMERCE_PAYMENT_MOCK="$([ "${FOLIO_LOCAL_PAYMENT_MOCK:-1}" = "0" ] && echo false || echo true)" \
     FOLIO_URL="http://127.0.0.1:$PORT" \
     nohup "$LOCAL/folio-commerce" >"$LOCAL/commerce.log" 2>&1 &
     echo $! > "$COMMERCE_PIDFILE"
