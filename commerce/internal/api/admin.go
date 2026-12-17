@@ -34,6 +34,9 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/admin/settings", h.getSettings)
 	g.PUT("/admin/settings", h.putSettings)
 
+	g.GET("/admin/payments", h.getPayments)
+	g.PUT("/admin/payments", h.putPayments)
+
 	g.GET("/admin/zones", h.listZones)
 	g.POST("/admin/zones", h.createZone)
 	g.PUT("/admin/zones/:id", h.updateZone)

@@ -14,6 +14,10 @@ type ShopSettings struct {
 	CODEnabled        bool   `json:"cod_enabled"`
 	// BankTransferEnabled: the buyer pays by bank transfer after ordering.
 	BankTransferEnabled bool `json:"bank_transfer_enabled"`
+	// CardEnabled: the owner switched card payment on. CardReady (computed on
+	// read) says it is also fully configured; only then is it offered.
+	CardEnabled bool `json:"card_enabled"`
+	CardReady   bool `json:"card_ready"`
 }
 
 // Payment methods: cash on delivery, and bank transfer (paid after the order
@@ -21,6 +25,7 @@ type ShopSettings struct {
 const (
 	PaymentMethodCOD          = "cod"
 	PaymentMethodBankTransfer = "bank_transfer"
+	PaymentMethodCard         = "card"
 )
 
 // PaymentMethods lists the enabled payment methods, "cod" first; empty
@@ -32,6 +37,9 @@ func (s ShopSettings) PaymentMethods() []string {
 	}
 	if s.BankTransferEnabled {
 		m = append(m, PaymentMethodBankTransfer)
+	}
+	if s.CardEnabled && s.CardReady {
+		m = append(m, PaymentMethodCard)
 	}
 	return m
 }
@@ -49,7 +57,7 @@ func (s ShopSettings) MethodsFor(hasBooking bool) []string {
 // Settings reads the shop settings, falling back to the seeded defaults for
 // missing keys.
 func (s *Store) Settings(ctx context.Context) (ShopSettings, error) {
-	return readSettings(ctx, s.DB)
+	return s.readSettings(ctx, s.DB)
 }
 
 type rowsQueryer interface {
@@ -57,10 +65,10 @@ type rowsQueryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-func readSettings(ctx context.Context, q rowsQueryer) (ShopSettings, error) {
+func (s *Store) readSettings(ctx context.Context, q rowsQueryer) (ShopSettings, error) {
 	out := ShopSettings{Currency: "MKD", ShippingVATRateBP: 1800, CODEnabled: true}
 	rows, err := q.QueryContext(ctx, `SELECT key, value FROM settings
-		WHERE key IN ('currency', 'shipping_vat_rate_bp', 'cod_enabled', 'bank_transfer_enabled')`)
+		WHERE key IN ('currency', 'shipping_vat_rate_bp', 'cod_enabled', 'bank_transfer_enabled', 'card_enabled')`)
 	if err != nil {
 		return out, err
 	}
@@ -83,9 +91,22 @@ func readSettings(ctx context.Context, q rowsQueryer) (ShopSettings, error) {
 			out.CODEnabled = v == "true"
 		case "bank_transfer_enabled":
 			out.BankTransferEnabled = v == "true"
+		case "card_enabled":
+			out.CardEnabled = v == "true"
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	rows.Close()
+	if out.CardEnabled {
+		cfg, err := s.cardConfig(ctx, q, out.Currency)
+		if err != nil {
+			return out, err
+		}
+		out.CardReady = cfg.Ready
+	}
+	return out, nil
 }
 
 // UpdateSettings writes the shipping VAT rate and the payment method
@@ -106,7 +127,7 @@ func (s *Store) UpdateSettings(ctx context.Context, shippingVATRateBP int, codEn
 			return ShopSettings{}, err
 		}
 	}
-	out, err := readSettings(ctx, tx)
+	out, err := s.readSettings(ctx, tx)
 	if err != nil {
 		return ShopSettings{}, err
 	}

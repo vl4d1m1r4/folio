@@ -3,6 +3,7 @@ package api
 
 import (
 	"net/http"
+	"net/netip"
 	"time"
 
 	"folio-commerce/internal/store"
@@ -13,6 +14,9 @@ import (
 type Config struct {
 	Secret        string
 	SecureCookies bool
+	// CPayPushCIDRs are the networks cPay's server-to-server callback may
+	// come from (COMMERCE_CPAY_PUSH_CIDRS); empty means no push is accepted.
+	CPayPushCIDRs []netip.Prefix
 	// Now is the clock; nil means time.Now. Tests inject one to control
 	// scheduled publishing.
 	Now func() time.Time

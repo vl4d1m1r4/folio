@@ -189,7 +189,7 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	}
 	defer tx.Rollback()
 
-	set, err := readSettings(ctx, tx)
+	set, err := s.readSettings(ctx, tx)
 	if err != nil {
 		return Order{}, err
 	}
