@@ -133,6 +133,7 @@ const EN_DEFAULTS = {
   order_title: "Order",
   order_thanks: "Thank you! Your order #{number} has been received.",
   order_not_found: "We could not find this order.",
+  order_pay_by: "Please pay by {time}. Unpaid bookings are released after that.",
   order_status_awaiting_fulfillment: "Being prepared",
   order_status_shipped: "Shipped",
   order_status_completed: "Completed",

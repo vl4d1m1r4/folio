@@ -2111,6 +2111,7 @@ const UI_STRING_GROUPS: {
         label: "Thank-you message ({number} = order number)",
       },
       { key: "order_not_found", label: "Order not found" },
+      { key: "order_pay_by", label: "Pay-by time of an unpaid bank transfer ({time}: date, time and zone)" },
       {
         key: "order_status_awaiting_fulfillment",
         label: "Status: awaiting fulfillment",
