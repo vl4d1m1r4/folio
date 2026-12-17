@@ -101,8 +101,8 @@ func (h payHandler) mock(c echo.Context) error {
 		}
 		return c.HTML(http.StatusOK, render(mockPage, map[string]any{
 			"Provider": prov.ID(), "Merchant": set.MerchantName, "Reference": a.Reference,
-			"Amount":   fmt.Sprintf("%d.%02d %s", a.AmountMinor/100, a.AmountMinor%100, a.Currency),
-			"Action":   payments.MockURL, "Fields": sortedFields(fields),
+			"Amount": fmt.Sprintf("%d.%02d %s", a.AmountMinor/100, a.AmountMinor%100, a.Currency),
+			"Action": payments.MockURL, "Fields": sortedFields(fields),
 		}))
 	}
 	out, err := prov.MockReturn(set, sec, form, action == "approve")
