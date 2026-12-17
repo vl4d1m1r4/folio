@@ -145,14 +145,20 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		}
 		lang := h.emailLang(ctx, m.kind, ev.Order)
 		var people map[int64]string
-		if ev.Order.HasAppointment() {
+		if ev.Order.HasAppointment() || ev.Appointment != nil {
 			if people, err = h.staffNames(ctx, lang); err != nil {
 				log.Printf("[commerce] event %s: load staff: %v", ev.ID, err)
 				fail(http.StatusInternalServerError, "could not read staff")
 				continue
 			}
 		}
-		subject, html, err := emails.Render(m.kind, ev.Order, emails.Strings(lang, h.defaultLang(ctx), storedUIStrings(ctx, h.repo)), people)
+		texts := emails.Strings(lang, h.defaultLang(ctx), storedUIStrings(ctx, h.repo))
+		var subject, html string
+		if m.kind == emails.KindAppointmentMoved || m.kind == emails.KindAppointmentCancelled {
+			subject, html, err = emails.RenderAppointment(m.kind, ev.Order, *ev.Appointment, texts, people)
+		} else {
+			subject, html, err = emails.Render(m.kind, ev.Order, texts, people)
+		}
 		if err != nil {
 			log.Printf("[commerce] event %s (%s): %v", ev.ID, ev.Type, err)
 			fail(http.StatusInternalServerError, "could not render email")
@@ -219,6 +225,9 @@ func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
 //     non-payment, else buyer "cancelled" (the order.status_changed to
 //     cancelled that comes with it sends nothing);
 //   - order.payment_review: owner "late payment";
+//   - appointment.moved / appointment.cancelled: buyer "appointment moved"
+//     (its new time) / "appointment cancelled", when the event carries the
+//     appointment;
 //   - anything else: nothing.
 func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event) []outgoingEmail {
 	buyer := ev.Order.Buyer.Email
@@ -259,6 +268,14 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 		}
 	case commerce.EventOrderPaymentReview:
 		owner(emails.KindPaymentReview)
+	case commerce.EventAppointmentMoved, commerce.EventAppointmentCancelled:
+		if ev.Appointment != nil {
+			kind := emails.KindAppointmentMoved
+			if ev.Type == commerce.EventAppointmentCancelled {
+				kind = emails.KindAppointmentCancelled
+			}
+			out = append(out, outgoingEmail{kind, buyer})
+		}
 	}
 	// Commerce validates the buyer address at checkout; skip one that is
 	// somehow missing rather than retrying forever.

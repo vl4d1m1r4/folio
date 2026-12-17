@@ -20,6 +20,9 @@ type Event struct {
 	// cancelled for non-payment); empty otherwise.
 	Reason string `json:"reason,omitempty"`
 	Order  Order  `json:"order"`
+	// Appointment is the appointment an appointment.* event is about (its
+	// order is Order); nil on order events.
+	Appointment *OrderAppointment `json:"appointment,omitempty"`
 }
 
 // EnqueueEvent writes an outbox row for the order inside tx, due at once.
@@ -32,15 +35,28 @@ func EnqueueEvent(ctx context.Context, tx *sql.Tx, typ string, order Order, prev
 // enqueueEventReason is EnqueueEvent with the event's Reason.
 func enqueueEventReason(ctx context.Context, tx *sql.Tx, typ string, order Order, previousStatus, reason string,
 	at time.Time) error {
+	ev := Event{Type: typ, Reason: reason, Order: order}
+	if previousStatus != "" {
+		ev.PreviousStatus = &previousStatus
+	}
+	return enqueue(ctx, tx, ev, at)
+}
+
+// enqueueAppointmentEvent writes an appointment.* outbox row for an
+// appointment of the order.
+func enqueueAppointmentEvent(ctx context.Context, tx *sql.Tx, typ string, order Order, a OrderAppointment, at time.Time) error {
+	return enqueue(ctx, tx, Event{Type: typ, Order: order, Appointment: &a}, at)
+}
+
+// enqueue gives ev its id and time and writes it to the outbox, due at once.
+func enqueue(ctx context.Context, tx *sql.Tx, ev Event, at time.Time) error {
 	id, err := newUUID()
 	if err != nil {
 		return err
 	}
 	ts := at.UTC().Format(time.RFC3339)
-	ev := Event{ID: id, Type: typ, CreatedAt: ts, Reason: reason, Order: order}
-	if previousStatus != "" {
-		ev.PreviousStatus = &previousStatus
-	}
+	typ := ev.Type
+	ev.ID, ev.CreatedAt = id, ts
 	payload, err := json.Marshal(ev)
 	if err != nil {
 		return err

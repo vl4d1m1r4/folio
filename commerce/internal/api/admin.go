@@ -40,6 +40,7 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.DELETE("/admin/zones/:id", h.deleteZone)
 
 	registerAdminBooking(g, h)
+	registerAdminAppointments(g, h)
 }
 
 // maxStockProducts caps product_ids on one stock read (a page of products).

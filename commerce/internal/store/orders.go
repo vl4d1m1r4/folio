@@ -420,7 +420,7 @@ func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time) e
 		if err != nil {
 			loc = t.calLoc
 		}
-		err = checkStart(ctx, tx, t, b.ProductID, b.CalendarID, b.Start, loc, at, b.AppointmentID)
+		err = checkStart(ctx, tx, t, b.ProductID, b.CalendarID, b.Start, loc, at, b.AppointmentID, false)
 		var taken *SlotTakenError
 		if errors.As(err, &taken) || errors.Is(err, ErrNotBookable) {
 			return &SlotTakenError{LineID: l.LineID}

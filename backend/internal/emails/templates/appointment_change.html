@@ -1,0 +1,13 @@
+{{/* The buyer's emails about one appointment of an order: moved (with its
+new time) and cancelled. Data: emails.appointmentChangeData. */ -}}
+{{define "content" -}}
+<h2>{{.Subject}}</h2>
+<table cellpadding="6" cellspacing="0" style="border-collapse:collapse">
+{{- if .Title}}
+<tr><td colspan="3">{{.Title}}</td></tr>
+{{- end}}
+{{- with .Appointment}}
+{{template "appointment" .}}
+{{- end}}
+</table>
+{{- end}}

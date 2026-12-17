@@ -90,7 +90,7 @@ func (s *Store) HoldSlot(ctx context.Context, in HoldInput) (Hold, error) {
 	if err != nil {
 		return Hold{}, &FieldError{Field: "tz"}
 	}
-	if err := checkStart(ctx, tx, t, in.ProductID, in.CalendarID, start, loc, now, 0); err != nil {
+	if err := checkStart(ctx, tx, t, in.ProductID, in.CalendarID, start, loc, now, 0, false); err != nil {
 		return Hold{}, err
 	}
 
@@ -142,15 +142,16 @@ func (s *Store) HoldSlot(ctx context.Context, in HoldInput) (Hold, error) {
 // checkStart requires start among the starts the public times query returns
 // for its local date in loc, leaving appointment excludeID (0 = none) out of
 // the busy time. When it is missing, the same query with busy time ignored
-// tells a taken start (*SlotTakenError) from an invalid one.
+// tells a taken start (*SlotTakenError) from an invalid one. admin uses the
+// admin policy (no min notice, no max advance; the past is still refused).
 func checkStart(ctx context.Context, tx *sql.Tx, t bookingTarget, productID, calendarID int64, start time.Time,
-	loc *time.Location, now time.Time, excludeID int64) error {
+	loc *time.Location, now time.Time, excludeID int64, admin bool) error {
 	l := start.In(loc)
 	day := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, loc)
 	aq := AvailabilityQuery{
 		ProductID: productID, CalendarID: calendarID,
 		From: day.UTC(), To: day.AddDate(0, 0, 1).UTC(), Display: loc, Now: now,
-		ExcludeAppointmentID: excludeID,
+		ExcludeAppointmentID: excludeID, Admin: admin,
 	}
 	days, err := availabilityFor(ctx, tx, t, aq)
 	if err != nil {

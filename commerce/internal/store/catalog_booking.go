@@ -40,6 +40,16 @@ func (p *ProductBooking) CalendarLink(calendarID int64) (CatalogBookingCalendar,
 	return CatalogBookingCalendar{}, false
 }
 
+// anyLink finds the link for a calendar, active or not.
+func (p *ProductBooking) anyLink(calendarID int64) (CatalogBookingCalendar, bool) {
+	for _, c := range p.Calendars {
+		if c.CalendarID == calendarID {
+			return c, true
+		}
+	}
+	return CatalogBookingCalendar{}, false
+}
+
 // ProductBooking returns the product's booking settings, or nil, nil when it
 // is not bookable.
 func (s *Store) ProductBooking(ctx context.Context, productID int64) (*ProductBooking, error) {

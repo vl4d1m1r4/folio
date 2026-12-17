@@ -1984,6 +1984,8 @@ const UI_STRING_GROUPS: {
       },
       { key: "email_appointment", label: "Appointment row label" },
       { key: "email_appointment_with", label: "Appointment with person ({name})" },
+      { key: "email_appointment_moved_subject", label: "Appointment moved: subject" },
+      { key: "email_appointment_cancelled_subject", label: "Appointment cancelled: subject" },
     ],
   },
   {

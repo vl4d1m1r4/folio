@@ -12,6 +12,9 @@ type Event struct {
 	// for non-payment); empty otherwise.
 	Reason string `json:"reason,omitempty"`
 	Order  Order  `json:"order"`
+	// Appointment is the appointment an appointment.* event is about, as it
+	// is now (its order is Order); nil on order events.
+	Appointment *OrderAppointment `json:"appointment,omitempty"`
 }
 
 // Event types.
@@ -23,6 +26,11 @@ const (
 	// EventOrderPaymentReview: a payment came in after the order was
 	// cancelled.
 	EventOrderPaymentReview = "order.payment_review"
+	// EventAppointmentMoved: the admin moved an appointment of the order.
+	EventAppointmentMoved = "appointment.moved"
+	// EventAppointmentCancelled: the admin cancelled an appointment of the
+	// order (the order itself is unchanged).
+	EventAppointmentCancelled = "appointment.cancelled"
 )
 
 // ReasonUnpaid is the Reason of a cancellation for non-payment.

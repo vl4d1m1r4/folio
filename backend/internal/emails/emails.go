@@ -47,6 +47,14 @@ const (
 	KindPaymentReview = "payment_review"
 )
 
+// Appointment email kinds, rendered by RenderAppointment.
+const (
+	// KindAppointmentMoved: buyer, an appointment got a new time.
+	KindAppointmentMoved = "appointment_moved"
+	// KindAppointmentCancelled: buyer, an appointment was cancelled.
+	KindAppointmentCancelled = "appointment_cancelled"
+)
+
 // ForOwner reports whether an email kind goes to the shop owner.
 func ForOwner(kind string) bool {
 	return kind == KindOwner || kind == KindPaymentReview
@@ -79,6 +87,8 @@ var Defaults = map[string]string{
 	"email_owner_payment_review_subject":  "Late payment on cancelled order #{number}",
 	"email_appointment":                   "Appointment",
 	"email_appointment_with":              "with {name}",
+	"email_appointment_moved_subject":     "Your appointment has moved",
+	"email_appointment_cancelled_subject": "Your appointment was cancelled",
 	"booking_duration":                    "{minutes} min",
 	"email_contact_subject":               "New contact from {name}",
 	"email_contact_name":                  "Name",
@@ -103,6 +113,8 @@ func init() {
 	}
 	templates["order"] = template.Must(template.New("order").ParseFS(files,
 		"templates/layout.html", "templates/appointment.html", "templates/order.html"))
+	templates["appointment_change"] = template.Must(template.New("appointment_change").ParseFS(files,
+		"templates/layout.html", "templates/appointment.html", "templates/appointment_change.html"))
 }
 
 // render executes the named email's layout with data.
@@ -288,6 +300,45 @@ func Render(kind string, o Order, s map[string]string, people map[int64]string) 
 		d.Note = o.Note
 	}
 	body, err = render("order", d)
+	if err != nil {
+		return "", "", err
+	}
+	return d.Subject, body, nil
+}
+
+// appointmentChangeData is what templates/appointment_change.html is
+// executed with.
+type appointmentChangeData struct {
+	Subject     string
+	Title       string
+	Appointment *appointmentRow
+}
+
+// RenderAppointment returns the subject and HTML body of an appointment
+// email kind (KindAppointmentMoved, KindAppointmentCancelled) about
+// appointment a of order o, showing a as it is now. people is as for
+// Render. An unknown kind gives empty strings.
+func RenderAppointment(kind string, o Order, a OrderAppointment, s map[string]string, people map[int64]string) (subj, body string, err error) {
+	t := texts(s)
+	var subjectKey string
+	switch kind {
+	case KindAppointmentMoved:
+		subjectKey = "email_appointment_moved_subject"
+	case KindAppointmentCancelled:
+		subjectKey = "email_appointment_cancelled_subject"
+	default:
+		return "", "", nil
+	}
+	d := appointmentChangeData{
+		Subject:     subject(t[subjectKey], map[string]string{"number": strconv.FormatInt(o.Number, 10)}),
+		Appointment: appointment(a, t, people),
+	}
+	for _, l := range o.Lines {
+		if l.Appointment != nil && l.Appointment.ID == a.ID {
+			d.Title = l.Title
+		}
+	}
+	body, err = render("appointment_change", d)
 	if err != nil {
 		return "", "", err
 	}

@@ -663,3 +663,68 @@ func TestCommerceEvents_PaymentReviewOwnerOnly(t *testing.T) {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
 }
+
+// appointmentEventJSON is an appointment.* event for the booking order, its
+// appointment at start (Skopje 30 min) with the given status.
+func appointmentEventJSON(id, typ, start, end, status string) []byte {
+	appt := fmt.Sprintf(`{"id":9,"calendar_id":5,"start_utc":%q,"end_utc":%q,"calendar_tz":"Europe/Skopje",
+		"buyer_tz":"Europe/Skopje","duration_min":30,"base_minor":120000,"fee_minor":30000,"status":%q,
+		"pay_by":"2026-12-10T10:00:00Z","needs_review":""}`, start, end, status)
+	return []byte(fmt.Sprintf(`{"id":%q,"type":%q,"created_at":"2026-12-08T10:00:00Z","previous_status":null,
+		"order":%s,"appointment":%s}`, id, typ, bookingOrderJSON("en"), appt))
+}
+
+func TestCommerceEvents_AppointmentMoved(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	addStaff(t, repo, 5, map[string]string{"en": "Therapist A"})
+	body := appointmentEventJSON("evt_mv", "appointment.moved", "2026-12-16T16:00:00Z", "2026-12-16T16:30:00Z", "pending")
+	for i := 0; i < 2; i++ {
+		if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+			t.Fatalf("delivery %d: status = %d (%s)", i, rec.Code, rec.Body.String())
+		}
+	}
+	want := []string{"ana@example.com|Your appointment has moved"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	b := html.UnescapeString(fs.sent[0].body)
+	for _, part := range []string{"Your appointment has moved", "Therapy", "16.12.2026", "17:00–17:30", "Europe/Skopje", "with Therapist A"} {
+		if !strings.Contains(b, part) {
+			t.Errorf("moved email lacks %q:\n%s", part, b)
+		}
+	}
+	// The order's old time (on its line) is not shown.
+	if strings.Contains(b, "15.12.2026") {
+		t.Errorf("moved email shows the old time:\n%s", b)
+	}
+}
+
+func TestCommerceEvents_AppointmentCancelled(t *testing.T) {
+	h, repo, _, fs := newEventsTestHandler(t)
+	setOwner(t, repo, "owner@example.com")
+	ui := `{"mk":{"email_appointment_cancelled_subject":"Терминот е откажан"}}`
+	if err := repo.SetSetting(t.Context(), "ui_strings", ui); err != nil {
+		t.Fatal(err)
+	}
+	body := appointmentEventJSON("evt_cx", "appointment.cancelled", "2026-12-15T12:30:00Z", "2026-12-15T13:00:00Z", "cancelled")
+	body = []byte(strings.Replace(string(body), `"lang":"en"`, `"lang":"mk"`, 1))
+	if rec := deliver(t, h, body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+	}
+	want := []string{"ana@example.com|Терминот е откажан"}
+	if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("sent %v, want %v", got, want)
+	}
+	b := html.UnescapeString(fs.sent[0].body)
+	for _, part := range []string{"Терминот е откажан", "15.12.2026", "13:30–14:00"} {
+		if !strings.Contains(b, part) {
+			t.Errorf("cancelled email lacks %q:\n%s", part, b)
+		}
+	}
+	// Without the appointment there is nothing to tell.
+	noAppt := eventJSON("evt_cx2", "appointment.cancelled", nil, bookingOrderJSON("en"))
+	if rec := deliver(t, h, noAppt, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK || len(fs.sent) != 1 {
+		t.Fatalf("no appointment: %d, sent %v", rec.Code, fs.subjects())
+	}
+}

@@ -79,6 +79,8 @@ const EN_DEFAULTS = {
   email_owner_payment_review_subject: "Late payment on cancelled order #{number}",
   email_appointment: "Appointment",
   email_appointment_with: "with {name}",
+  email_appointment_moved_subject: "Your appointment has moved",
+  email_appointment_cancelled_subject: "Your appointment was cancelled",
   email_contact_subject: "New contact from {name}",
   email_contact_name: "Name",
   email_contact_email: "Email",

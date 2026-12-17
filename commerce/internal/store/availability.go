@@ -19,8 +19,8 @@ type AvailabilityQuery struct {
 	From, To              time.Time      // UTC range; a start is returned when From <= start < To
 	Display               *time.Location // zone the days are grouped in; nil = booking_display_time_zone
 	Now                   time.Time
-	Admin                 bool  // admin: no min notice, no max advance
-	ExcludeAppointmentID  int64 // a move ignores the appointment being moved
+	Admin                 bool  // admin: no min notice, no max advance; inactive links allowed
+	ExcludeAppointmentID  int64 // a move ignores the appointment being moved (0 = none)
 
 	ignoreBusy bool // holds: tell a taken start from one that is off the grid
 }
@@ -45,6 +45,12 @@ type BookingQuote struct {
 
 // resolveBooking loads everything availability needs, or ErrNotBookable.
 func resolveBooking(ctx context.Context, q rowsQueryer, productID, calendarID int64, now time.Time) (bookingTarget, error) {
+	return resolveBookingFor(ctx, q, productID, calendarID, now, false)
+}
+
+// resolveBookingFor is resolveBooking; admin also accepts an inactive link
+// (the admin books for a person buyers can no longer choose).
+func resolveBookingFor(ctx context.Context, q rowsQueryer, productID, calendarID int64, now time.Time, admin bool) (bookingTarget, error) {
 	var t bookingTarget
 	b, err := productBookingTx(ctx, q, productID)
 	if err != nil {
@@ -54,6 +60,9 @@ func resolveBooking(ctx context.Context, q rowsQueryer, productID, calendarID in
 		return t, ErrNotBookable
 	}
 	link, ok := b.CalendarLink(calendarID)
+	if !ok && admin {
+		link, ok = b.anyLink(calendarID)
+	}
 	if !ok {
 		return t, ErrNotBookable
 	}
@@ -132,7 +141,7 @@ func (s *Store) Availability(ctx context.Context, q AvailabilityQuery) ([]bookin
 // the range widened by a day each side, so a range that starts mid-window
 // never shifts the start grid. Shared with holds and admin moves.
 func availabilityTx(ctx context.Context, q rowsQueryer, aq AvailabilityQuery) ([]booking.Day, error) {
-	t, err := resolveBooking(ctx, q, aq.ProductID, aq.CalendarID, aq.Now)
+	t, err := resolveBookingFor(ctx, q, aq.ProductID, aq.CalendarID, aq.Now, aq.Admin)
 	if err != nil {
 		return nil, err
 	}
