@@ -4,6 +4,7 @@ import {
   ruleFields,
   blankRule,
   RULE_TYPE_LABELS,
+  parsePriority,
 } from "../src/components/admin/booking/ruleFields.ts";
 
 test("ruleFields lists the inputs of each type", () => {
@@ -29,4 +30,13 @@ test("blankRule", () => {
 test("labels cover every type", () => {
   assert.equal(RULE_TYPE_LABELS.weekdays, "Range of days");
   assert.equal(Object.keys(RULE_TYPE_LABELS).length, 8);
+});
+
+test("parsePriority: blank or invalid is the default 10", () => {
+  assert.equal(parsePriority(""), 10);
+  assert.equal(parsePriority("   "), 10);
+  assert.equal(parsePriority("abc"), 10);
+  assert.equal(parsePriority("0"), 0);
+  assert.equal(parsePriority("3"), 3);
+  assert.equal(parsePriority("-2"), -2);
 });

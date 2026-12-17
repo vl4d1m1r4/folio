@@ -72,8 +72,9 @@ const shopSettingsLink: NavItem = {
 
 /** Nav entries: the Shop section goes before Customization. It lists the
  *  catalog pages when the catalog is on, and Orders, the booking pages and Shop
- *  settings while the shop is selling. With selling off, Orders stays while the shop service has
- *  any order, so existing orders can still be shipped or cancelled. */
+ *  settings while the shop is selling. With selling off, Orders and
+ *  Appointments stay while the shop service has any order or appointment, so
+ *  existing ones can still be managed. */
 function useNavLinks(): readonly NavItem[] {
   const { data: settings } = useQuery({
     queryKey: ["admin", "settings"],
@@ -88,10 +89,19 @@ function useNavLinks(): readonly NavItem[] {
     enabled: !!shopConfig?.commerce && !selling,
     retry: false,
   });
+  const { data: hasAppointments = false } = useQuery({
+    queryKey: ["admin", "shop", "has-appointments"],
+    queryFn: () => adminApi.shop.listAppointments({ page: 1 }),
+    select: (d) => d.total > 0,
+    enabled: !!shopConfig?.commerce && !selling,
+    retry: false,
+  });
+  const commerce = !!shopConfig?.commerce;
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
-    ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
-    ...(selling ? [appointmentsLink, calendarsLink, staffLink, shopSettingsLink] : []),
+    ...(selling || (commerce && hasOrders) ? [ordersLink] : []),
+    ...(selling || (commerce && hasAppointments) ? [appointmentsLink] : []),
+    ...(selling ? [calendarsLink, staffLink, shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");

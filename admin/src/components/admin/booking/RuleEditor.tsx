@@ -4,6 +4,7 @@ import {
   RULE_TYPE_LABELS,
   blankRule,
   changeRuleType,
+  parsePriority,
   ruleFields,
 } from "./ruleFields";
 
@@ -31,6 +32,27 @@ const FIELD_LABELS: Record<string, string> = {
   to_weekday: "To day",
   weekday: "Day",
 };
+
+/**
+ * Priority as typed: a cleared input saves the default (parsePriority) but
+ * stays empty until it loses focus, so the owner can type a new number.
+ */
+function PriorityInput({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      aria-label="Priority"
+      className={`${inputCls} w-20`}
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(parsePriority(e.target.value));
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
 
 export interface RuleError {
   index: number;
@@ -214,12 +236,9 @@ export function RuleEditor({
               </label>
               <label className="text-xs text-(--color-muted) flex flex-col gap-1">
                 Priority
-                <input
-                  type="number"
-                  aria-label="Priority"
-                  className={`${inputCls} w-20`}
+                <PriorityInput
                   value={r.priority}
-                  onChange={(e) => patch(i, { priority: Number(e.target.value) })}
+                  onChange={(priority) => patch(i, { priority })}
                 />
               </label>
               <label className="text-xs text-(--color-muted) flex flex-col gap-1">

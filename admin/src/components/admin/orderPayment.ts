@@ -24,6 +24,40 @@ export function paymentState(o: PaymentFields): PaymentState {
   return "unpaid";
 }
 
+/**
+ * A bank transfer that arrives after the order was cancelled (the sweeper
+ * cancels unpaid bookings) can still be recorded: commerce keeps the order
+ * cancelled, flags it for review and emails the owner.
+ */
+export function canRecordLatePayment(o: PaymentFields): boolean {
+  return (
+    o.status === "cancelled" &&
+    o.payment_method === "bank_transfer" &&
+    !o.paid_at &&
+    !o.payment_review
+  );
+}
+
+export const LATE_PAYMENT_CONFIRM =
+  "Record a late payment? The order stays cancelled; it will be flagged for review and you will get an email.";
+
+/**
+ * Confirm text for "Mark paid". Past the earliest pending pay_by commerce
+ * first cancels the order for non-payment, so the payment only flags it.
+ */
+export function markPaidConfirm(
+  o: { lines: { appointment?: { status: string; pay_by: string | null } | null }[] },
+  now: Date = new Date(),
+): string {
+  const due = o.lines.some((l) => {
+    const a = l.appointment;
+    return a?.status === "pending" && a.pay_by !== null && new Date(a.pay_by) <= now;
+  });
+  return due
+    ? "Mark this order as paid? Its payment deadline has passed: the order will be cancelled for non-payment and flagged for review, and you will get an email."
+    : "Mark this order as paid? The buyer is told that it is paid.";
+}
+
 export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
   paid: "Paid",
   unpaid: "Unpaid",

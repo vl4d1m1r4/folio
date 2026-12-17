@@ -27,8 +27,16 @@ export function ruleFields(type: RuleType): (keyof CalendarRule)[] {
   return [...FIELDS[type]];
 }
 
+export const DEFAULT_PRIORITY = 10;
+
+/** The priority typed into the input; blank or not a number is the default. */
+export function parsePriority(raw: string): number {
+  const n = Number(raw);
+  return raw.trim() === "" || !Number.isFinite(n) ? DEFAULT_PRIORITY : Math.trunc(n);
+}
+
 export function blankRule(type: RuleType, position: number): CalendarRule {
-  return { position, type, title: "", priority: 10, available: true };
+  return { position, type, title: "", priority: DEFAULT_PRIORITY, available: true };
 }
 
 const ALL_FIELDS = Array.from(new Set(Object.values(FIELDS).flat()));

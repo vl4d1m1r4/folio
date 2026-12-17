@@ -11,7 +11,10 @@ import {
   paymentLabel,
 } from "../../components/admin/shopShared";
 import {
+  LATE_PAYMENT_CONFIRM,
   appointmentWhen,
+  canRecordLatePayment,
+  markPaidConfirm,
   nextStatuses,
   paymentRequired,
   paymentState,
@@ -134,8 +137,11 @@ function OrderView({ order }: { order: Order }) {
   const next = nextStatuses(order);
   const a = order.address;
   const markPaid = () => {
-    if (confirm("Mark this order as paid? The buyer is told that it is paid."))
-      paidMutation.mutate();
+    if (confirm(markPaidConfirm(order))) paidMutation.mutate();
+  };
+  const latePayment = canRecordLatePayment(order);
+  const recordLatePayment = () => {
+    if (confirm(LATE_PAYMENT_CONFIRM)) paidMutation.mutate();
   };
 
   return (
@@ -296,7 +302,9 @@ function OrderView({ order }: { order: Order }) {
                         disabled={statusMutation.isPending || needsPayment}
                         title={needsPayment ? "Mark the order paid first" : undefined}
                         onClick={() => {
-                          const q = CONFIRM[to];
+                          let q = CONFIRM[to];
+                          if (to === "refunded" && order.lines.some((l) => l.appointment))
+                            q = "Mark this order as refunded? Its appointments that have not started yet are cancelled.";
                           if (q && !confirm(q)) return;
                           statusMutation.mutate(to);
                         }}
@@ -373,14 +381,14 @@ function OrderView({ order }: { order: Order }) {
                   Paid {new Date(order.paid_at).toLocaleString()}
                 </p>
               ) : (
-                state === "unpaid" && (
+                (state === "unpaid" || latePayment) && (
                   <button
                     type="button"
-                    onClick={markPaid}
+                    onClick={latePayment ? recordLatePayment : markPaid}
                     disabled={paidMutation.isPending}
                     className="mt-2 px-3 py-1 rounded text-xs border border-(--color-border) hover:bg-(--color-bg) disabled:opacity-50"
                   >
-                    Mark paid
+                    {latePayment ? "Record late payment" : "Mark paid"}
                   </button>
                 )
               )}

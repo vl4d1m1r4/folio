@@ -6,6 +6,8 @@ import {
   nextStatuses,
   paymentRequired,
   appointmentWhen,
+  canRecordLatePayment,
+  markPaidConfirm,
 } from "../src/components/admin/orderPayment.ts";
 
 const base = {
@@ -70,4 +72,35 @@ test("appointmentWhen shows local time in the calendar zone", () => {
   const w = appointmentWhen("2026-12-16T16:30:00Z", "Europe/Skopje");
   assert.match(w, /17:30/);
   assert.match(w, /2026/);
+});
+
+test("canRecordLatePayment: a cancelled, unpaid bank transfer not in review", () => {
+  const cancelled = { ...base, status: "cancelled" as const };
+  assert.equal(canRecordLatePayment(cancelled), true);
+  assert.equal(canRecordLatePayment({ ...base }), false);
+  assert.equal(canRecordLatePayment({ ...cancelled, paid_at: "2026-12-16T10:00:00Z" }), false);
+  assert.equal(canRecordLatePayment({ ...cancelled, payment_review: true }), false);
+  assert.equal(canRecordLatePayment({ ...cancelled, payment_method: "cod" }), false);
+});
+
+test("markPaidConfirm: past pay_by warns of the cancellation", () => {
+  const now = new Date("2026-12-10T12:00:00Z");
+  const appt = (status: string, pay_by: string | null) => ({ appointment: { status, pay_by } });
+  assert.match(markPaidConfirm({ lines: [] }, now), /buyer is told that it is paid/);
+  assert.match(
+    markPaidConfirm({ lines: [appt("pending", "2026-12-11T00:00:00Z")] }, now),
+    /buyer is told that it is paid/,
+  );
+  const late = markPaidConfirm(
+    { lines: [appt("pending", "2026-12-12T00:00:00Z"), appt("pending", "2026-12-10T11:00:00Z")] },
+    now,
+  );
+  assert.match(late, /cancelled for non-payment/);
+  assert.match(late, /flagged for review/);
+  assert.doesNotMatch(late, /buyer is told that it is paid/);
+  // Only pending appointments count.
+  assert.match(
+    markPaidConfirm({ lines: [appt("confirmed", "2026-12-01T00:00:00Z")] }, now),
+    /buyer is told that it is paid/,
+  );
 });
