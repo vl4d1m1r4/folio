@@ -373,7 +373,7 @@ function OrderView({ order }: { order: Order }) {
                   Paid {new Date(order.paid_at).toLocaleString()}
                 </p>
               ) : (
-                order.status !== "cancelled" && (
+                state === "unpaid" && (
                   <button
                     type="button"
                     onClick={markPaid}

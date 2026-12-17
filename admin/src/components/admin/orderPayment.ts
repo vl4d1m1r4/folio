@@ -1,22 +1,35 @@
 import type { OrderStatus } from "../../api/types";
 
-export type PaymentState = "paid" | "unpaid" | "review";
+export type PaymentState =
+  | "paid"
+  | "unpaid"
+  | "review"
+  | "on_delivery"
+  | "none";
 
 interface PaymentFields {
   paid_at: string | null;
   payment_review: boolean;
+  payment_method: string;
+  status: OrderStatus;
 }
 
 /** Review wins: a payment that came in after cancellation needs a look. */
 export function paymentState(o: PaymentFields): PaymentState {
   if (o.payment_review) return "review";
-  return o.paid_at ? "paid" : "unpaid";
+  if (o.paid_at) return "paid";
+  if (o.status === "cancelled") return "none";
+  // Cash on delivery is paid at the door; commerce stamps paid_at on completion.
+  if (o.payment_method === "cod") return "on_delivery";
+  return "unpaid";
 }
 
 export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
   paid: "Paid",
   unpaid: "Unpaid",
   review: "Needs review",
+  on_delivery: "On delivery",
+  none: "—",
 };
 
 /** "cod" → "Cash on delivery"; other methods are shown as stored. */

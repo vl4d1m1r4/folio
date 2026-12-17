@@ -12,6 +12,7 @@ const base = {
   status: "awaiting_fulfillment" as const,
   paid_at: null,
   payment_review: false,
+  payment_method: "bank_transfer",
   needs_shipping: true,
   lines: [] as { appointment?: { status: string } | null }[],
 };
@@ -24,6 +25,22 @@ test("paymentState", () => {
     "review",
   );
   assert.equal(paymentState({ ...base, payment_review: true }), "review");
+});
+
+test("paymentState: cash on delivery is on delivery, not unpaid", () => {
+  const cod = { ...base, payment_method: "cod" };
+  assert.equal(paymentState(cod), "on_delivery");
+  assert.equal(paymentState({ ...cod, paid_at: "2026-12-16T10:00:00Z" }), "paid");
+  assert.equal(paymentState({ ...cod, payment_review: true }), "review");
+});
+
+test("paymentState: a cancelled order never paid shows none", () => {
+  assert.equal(paymentState({ ...base, status: "cancelled" }), "none");
+  assert.equal(paymentState({ ...base, status: "cancelled", payment_review: true }), "review");
+  assert.equal(
+    paymentState({ ...base, status: "cancelled", paid_at: "2026-12-16T10:00:00Z" }),
+    "paid",
+  );
 });
 
 test("paymentLabel", () => {

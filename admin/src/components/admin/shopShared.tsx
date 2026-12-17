@@ -36,6 +36,8 @@ const PAYMENT_COLOR: Record<PaymentState, string> = {
   paid: "var(--color-success)",
   unpaid: "var(--color-warning)",
   review: "var(--color-destructive)",
+  on_delivery: "var(--color-muted)",
+  none: "var(--color-muted)",
 };
 
 export function PaymentBadge({ state }: { state: PaymentState }) {

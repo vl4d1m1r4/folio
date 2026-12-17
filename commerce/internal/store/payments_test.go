@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -374,5 +375,44 @@ func TestChangeStatus_UnpaidBookingCannotComplete(t *testing.T) {
 	}
 	if a := apptOf(t, st, h.AppointmentID); a.Status != "confirmed" {
 		t.Fatalf("appointment = %+v", a)
+	}
+}
+
+// The admin list rows carry the payment state: paid_at and payment_review.
+func TestListOrders_PaymentFields(t *testing.T) {
+	st := newStore(t)
+	seedShop(t, st, nil)
+	ctx := context.Background()
+	paid, err := st.PlaceOrder(ctx, newCart(t, st, map[int64]int{40: 1}), input(135000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MarkPaid(ctx, paid.ID, clock); err != nil {
+		t.Fatal(err)
+	}
+	review, err := st.PlaceOrder(ctx, newCart(t, st, map[int64]int{40: 1}), input(135000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB.Exec(`UPDATE orders SET payment_review = 1 WHERE id = ?`, review.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, _, err := st.ListOrders(ctx, store.OrderFilter{Page: 1, Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[int64]store.OrderSummary{}
+	for _, r := range rows {
+		got[r.ID] = r
+	}
+	if p := got[paid.ID]; p.PaidAt == nil || p.PaymentReview {
+		t.Fatalf("paid row = %+v", p)
+	}
+	if r := got[review.ID]; r.PaidAt != nil || !r.PaymentReview {
+		t.Fatalf("review row = %+v", r)
+	}
+	b, _ := json.Marshal(got[paid.ID])
+	if !strings.Contains(string(b), `"paid_at":"`) || !strings.Contains(string(b), `"payment_review":false`) {
+		t.Fatalf("json = %s", b)
 	}
 }
