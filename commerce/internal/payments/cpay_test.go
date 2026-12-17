@@ -196,3 +196,93 @@ func TestCPayBuildCheckout_Guards(t *testing.T) {
 		t.Fatalf("sanitizing: %+v", form.Fields)
 	}
 }
+
+// signedReturn signs a return with the given fields, covering exactly the
+// named fields in header order.
+func signedReturn(key string, fields map[string]string, names []string) url.Values {
+	entries := make([]entry, 0, len(names))
+	for _, n := range names {
+		entries = append(entries, entry{n, fields[n]})
+	}
+	header, sum := computeChecksum(key, entries)
+	v := url.Values{}
+	for k, val := range fields {
+		v.Set(k, val)
+	}
+	v.Set("ReturnCheckSumHeader", header)
+	v.Set("ReturnCheckSum", sum)
+	return v
+}
+
+var allReturnFields = []string{"AmountToPay", "PayToMerchant", "MerchantName", "AmountCurrency", "Details2", "PaymentOKURL", "PaymentFailURL", "cPayPaymentRef"}
+
+func baseReturnFields() map[string]string {
+	return map[string]string{
+		"AmountToPay": "120000", "PayToMerchant": "1000002800", "MerchantName": "HILI DEV DOO",
+		"AmountCurrency": "MKD", "Details2": "A1B2C3", "cPayPaymentRef": "123456",
+		"PaymentOKURL": "https://shop.example/ok", "PaymentFailURL": "https://shop.example/fail",
+	}
+}
+
+func TestCPayVerify_RejectsHeaderMissingRequiredField(t *testing.T) {
+	s := testSettings(ModeTest)
+	sec := Secret{"checksum_key": "k"}
+	for _, omit := range []string{"Details2", "AmountToPay", "AmountCurrency", "PayToMerchant", "PaymentOKURL", "PaymentFailURL"} {
+		t.Run(omit, func(t *testing.T) {
+			var names []string
+			for _, n := range allReturnFields {
+				if n != omit {
+					names = append(names, n)
+				}
+			}
+			v := signedReturn("k", baseReturnFields(), names)
+			if _, err := (CPay{}).VerifyCallback(s, sec, v, ChannelPush); !errors.Is(err, ErrBadSignature) {
+				t.Fatalf("want ErrBadSignature, got %v", err)
+			}
+		})
+	}
+	// sanity: the full header verifies
+	v := signedReturn("k", baseReturnFields(), allReturnFields)
+	if r, err := (CPay{}).VerifyCallback(s, sec, v, ChannelPush); err != nil || r.Status != StatusSuccess {
+		t.Fatalf("full header: %+v %v", r, err)
+	}
+}
+
+func TestCPayVerify_RejectsMerchantAndCurrencyMismatch(t *testing.T) {
+	sec := Secret{"checksum_key": "k"}
+	t.Run("merchant", func(t *testing.T) {
+		s := testSettings(ModeTest)
+		s.MerchantID = "999"
+		v := signedReturn("k", baseReturnFields(), allReturnFields)
+		if _, err := (CPay{}).VerifyCallback(s, sec, v, ChannelPush); err == nil || errors.Is(err, ErrBadSignature) {
+			t.Fatalf("want mismatch error, got %v", err)
+		}
+	})
+	t.Run("currency", func(t *testing.T) {
+		f := baseReturnFields()
+		f["AmountCurrency"] = "EUR"
+		v := signedReturn("k", f, allReturnFields)
+		if _, err := (CPay{}).VerifyCallback(testSettings(ModeTest), sec, v, ChannelPush); err == nil || errors.Is(err, ErrBadSignature) {
+			t.Fatalf("want mismatch error, got %v", err)
+		}
+	})
+}
+
+func TestCPayVerify_ModeRules(t *testing.T) {
+	sec := Secret{"checksum_key": "real-key"}
+	v := signedReturn("real-key", baseReturnFields(), allReturnFields)
+	for _, mode := range []Mode{"", "staging"} {
+		if _, err := (CPay{}).VerifyCallback(testSettings(mode), sec, v, ChannelBrowser); err == nil {
+			t.Fatalf("mode %q must be rejected", mode)
+		}
+	}
+	prod := testSettings(ModeProd)
+	r, err := CPay{}.VerifyCallback(prod, sec, v, ChannelBrowser)
+	if err != nil || r.Status != StatusUnresolved {
+		t.Fatalf("prod browser success: %+v %v", r, err)
+	}
+	r, err = CPay{}.VerifyCallback(prod, sec, v, ChannelPush)
+	if err != nil || r.Status != StatusSuccess {
+		t.Fatalf("prod push success: %+v %v", r, err)
+	}
+}

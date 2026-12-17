@@ -415,7 +415,10 @@ func (CPay) MockReturn(s Settings, sec Secret, f Form, approve bool) (url.Values
 // signs nothing that tells a bank push from a browser return, so the caller
 // supplies the channel: in prod only a push can settle a payment, a browser
 // return is "unresolved" (read-only). A success needs a bank reference.
-func (CPay) VerifyCallback(s Settings, sec Secret, v url.Values, ch Channel) (Result, error) {
+func (c CPay) VerifyCallback(s Settings, sec Secret, v url.Values, ch Channel) (Result, error) {
+	if err := c.ValidateSettings(s); err != nil {
+		return Result{}, err
+	}
 	key, err := cPayKey(s, sec)
 	if err != nil {
 		return Result{}, err
