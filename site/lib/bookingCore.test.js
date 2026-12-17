@@ -6,6 +6,7 @@ import {
   initialZone,
   monthGrid,
   monthOf,
+  selectionAfterHold,
   shiftMonth,
   slotLabel,
   totalPrice,
@@ -143,4 +144,12 @@ test("calendarNames: Monday-first weekdays and month names in lang", () => {
   assert.equal(en.weekdays[0], "Mon");
   assert.equal(en.weekdays_long[6], "Sunday");
   assert.equal(calendarNames("not a locale!").months[0], "January");
+});
+
+test("selectionAfterHold: the held time is no longer selected", () => {
+  assert.equal(selectionAfterHold({ calendar: 1, selected: "a" }, 1, "a"), null);
+  // The buyer moved on while the hold was in flight: keep their new choice.
+  assert.equal(selectionAfterHold({ calendar: 1, selected: "b" }, 1, "a"), "b");
+  assert.equal(selectionAfterHold({ calendar: 2, selected: "a" }, 1, "a"), "a");
+  assert.equal(selectionAfterHold({ calendar: 1, selected: null }, 1, "a"), null);
 });

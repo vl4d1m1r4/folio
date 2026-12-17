@@ -94,3 +94,12 @@ export function validZone(zone) {
 export function initialZone(saved, fallback) {
   return validZone(saved) ? saved : fallback;
 }
+
+/**
+ * The selected start after `start` on calendar `cal` was held: cleared when
+ * it is still the held one (a second Book must not send it again), else the
+ * buyer's newer choice.
+ */
+export function selectionAfterHold(state, cal, start) {
+  return state.calendar === cal && state.selected === start ? null : state.selected;
+}

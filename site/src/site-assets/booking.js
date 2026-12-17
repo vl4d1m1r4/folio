@@ -16,6 +16,7 @@ import {
   initialZone,
   monthGrid,
   monthOf,
+  selectionAfterHold,
   shiftMonth,
   slotLabel,
   totalPrice,
@@ -577,6 +578,9 @@ function wire(root) {
         until = "";
       }
       say(until ? t("booking_hold_expires").split("{time}").join(until) : "");
+      // The held time is no longer free: drop it and show the day afresh.
+      state.selected = selectionAfterHold(state, cal, start);
+      if (state.date) loadTimes();
       await openDrawer(bookBtn);
     } catch (err) {
       // Keep the key only for a retry that may hit a hold that did land.
