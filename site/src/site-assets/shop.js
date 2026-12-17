@@ -814,12 +814,13 @@ async function onCheckoutSubmit(e) {
       throw err;
     }
     cartSeq.end(ticket, true, true);
-    placed = true;
     // A card order goes to the bank; its cart stays until the payment lands.
     if (res.payment) {
       submitPayForm(res.payment);
+      placed = true;
       return;
     }
+    placed = true;
     location.assign(`${cfg.urls.order}?t=${encodeURIComponent(res.order.token)}`);
   } catch (err) {
     showCheckoutError(err, ts);
@@ -946,7 +947,7 @@ async function initOrder(root) {
     if (payResult === "failed") parts.push(el("p", { class: "folio-order-payment-failed", text: t("order_payment_failed") }));
     else if (payResult === "pending") parts.push(el("p", { class: "folio-order-payment-pending", text: t("order_payment_pending") }));
     if (awaitsCard(order)) {
-      const button = el("button", { type: "button", class: "folio-button", text: t("order_pay_now") });
+      const button = el("button", { type: "button", class: "folio-btn folio-btn-primary", text: t("order_pay_now") });
       button.addEventListener("click", async () => {
         button.disabled = true;
         say("");
@@ -1207,6 +1208,8 @@ window.addEventListener("pageshow", (e) => {
   // Back from the order page: the placed checkout must not stay locked.
   if (checkout && checkout.submitting) {
     checkout.submitting = false;
+    // The Turnstile token went with the placed order: get a fresh one.
+    globalThis.folioForms?.turnstileFor(checkout.form)?.reset();
     renderCheckoutSummary();
   }
   loadCart();
