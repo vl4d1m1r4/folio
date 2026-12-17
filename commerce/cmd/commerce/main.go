@@ -57,6 +57,7 @@ func main() {
 	dbPath := env("COMMERCE_DB_PATH", "./commerce.db")
 	secure := strings.ToLower(env("COMMERCE_SECURE_COOKIES", "true")) != "false"
 	folioURL := env("FOLIO_URL", "http://127.0.0.1:8080")
+	publicURL := env("COMMERCE_PUBLIC_URL", folioURL)
 
 	d, err := db.Open(dbPath)
 	if err != nil {
@@ -79,7 +80,7 @@ func main() {
 	go (&store.BookingSweeper{Store: st}).Run(context.Background())
 	log.Printf("delivering order events to %s%s", folioURL, outbox.EventsPath)
 
-	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure, CPayPushCIDRs: pushCIDRs})
+	e := api.New(st, api.Config{Secret: secret, SecureCookies: secure, CPayPushCIDRs: pushCIDRs, PublicURL: publicURL})
 	addr := net.JoinHostPort("127.0.0.1", port)
 	log.Printf("commerce listening on %s", addr)
 	e.Logger.Fatal(e.Start(addr))

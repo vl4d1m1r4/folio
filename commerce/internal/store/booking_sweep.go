@@ -131,33 +131,44 @@ func cancelIfUnpaid(ctx context.Context, tx *sql.Tx, o *Order, now time.Time) (b
 	if !unpaidDue(*o, now) {
 		return false, nil
 	}
+	if err := cancelOrder(ctx, tx, o, "expired", unpaidReason, now); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// cancelOrder cancels *o inside tx for a system reason and reloads *o: it
+// releases the reserved stock, moves the appointments bought on it to
+// apptStatus, writes the order_events row (note reason) and enqueues
+// order.status_changed and order.cancelled, both with Reason reason.
+func cancelOrder(ctx context.Context, tx *sql.Tx, o *Order, apptStatus, reason string, now time.Time) error {
 	ts := utcString(now)
 	from := o.Status
 	if err := moveStock(ctx, tx, *o, StatusCancelled); err != nil {
-		return false, err
+		return err
 	}
-	if err := endAppointments(ctx, tx, o.ID, "expired", ts); err != nil {
-		return false, err
+	if err := endAppointments(ctx, tx, o.ID, apptStatus, ts); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE orders SET status = ?, updated_at = ? WHERE id = ?`,
 		StatusCancelled, ts, o.ID); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO order_events (order_id, from_status, to_status, note, created_at)
-		VALUES (?, ?, ?, ?, ?)`, o.ID, from, StatusCancelled, unpaidReason, ts); err != nil {
-		return false, err
+		VALUES (?, ?, ?, ?, ?)`, o.ID, from, StatusCancelled, reason, ts); err != nil {
+		return err
 	}
 	reloaded, err := loadOrder(ctx, tx, `id = ?`, o.ID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	*o = reloaded
 	for _, typ := range []string{"order.status_changed", "order.cancelled"} {
-		if err := enqueueEventReason(ctx, tx, typ, *o, from, unpaidReason, now); err != nil {
-			return false, err
+		if err := enqueueEventReason(ctx, tx, typ, *o, from, reason, now); err != nil {
+			return err
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // BookingSweeper expires run-out holds and unpaid orders once at start and

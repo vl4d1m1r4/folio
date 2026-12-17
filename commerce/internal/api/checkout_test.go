@@ -15,6 +15,7 @@ import (
 
 	"folio-commerce/internal/api"
 	"folio-commerce/internal/db"
+	"folio-commerce/internal/payments"
 	"folio-commerce/internal/store"
 
 	"github.com/labstack/echo/v4"
@@ -580,4 +581,64 @@ func TestPublicOrder_PaidAt(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"paid_at":"2026-12-01T10:00:00Z"`) {
 		t.Fatalf("order: %d %s", rec.Code, rec.Body)
 	}
+}
+
+// cardApp is checkoutApp with card payment on, through the mock cPay gateway.
+func cardApp(t *testing.T) (*echo.Echo, *store.Store) {
+	t.Helper()
+	d, err := db.Open(filepath.Join(t.TempDir(), "c.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	st := store.New(d)
+	st.Cipher = payments.NewCipher("0123456789abcdef0123456789abcdef")
+	st.MockAllowed = true
+	e := api.New(st, api.Config{Secret: secret, PublicURL: "https://shop.example"})
+	seedCheckout(t, e, st)
+	set := payments.Settings{Provider: "cpay", Mode: payments.ModeMock, MerchantID: "m1", MerchantName: "Shop"}
+	if err := st.SaveCardConfig(context.Background(), true, set, 30, payments.Secret{"checksum_key": "k"}); err != nil {
+		t.Fatal(err)
+	}
+	return e, st
+}
+
+type paymentResp struct {
+	Order   publicOrder `json:"order"`
+	Payment struct {
+		URL    string            `json:"url"`
+		Fields map[string]string `json:"fields"`
+	} `json:"payment"`
+}
+
+func TestCheckout_CardReturnsPaymentForm(t *testing.T) {
+	e, st := cardApp(t)
+	ck := fillCart(t, e, 40, 1)
+	body := checkoutBody(135000)
+	body["payment_method"] = "card"
+	rec := checkout(t, e, body, ck)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
+	}
+	r := decode[paymentResp](t, rec.Body.Bytes())
+	if r.Order.PaymentMethod != "card" || r.Payment.URL != "/shop/pay/mock" ||
+		r.Payment.Fields["PaymentOKURL"] != "https://shop.example/shop/pay/cpay/ok" {
+		t.Fatalf("response = %s", rec.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM cart_items`); n != 1 {
+		t.Fatalf("cart items = %d", n)
+	}
+
+	pay := shop(t, e, http.MethodPost, "/shop/api/orders/"+r.Order.Token+"/pay", nil, nil)
+	if pay.Code != http.StatusOK || decode[paymentResp](t, pay.Body.Bytes()).Payment.URL != "/shop/pay/mock" {
+		t.Fatalf("pay: %d %s", pay.Code, pay.Body)
+	}
+	if n := count(t, st, `SELECT COUNT(*) FROM payment_attempts`); n != 2 {
+		t.Fatalf("attempts = %d", n)
+	}
+	expectError(t, shop(t, e, http.MethodPost, "/shop/api/orders/nope/pay", nil, nil), 404, "not_found")
+	st.DB.Exec(`UPDATE orders SET pay_by = '2000-01-01T00:00:00Z'`)
+	expectError(t, shop(t, e, http.MethodPost, "/shop/api/orders/"+r.Order.Token+"/pay", nil, nil), 410, "pay_expired")
+	st.DB.Exec(`UPDATE orders SET paid_at = '2026-01-01T00:00:00Z'`)
+	expectError(t, shop(t, e, http.MethodPost, "/shop/api/orders/"+r.Order.Token+"/pay", nil, nil), 409, "already_paid")
 }

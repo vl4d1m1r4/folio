@@ -17,6 +17,9 @@ type Config struct {
 	// CPayPushCIDRs are the networks cPay's server-to-server callback may
 	// come from (COMMERCE_CPAY_PUSH_CIDRS); empty means no push is accepted.
 	CPayPushCIDRs []netip.Prefix
+	// PublicURL is the shop's public base URL (COMMERCE_PUBLIC_URL, else
+	// FOLIO_URL); the card gateways return the buyer to it.
+	PublicURL string
 	// Now is the clock; nil means time.Now. Tests inject one to control
 	// scheduled publishing.
 	Now func() time.Time

@@ -174,7 +174,11 @@ func newPublicToken() (string, error) {
 // compares them with in.ExpectedTotalMinor, reserves stock, takes the next
 // order number, writes the order, its lines, the first event and an
 // order.created outbox row, makes the appointments pending with their order,
-// line and pay-by time, and empties the cart. Any error leaves nothing
+// line and pay-by time, and empties the cart. A card order instead gets a
+// pay_by (end of the payment window, capped at its earliest appointment,
+// shared by its appointments), enqueues no order.created and keeps the cart,
+// which remembers it as pending_order_id. An unpaid order the cart was still
+// paying is cancelled first (reason "replaced"). Any error leaves nothing
 // behind. A cartID of 0 is an empty cart.
 func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) (Order, error) {
 	at := in.Now
@@ -201,6 +205,12 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 		return Order{}, ErrMethodUnavailable
 	}
 
+	// An unpaid order the cart is still paying is replaced by this one: its
+	// stock and appointments come back before the cart is read again.
+	retake, err := replacePendingOrder(ctx, tx, cartID, at)
+	if err != nil {
+		return Order{}, err
+	}
 	cart, err := cartLines(ctx, tx, cartID, at)
 	if err != nil {
 		return Order{}, err
@@ -250,6 +260,24 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 			return Order{}, err
 		}
 	}
+	// A card order must be paid by the end of the payment window, and never
+	// after its earliest appointment starts; its appointments share pay_by.
+	isCard := in.PaymentMethod == PaymentMethodCard
+	var orderPayBy any
+	var cardPayBy time.Time
+	if isCard {
+		cfg, err := s.cardConfig(ctx, tx, set.Currency)
+		if err != nil {
+			return Order{}, err
+		}
+		cardPayBy = at.Add(time.Duration(cfg.WindowMinutes) * time.Minute)
+		for _, l := range cart {
+			if l.Booking != nil && l.Booking.Start.Before(cardPayBy) {
+				cardPayBy = l.Booking.Start
+			}
+		}
+		orderPayBy = utcString(cardPayBy)
+	}
 	lines := make([]OrderLine, 0, len(cart))
 	for _, l := range cart {
 		total := l.UnitPriceMinor * int64(l.Qty)
@@ -267,6 +295,9 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 			payBy := at.Add(time.Duration(bset.UnpaidLimitHours) * time.Hour)
 			if b.Start.Before(payBy) {
 				payBy = b.Start
+			}
+			if isCard {
+				payBy = cardPayBy
 			}
 			p := utcString(payBy)
 			line.Appointment = &OrderAppointment{
@@ -289,7 +320,7 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	// another time, whatever the price.
 	for _, l := range cart {
 		if l.Booking != nil {
-			if err := takeBookedSlot(ctx, tx, l, at); err != nil {
+			if err := takeBookedSlot(ctx, tx, l, at, retake[l.Booking.AppointmentID]); err != nil {
 				return Order{}, err
 			}
 		}
@@ -326,12 +357,12 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO orders (number, public_token, status, lang, currency, payment_method,
 		buyer_name, email, phone, address_line1, address_line2, city, postal_code, country, note, shipping_zone,
-		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, pay_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		number, token, StatusAwaitingFulfillment, in.Lang, set.Currency, in.PaymentMethod,
 		in.Buyer.Name, in.Buyer.Email, in.Buyer.Phone, addr.Line1, addr.Line2, addr.City,
 		addr.PostalCode, addr.Country, in.Note, zone.Name,
-		totals.Subtotal, totals.Shipping, totals.ShippingVAT, totals.VATTotal, totals.Total, ts, ts)
+		totals.Subtotal, totals.Shipping, totals.ShippingVAT, totals.VATTotal, totals.Total, orderPayBy, ts, ts)
 	if err != nil {
 		return Order{}, err
 	}
@@ -375,11 +406,22 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 	if err != nil {
 		return Order{}, err
 	}
-	if err := EnqueueEvent(ctx, tx, "order.created", order, "", at); err != nil {
-		return Order{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ?`, cartID); err != nil {
-		return Order{}, err
+	if isCard {
+		// A card order is announced once paid; the cart stays until then and
+		// remembers the order it is paying.
+		if _, err := tx.ExecContext(ctx, `UPDATE carts SET pending_order_id = ? WHERE id = ?`, orderID, cartID); err != nil {
+			return Order{}, err
+		}
+	} else {
+		if err := EnqueueEvent(ctx, tx, "order.created", order, "", at); err != nil {
+			return Order{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id = ?`, cartID); err != nil {
+			return Order{}, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE carts SET pending_order_id = NULL WHERE id = ?`, cartID); err != nil {
+			return Order{}, err
+		}
 	}
 	if err := touchCart(ctx, tx, cartID, at); err != nil {
 		return Order{}, err
@@ -400,14 +442,16 @@ func (s *Store) PlaceOrder(ctx context.Context, cartID int64, in CheckoutInput) 
 // not after at is refused the same way, live hold or not (checkout answers
 // 409 slot_taken, so the buyer picks another time). A product that is no
 // longer bookable on the calendar is ErrUnavailable.
-func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time) error {
+func takeBookedSlot(ctx context.Context, tx *sql.Tx, l CartLine, at time.Time, retake bool) error {
 	b := l.Booking
 	// A start that has come can no longer be bought, even under a live hold.
 	if !b.Start.After(at) {
 		return &SlotTakenError{LineID: l.LineID}
 	}
 	if !b.Live {
-		if b.Status != "held" && b.Status != "expired" {
+		// retake: the appointment was cancelled just now with the order this
+		// one replaces, so it is checked again like an expired hold.
+		if b.Status != "held" && b.Status != "expired" && !(retake && b.Status == "cancelled") {
 			return &SlotTakenError{LineID: l.LineID}
 		}
 		t, err := resolveBooking(ctx, tx, b.ProductID, b.CalendarID, at)

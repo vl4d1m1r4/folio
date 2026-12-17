@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"folio-commerce/internal/payments"
 	"folio-commerce/internal/store"
 
 	"github.com/labstack/echo/v4"
@@ -98,6 +99,7 @@ func registerCheckout(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/checkout/options", h.options)
 	g.POST("/checkout", h.checkout)
 	g.GET("/orders/:token", h.order)
+	g.POST("/orders/:token/pay", h.pay)
 }
 
 type optionsZone struct {
@@ -240,7 +242,16 @@ func (h checkoutHandler) checkout(c echo.Context) error {
 	})
 	c.Response().Header().Set("Cache-Control", "no-store")
 	if err == nil {
-		return c.JSON(http.StatusCreated, map[string]any{"kind": "done", "order": NewPublicOrder(order)})
+		out := map[string]any{"kind": "done", "order": NewPublicOrder(order)}
+		if order.PaymentMethod == store.PaymentMethodCard {
+			_, form, err := h.st.NewAttempt(c.Request().Context(), order.ID, h.cfg.PublicURL, at)
+			if err != nil {
+				c.Logger().Errorf("checkout payment: %v", err)
+				return respondError(c, http.StatusInternalServerError, "failed to start the payment", "internal")
+			}
+			out["payment"] = paymentForm{form.URL, form.Fields}
+		}
+		return c.JSON(http.StatusCreated, out)
 	}
 	var stock *store.InsufficientStockError
 	var taken *store.SlotTakenError
@@ -286,4 +297,36 @@ func (h checkoutHandler) order(c echo.Context) error {
 	}
 	c.Response().Header().Set("Cache-Control", "no-store")
 	return c.JSON(http.StatusOK, NewPublicOrder(o))
+}
+
+// paymentForm is the gateway form the site posts to send the buyer to pay.
+type paymentForm struct {
+	URL    string            `json:"url"`
+	Fields map[string]string `json:"fields"`
+}
+
+// pay — POST /shop/api/orders/:token/pay: a new payment attempt for an unpaid
+// card order. 409 already_paid; 410 pay_expired (cancelled or past pay_by).
+func (h checkoutHandler) pay(c echo.Context) error {
+	ctx := c.Request().Context()
+	c.Response().Header().Set("Cache-Control", "no-store")
+	o, err := h.st.OrderByToken(ctx, c.Param("token"))
+	if err == nil {
+		var form payments.Form
+		if _, form, err = h.st.NewAttempt(ctx, o.ID, h.cfg.PublicURL, clock(h.cfg)); err == nil {
+			return c.JSON(http.StatusOK, map[string]any{"payment": paymentForm{form.URL, form.Fields}})
+		}
+	}
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return respondError(c, http.StatusNotFound, "order not found", "not_found")
+	case errors.Is(err, store.ErrAlreadyPaid):
+		return respondError(c, http.StatusConflict, "the order is already paid", "already_paid")
+	case errors.Is(err, store.ErrPayExpired):
+		return respondError(c, http.StatusGone, "the order can no longer be paid", "pay_expired")
+	case errors.Is(err, store.ErrMethodUnavailable):
+		return respondError(c, http.StatusUnprocessableEntity, "this payment method is not available", "method_unavailable")
+	}
+	c.Logger().Errorf("pay: %v", err)
+	return respondError(c, http.StatusInternalServerError, "failed to start the payment", "internal")
 }
