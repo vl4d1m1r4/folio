@@ -171,6 +171,17 @@ func (h *ProductsHandler) UpdateStaff(c echo.Context) error {
 	if err := validateStaff(s, def); err != nil {
 		return respondError(c, http.StatusUnprocessableEntity, err.Error())
 	}
+	// Moving the profile off its calendar leaves that calendar without a
+	// public face, which a person-step product may not offer (as on delete).
+	if s.CalendarID != existing.CalendarID {
+		inUse, err := h.repo.CalendarInPersonStepUse(ctx, existing.CalendarID)
+		if err != nil {
+			return respondError(c, http.StatusInternalServerError, "failed to update staff")
+		}
+		if inUse {
+			return staffInUse(c)
+		}
+	}
 	if err := h.repo.UpdateStaff(ctx, s); err != nil {
 		switch {
 		case errors.Is(err, models.ErrDuplicate):
@@ -192,6 +203,15 @@ func (h *ProductsHandler) UpdateStaff(c echo.Context) error {
 	return staffSaved(c, http.StatusOK, updated, warning, syncErr)
 }
 
+// staffInUse answers 409 staff_in_use: the profile's calendar is offered by
+// a product that asks the customer to choose a person.
+func staffInUse(c echo.Context) error {
+	return c.JSON(http.StatusConflict, map[string]string{
+		"error": "this person is offered by a product that asks the customer to choose a person; remove the calendar from that product first",
+		"code":  "staff_in_use",
+	})
+}
+
 // DeleteStaff — DELETE /admin/staff/:id
 func (h *ProductsHandler) DeleteStaff(c echo.Context) error {
 	id, ok := parseID(c, "staff")
@@ -211,10 +231,7 @@ func (h *ProductsHandler) DeleteStaff(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to delete staff")
 	}
 	if inUse {
-		return c.JSON(http.StatusConflict, map[string]string{
-			"error": "this person is offered by a product that asks the customer to choose a person; remove the calendar from that product first",
-			"code":  "staff_in_use",
-		})
+		return staffInUse(c)
 	}
 	if err := h.repo.DeleteStaff(ctx, id); err != nil {
 		if errors.Is(err, models.ErrNotFound) {

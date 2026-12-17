@@ -263,3 +263,36 @@ func mustID(t *testing.T, params map[string]string) int64 {
 	}
 	return id
 }
+
+// Moving a profile off a calendar a person-step product offers is refused
+// like a delete (the calendar would be pushed without its public face).
+func TestUpdateStaff_CalendarChangeInUse(t *testing.T) {
+	h, repo, database := newStaffTestHandler(t)
+	ctx := context.Background()
+	p := linkCalendar(t, repo, database, 1, "two")
+	if _, err := database.Exec(`INSERT INTO product_calendars (product_id, calendar_id) VALUES (?, 2)`, p); err != nil {
+		t.Fatal(err)
+	}
+	id, err := repo.CreateStaff(ctx, staffBody(1, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := map[string]string{"id": strconv.FormatInt(id, 10)}
+
+	rec := call(t, h.UpdateStaff, http.MethodPut, "/", staffBody(9, true), params)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("move: %d %s", rec.Code, rec.Body)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["code"] != "staff_in_use" {
+		t.Fatalf("body = %s", rec.Body)
+	}
+	if got, _ := repo.GetStaff(ctx, id); got == nil || got.CalendarID != 1 {
+		t.Fatalf("staff changed: %+v", got)
+	}
+
+	// Other edits on the same calendar still save.
+	if rec := call(t, h.UpdateStaff, http.MethodPut, "/", staffBody(1, false), params); rec.Code != http.StatusOK {
+		t.Fatalf("deactivate: %d %s", rec.Code, rec.Body)
+	}
+}

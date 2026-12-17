@@ -112,9 +112,15 @@ func buildCatalogProduct(p models.Product, langs []string, defaultLang string, s
 			Calendars:      make([]commerce.CatalogBookingCalendar, 0, len(b.Calendars)),
 		}
 		for _, c := range b.Calendars {
+			// A profile decides; without one, only a product with no person
+			// step may offer the calendar (the buyer never sees who it is).
 			s, ok := staff[c.CalendarID]
+			active := !cb.ChoosePerson
+			if ok {
+				active = s.Active
+			}
 			cb.Calendars = append(cb.Calendars, commerce.CatalogBookingCalendar{
-				CalendarID: c.CalendarID, FeeMinor: c.FeeMinor, Active: !ok || s.Active,
+				CalendarID: c.CalendarID, FeeMinor: c.FeeMinor, Active: active,
 			})
 		}
 		out.Booking = cb

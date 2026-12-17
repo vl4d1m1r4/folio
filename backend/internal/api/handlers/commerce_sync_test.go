@@ -434,3 +434,31 @@ func TestBuildCatalogProduct_Booking(t *testing.T) {
 		t.Fatalf("ordinary product: %s", out)
 	}
 }
+
+// A person-step product never offers a calendar that has no staff profile;
+// a single calendar without the person step stays active.
+func TestBuildCatalogProduct_PersonStepNeedsProfile(t *testing.T) {
+	pub := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	p := models.Product{
+		ID: 7, PublishedAt: &pub,
+		Translations: []models.ProductTranslation{{LangCode: "mk", Title: "Т"}},
+		Variants:     []models.ProductVariant{{ID: 70, SKU: "S", PriceMinor: 1, VATRateBP: 1800, Enabled: true}},
+		Booking: &models.ProductBooking{DurationMin: 30, IntervalMin: 30,
+			Calendars: []models.ProductCalendar{{CalendarID: 1}, {CalendarID: 2}}},
+	}
+	staff := map[int64]models.Staff{1: {ID: 11, CalendarID: 1, Active: true}}
+	got := buildCatalogProduct(p, []string{"mk"}, "mk", staff).Booking
+	if !got.Calendars[0].Active || got.Calendars[1].Active {
+		t.Fatalf("two calendars: %+v", got.Calendars)
+	}
+
+	p.Booking.Calendars = p.Booking.Calendars[1:]
+	p.Booking.ChoosePerson = true
+	if got = buildCatalogProduct(p, []string{"mk"}, "mk", staff).Booking; got.Calendars[0].Active {
+		t.Fatalf("choose_person without profile: %+v", got.Calendars)
+	}
+	p.Booking.ChoosePerson = false
+	if got = buildCatalogProduct(p, []string{"mk"}, "mk", staff).Booking; !got.Calendars[0].Active {
+		t.Fatalf("single without profile: %+v", got.Calendars)
+	}
+}
