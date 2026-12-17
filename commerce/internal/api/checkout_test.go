@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -548,5 +549,35 @@ func TestCheckoutOptions_NoCODWithBooking(t *testing.T) {
 	o = decode[opts](t, rec.Body.Bytes())
 	if !reflect.DeepEqual(o.Methods, []string{"bank_transfer"}) || o.NeedsShipping {
 		t.Fatalf("booking cart: %s", rec.Body)
+	}
+}
+
+// The order page shows the bank-transfer instructions until the order is
+// paid: the public order carries paid_at (null while unpaid).
+func TestPublicOrder_PaidAt(t *testing.T) {
+	e, st, now := clockedBookingApp(t)
+	ck, _ := holdLine(t, e, "2026-12-16T16:30:00Z", "paid-at-key-1", nil)
+	rec := checkout(t, e, bookingCheckoutBody(150000), ck)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"paid_at":null`) {
+		t.Fatalf("checkout: %d %s", rec.Code, rec.Body)
+	}
+	var r struct {
+		Order struct {
+			Token string `json:"token"`
+		} `json:"order"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := st.DB.QueryRow(`SELECT id FROM orders WHERE public_token = ?`, r.Order.Token).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MarkPaid(context.Background(), id, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	rec = shop(t, e, http.MethodGet, "/shop/api/orders/"+r.Order.Token, nil, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"paid_at":"2026-12-01T10:00:00Z"`) {
+		t.Fatalf("order: %d %s", rec.Code, rec.Body)
 	}
 }

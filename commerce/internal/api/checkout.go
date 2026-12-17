@@ -50,13 +50,15 @@ type PublicAppointment struct {
 }
 
 type PublicOrder struct {
-	Number        int64        `json:"number"`
-	Token         string       `json:"token"`
-	Status        string       `json:"status"`
-	Lang          string       `json:"lang"`
-	Currency      string       `json:"currency"`
-	PaymentMethod string       `json:"payment_method"`
-	CreatedAt     string       `json:"created_at"`
+	Number        int64  `json:"number"`
+	Token         string `json:"token"`
+	Status        string `json:"status"`
+	Lang          string `json:"lang"`
+	Currency      string `json:"currency"`
+	PaymentMethod string `json:"payment_method"`
+	CreatedAt     string `json:"created_at"`
+	// PaidAt: when the payment was recorded; null while unpaid.
+	PaidAt        *string      `json:"paid_at"`
 	NeedsShipping bool         `json:"needs_shipping"`
 	Lines         []PublicLine `json:"lines"`
 	Subtotal      int64        `json:"subtotal_minor"`
@@ -70,7 +72,7 @@ type PublicOrder struct {
 func NewPublicOrder(o store.Order) PublicOrder {
 	p := PublicOrder{
 		Number: o.Number, Token: o.Token, Status: o.Status, Lang: o.Lang, Currency: o.Currency,
-		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, NeedsShipping: o.NeedsShipping, Lines: []PublicLine{},
+		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, PaidAt: o.PaidAt, NeedsShipping: o.NeedsShipping, Lines: []PublicLine{},
 		Subtotal: o.Subtotal, Shipping: o.Shipping, VATTotal: o.VATTotal, Total: o.Total,
 	}
 	for _, l := range o.Lines {
