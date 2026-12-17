@@ -107,6 +107,7 @@ test("searchIndex: one entry per product, prices formatted by the build", () => 
       price_max_minor: 200,
       regular_min_minor: 100,
       on_sale: false,
+      booking: { duration_min: 30 },
     },
   ];
   const idx = searchIndex(products, "mk", "MKD");
@@ -125,6 +126,8 @@ test("searchIndex: one entry per product, prices formatted by the build", () => 
   assert.equal(a.sk, "ED-1"); // no options: the card shows the SKU
   assert.equal(b.im, undefined);
   assert.equal(b.sk, undefined);
+  assert.equal(a.d, undefined); // no booking: no duration
+  assert.equal(b.d, 30);
   assert.equal(b.i, "");
   assert.equal(b.f, true);
   assert.equal(b.r, "");

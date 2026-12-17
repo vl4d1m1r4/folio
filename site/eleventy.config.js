@@ -18,6 +18,7 @@ import {
 } from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
 import { navItems } from "./lib/navTree.js";
+import { buttonHref, durationText } from "./lib/productLinks.js";
 import { hasBlockType } from "./lib/blockTree.js";
 import shopData from "./src/_data/shop.js";
 
@@ -194,6 +195,10 @@ export default function (eleventyConfig) {
   // {{ blocks | hasBlockType("booking") }}: a visible block of that type anywhere
   eleventyConfig.addFilter("hasBlockType", hasBlockType);
   eleventyConfig.addFilter("navItems", navItems);
+  // {{ b.config | buttonHref(_productCtx, lang) }} and
+  // {{ minutes | durationText(i18n[lang].booking_duration) }} (lib/productLinks.js)
+  eleventyConfig.addFilter("buttonHref", buttonHref);
+  eleventyConfig.addFilter("durationText", durationText);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   eleventyConfig.addFilter("searchIndex", searchIndex);
   eleventyConfig.addFilter("searchStrings", searchStrings);

@@ -254,6 +254,7 @@ export type BlockType =
   | "product-excerpt"
   | "product-category"
   | "product-sku"
+  | "product-duration"
   | "product-gallery"
   | "product-description"
   | "product-buy"

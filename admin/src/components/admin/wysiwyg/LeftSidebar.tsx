@@ -187,6 +187,7 @@ const PALETTE: {
       "product-excerpt",
       "product-category",
       "product-sku",
+      "product-duration",
       "product-gallery",
       "product-description",
       "product-buy",
@@ -199,6 +200,7 @@ const PALETTE: {
       "product-excerpt": <ArticleExcerptIcon />,
       "product-category": <ArticleTagIcon />,
       "product-sku": <ProductSkuIcon />,
+      "product-duration": <ClockIcon />,
       "product-gallery": <GalleryIcon />,
       "product-description": <ArticleBodyIcon />,
       "product-buy": <CartIcon />,
@@ -1211,6 +1213,8 @@ function BlockTypeIcon({
       return <ArticleTagIcon size={size} />;
     case "product-sku":
       return <ProductSkuIcon size={size} />;
+    case "product-duration":
+      return <ClockIcon size={size} />;
     case "product-gallery":
       return <GalleryIcon size={size} />;
     case "product-description":
@@ -1905,6 +1909,22 @@ function ProductPriceIcon({ size = 16 }: { size?: number }) {
     >
       <path d="M8.5 1.5H14.5V7.5L7.5 14.5L1.5 8.5Z" />
       <circle cx="11.5" cy="4.5" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ClockIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
     </svg>
   );
 }

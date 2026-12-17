@@ -204,6 +204,7 @@ const CARD_FIELD_TYPES: { type: BlockType; label: string }[] = [
   { type: "product-excerpt", label: "Excerpt" },
   { type: "product-category", label: "Category" },
   { type: "product-sku", label: "SKU" },
+  { type: "product-duration", label: "Duration" },
 ];
 
 interface ProductCardInspectorProps {

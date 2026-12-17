@@ -73,6 +73,7 @@ export function buildProductCtx(
     from,
     fromLabel,
     bookable: !!product.booking,
+    durationMin: product.booking?.duration_min,
     options: [...product.options]
       .sort((a, b) => a.sort - b.sort)
       .map((o) => ({

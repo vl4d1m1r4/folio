@@ -16,6 +16,7 @@ export type ProductFieldType =
   | "product-excerpt"
   | "product-category"
   | "product-sku"
+  | "product-duration"
   | "product-gallery"
   | "product-description";
 
@@ -26,6 +27,7 @@ export const PRODUCT_FIELD_TYPES: readonly ProductFieldType[] = [
   "product-excerpt",
   "product-category",
   "product-sku",
+  "product-duration",
   "product-gallery",
   "product-description",
 ];
@@ -44,6 +46,7 @@ const BINDING_LABEL: Record<ProductFieldType, string> = {
   "product-excerpt": "Excerpt",
   "product-category": "Category",
   "product-sku": "SKU",
+  "product-duration": "Duration",
   "product-gallery": "Images",
   "product-description": "Description",
 };
@@ -104,6 +107,12 @@ export function ProductFieldInspector({
         <p className="border-t border-(--color-border) p-3 text-xs text-(--color-muted)">
           Hidden for products with options: the SKU then depends on the chosen
           variant.
+        </p>
+      )}
+      {type === "product-duration" && (
+        <p className="border-t border-(--color-border) p-3 text-xs text-(--color-muted)">
+          The session length of a bookable product, as the "Duration" text on
+          the Translations tab. Hidden for other products.
         </p>
       )}
     </>

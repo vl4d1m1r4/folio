@@ -8,6 +8,7 @@ import { translatedField } from "./blockText";
 import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
+import { buttonHref, durationText } from "../../../utils/productLinks";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -430,6 +431,7 @@ const INNER_CLASS_TYPES = new Set<string>([
   "product-excerpt",
   "product-category",
   "product-sku",
+  "product-duration",
   "product-image",
   "product-grid",
 ]);
@@ -500,7 +502,7 @@ function blockToHtmlInner(
     case "video":
       return videoToHtml(block, activeLang, mode);
     case "button":
-      return buttonToHtml(block, activeLang, mode);
+      return buttonToHtml(block, activeLang, mode, productCtx);
     case "contact-form":
       return contactFormToHtml(block, activeLang, mode);
     case "rich-text":
@@ -550,6 +552,7 @@ function blockToHtmlInner(
     case "product-excerpt":
     case "product-category":
     case "product-sku":
+    case "product-duration":
       return productTextHtml(block, productCtx);
     case "product-gallery":
       return productGalleryHtml(block, productCtx);
@@ -1289,6 +1292,8 @@ export interface ProductCtx {
   options?: { name: string; values: string[] }[];
   /** An appointment product: the buy box books it (see productBuyHtml). */
   bookable?: boolean;
+  /** Session length in minutes of a bookable product (product-duration). */
+  durationMin?: number;
 }
 
 /** Shop currency for the mock prices; set by renderBlocksHtml. */
@@ -1316,6 +1321,8 @@ const MOCK_PRODUCTS: {
   regularMinor: number | null;
   from: boolean;
   options?: { name: string; values: string[] }[];
+  /** Session length, so product-duration previews in grids and cards. */
+  durationMin?: number;
 }[] = [
   {
     title: "Classic cotton tee",
@@ -1330,6 +1337,7 @@ const MOCK_PRODUCTS: {
       { name: "Size", values: ["S", "M", "L"] },
       { name: "Colour", values: ["White", "Black"] },
     ],
+    durationMin: 50,
   },
   {
     title: "Canvas tote bag",
@@ -1340,6 +1348,7 @@ const MOCK_PRODUCTS: {
     minor: 150000,
     regularMinor: null,
     from: false,
+    durationMin: 30,
   },
   {
     title: "Ceramic mug",
@@ -1374,6 +1383,7 @@ function mockProducts(lang: string): ProductCtx[] {
     from: m.from,
     fromLabel: "From",
     options: m.options ?? [],
+    durationMin: m.durationMin,
   }));
 }
 
@@ -1383,6 +1393,7 @@ const PRODUCT_LABELS: Record<string, string> = {
   "product-excerpt": "↗ Product Excerpt",
   "product-category": "↗ Product Category",
   "product-sku": "↗ Product SKU",
+  "product-duration": "↗ Product Duration",
 };
 
 /** Margin class as text.njk / image.njk build it (negative values: "-mt-N"). */
@@ -1500,6 +1511,16 @@ function productTextHtml(block: RenderBlock, ctx?: ProductCtx): string {
       }
       content = escHtml(p.sku);
       break;
+    case "product-duration": {
+      // Same rule as product-duration.njk: nothing without a booking.
+      const text = durationText(p.durationMin, BOOKING_STRINGS.duration);
+      if (!text) {
+        missing = "No duration (not a bookable product)";
+        break;
+      }
+      content = escHtml(text);
+      break;
+    }
   }
   const label = `<span class="wysiwyg-label">${escHtml(PRODUCT_LABELS[block.type] ?? block.type)}</span>`;
   const inner =
@@ -2121,10 +2142,16 @@ function textToHtml(
 
 // ── Button ─────────────────────────────────────────────────────────────────────
 
-function buttonToHtml(block: RenderBlock, lang: string, mode: BuilderMode): string {
+function buttonToHtml(
+  block: RenderBlock,
+  lang: string,
+  mode: BuilderMode,
+  productCtx?: ProductCtx,
+): string {
   const c = block.config;
   const label = (translatedField(block, mode, lang, "label") as string) || "Button";
-  const href = (c.href as string) || "#";
+  // As button.njk: "Link to this product" inside a product context.
+  const href = buttonHref(c, productCtx, lang);
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
   const size = (c.size as string) || "md";

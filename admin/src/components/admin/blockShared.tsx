@@ -59,6 +59,7 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "product-excerpt": "Product Excerpt",
   "product-category": "Product Category",
   "product-sku": "Product SKU",
+  "product-duration": "Product Duration",
   "product-gallery": "Product Gallery",
   "product-description": "Product Description",
   "product-buy": "Buy Box",
@@ -540,6 +541,14 @@ export function applyProductCategoryDefaults(
 }
 
 export function applyProductSkuDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
+/** product-duration: the session length of a bookable product (booking_duration). */
+export function applyProductDurationDefaults(
   config: Record<string, unknown>,
 ): void {
   applyProductTextDefaults(config, "p");

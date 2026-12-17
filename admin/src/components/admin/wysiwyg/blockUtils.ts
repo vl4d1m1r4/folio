@@ -36,6 +36,7 @@ import {
   applyProductExcerptDefaults,
   applyProductCategoryDefaults,
   applyProductSkuDefaults,
+  applyProductDurationDefaults,
   applyProductGalleryDefaults,
   applyProductDescriptionDefaults,
   applyProductBuyDefaults,
@@ -246,6 +247,7 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "product-excerpt") applyProductExcerptDefaults(config);
   if (type === "product-category") applyProductCategoryDefaults(config);
   if (type === "product-sku") applyProductSkuDefaults(config);
+  if (type === "product-duration") applyProductDurationDefaults(config);
   if (type === "product-gallery") applyProductGalleryDefaults(config);
   if (type === "product-description") applyProductDescriptionDefaults(config);
   if (type === "product-buy") applyProductBuyDefaults(config);

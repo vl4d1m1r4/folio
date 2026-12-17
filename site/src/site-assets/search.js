@@ -202,6 +202,7 @@ function makeCard(tplHtml, e, cats) {
     cat: cat ? cat.name : "",
     catslug: cat ? cat.slug : "",
     sku: e.sk,
+    duration: e.d,
     price: e.p,
     regular: e.r,
   };
@@ -215,6 +216,7 @@ function makeCard(tplHtml, e, cats) {
   drop("excerpt", e.e);
   drop("category", cat);
   drop("sku", e.sk);
+  drop("duration", e.d);
   drop("from", e.f);
   drop("regular", e.r);
   // The template's image sizes are a placeholder's: use the real ones.
