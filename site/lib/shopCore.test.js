@@ -15,6 +15,8 @@ import {
   checkoutFields,
   orderPayBy,
   awaitsTransfer,
+  buildPayForm,
+  awaitsCard,
 } from "../src/site-assets/shop-core.js";
 import { formatPrice, moneyFormat } from "./price.js";
 
@@ -367,4 +369,26 @@ test("awaitsTransfer: an unpaid, open bank-transfer order", () => {
   assert.equal(awaitsTransfer({ ...ORDER, status: "cancelled" }), false);
   assert.equal(awaitsTransfer({ ...ORDER, payment_method: "cod" }), false);
   assert.equal(awaitsTransfer(undefined), false);
+});
+
+test("buildPayForm returns the action and string field pairs", () => {
+  const f = buildPayForm({ url: "https://pay.example/x", fields: { A: "1", B: '"><script>', C: 5 } });
+  assert.equal(f.action, "https://pay.example/x");
+  assert.deepEqual(f.fields, [["A", "1"], ["B", '"><script>'], ["C", "5"]]);
+  assert.equal(buildPayForm({ url: "/shop/pay/mock", fields: {} }).action, "/shop/pay/mock");
+  for (const url of ["javascript:alert(1)", "//evil.example", "", undefined, "data:text/html,x"]) {
+    assert.throws(() => buildPayForm({ url, fields: {} }), /invalid payment url/);
+  }
+});
+
+test("awaitsCard: unpaid card order before pay_by only", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const o = { payment_method: "card", status: "awaiting_fulfillment", paid_at: null, pay_by: "2026-12-17T12:30:00Z" };
+  assert.equal(awaitsCard(o, now), true);
+  assert.equal(awaitsCard({ ...o, pay_by: "2026-12-17T11:59:00Z" }, now), false);
+  assert.equal(awaitsCard({ ...o, pay_by: null }, now), false);
+  assert.equal(awaitsCard({ ...o, paid_at: "2026-12-17T12:01:00Z" }, now), false);
+  assert.equal(awaitsCard({ ...o, status: "cancelled" }, now), false);
+  assert.equal(awaitsCard({ ...o, payment_method: "cod" }, now), false);
+  assert.equal(awaitsCard(null, now), false);
 });

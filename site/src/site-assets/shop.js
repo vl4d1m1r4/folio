@@ -6,7 +6,9 @@
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  awaitsCard,
   awaitsTransfer,
+  buildPayForm,
   bookingSummary,
   checkoutFields,
   checkoutTotals,
@@ -20,6 +22,7 @@ import {
   regionName,
   replaceNumber,
   unitPrice,
+  zonedDateTime,
   zoneFor,
 } from "/site-assets/shop-core.js";
 
@@ -52,6 +55,27 @@ function readConfig() {
 }
 
 const t = (key) => (cfg && cfg.strings && cfg.strings[key]) || "";
+
+/**
+ * Sends the buyer to the card gateway: a hidden form built with DOM APIs
+ * (values set as properties, never markup), posted to the gateway's url.
+ */
+function submitPayForm(payment) {
+  const { action, fields } = buildPayForm(payment);
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = action;
+  form.hidden = true;
+  for (const [name, value] of fields) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+}
 
 function errorText(code) {
   return t(`shop_error_${code}`) || t("shop_error_generic");
@@ -791,6 +815,11 @@ async function onCheckoutSubmit(e) {
     }
     cartSeq.end(ticket, true, true);
     placed = true;
+    // A card order goes to the bank; its cart stays until the payment lands.
+    if (res.payment) {
+      submitPayForm(res.payment);
+      return;
+    }
     location.assign(`${cfg.urls.order}?t=${encodeURIComponent(res.order.token)}`);
   } catch (err) {
     showCheckoutError(err, ts);
@@ -903,14 +932,61 @@ async function initOrder(root) {
         : null,
     );
   }
+  // A card order: the payment result the bank sent the buyer back with, and
+  // Pay now while the order can still be paid.
+  const payResult = new URLSearchParams(location.search).get("pay");
+  let cardPayment = null;
+  if (order.payment_method === "card" && !order.paid_at) {
+    const msg = el("p", { class: "folio-cart-notice", role: "alert", hidden: true });
+    const say = (text) => {
+      msg.textContent = text;
+      msg.hidden = !text;
+    };
+    const parts = [];
+    if (payResult === "failed") parts.push(el("p", { class: "folio-order-payment-failed", text: t("order_payment_failed") }));
+    else if (payResult === "pending") parts.push(el("p", { class: "folio-order-payment-pending", text: t("order_payment_pending") }));
+    if (awaitsCard(order)) {
+      const button = el("button", { type: "button", class: "folio-button", text: t("order_pay_now") });
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        say("");
+        try {
+          const res = await api("POST", `/orders/${encodeURIComponent(token)}/pay`);
+          submitPayForm(res.payment);
+        } catch (err) {
+          if (err.code === "already_paid" || err.code === "pay_expired") {
+            location.assign(`${location.pathname}?t=${encodeURIComponent(token)}`);
+            return;
+          }
+          button.disabled = false;
+          say(errorText(err.code));
+        }
+      });
+      const by = order.pay_by ? zonedDateTime(order.pay_by, Intl.DateTimeFormat().resolvedOptions().timeZone) : null;
+      parts.unshift(el("p", { class: "folio-order-payment-awaiting", text: t("order_awaiting_payment") }));
+      if (by) {
+        parts.push(
+          el("p", {
+            class: "folio-order-pay-by",
+            text: t("order_pay_by").split("{time}").join(`${by.date} ${by.time}`),
+          }),
+        );
+      }
+      parts.push(button, msg);
+    }
+    if (parts.length) cardPayment = el("div", { class: "folio-order-payment" }, ...parts);
+  }
   root.replaceChildren(
     el("p", { class: "folio-order-thanks", text: replaceNumber(t("order_thanks"), order.number) }),
-    el("p", {
-      class: "folio-order-status",
-      "data-order-status": order.status,
-      text: t(`order_status_${order.status}`) || order.status,
-    }),
-    ...[payment, appointments].filter(Boolean),
+    // An unpaid card order says "awaiting payment" below instead.
+    cardPayment && awaitsCard(order)
+      ? null
+      : el("p", {
+          class: "folio-order-status",
+          "data-order-status": order.status,
+          text: t(`order_status_${order.status}`) || order.status,
+        }),
+    ...[payment, cardPayment, appointments].filter(Boolean),
     lines,
     el(
       "div",
@@ -925,8 +1001,12 @@ async function initOrder(root) {
           ),
       summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), m(order.total_minor)),
       summaryRow("folio-summary-row folio-summary-vat", t("checkout_vat_included"), m(order.vat_total_minor)),
-      order.payment_method === "cod" || order.payment_method === "bank_transfer"
-        ? summaryRow("folio-summary-row", t("checkout_payment"), t(`checkout_${order.payment_method}`))
+      order.payment_method === "cod" || order.payment_method === "bank_transfer" || order.payment_method === "card"
+        ? summaryRow(
+            "folio-summary-row",
+            t("checkout_payment"),
+            t(order.payment_method === "card" ? "checkout_pay_card" : `checkout_${order.payment_method}`),
+          )
         : null,
     ),
   );

@@ -69,6 +69,10 @@ pagination:
           <input type="radio" name="payment_method" value="bank_transfer" />
           <span>{{ s.checkout_bank_transfer }}</span>
         </label>
+        <label class="folio-radio" data-payment-method="card" hidden>
+          <input type="radio" name="payment_method" value="card" />
+          <span>{{ s.checkout_pay_card }}</span>
+        </label>
         <p class="folio-payment-note" data-payment-note="bank_transfer" hidden>{{ s.checkout_bank_transfer_instructions }}</p>
       </fieldset>
     </div>

@@ -59,7 +59,9 @@ type PublicOrder struct {
 	PaymentMethod string `json:"payment_method"`
 	CreatedAt     string `json:"created_at"`
 	// PaidAt: when the payment was recorded; null while unpaid.
-	PaidAt        *string      `json:"paid_at"`
+	PaidAt *string `json:"paid_at"`
+	// PayBy: end of a card order's payment window; null for other methods.
+	PayBy         *string      `json:"pay_by"`
 	NeedsShipping bool         `json:"needs_shipping"`
 	Lines         []PublicLine `json:"lines"`
 	Subtotal      int64        `json:"subtotal_minor"`
@@ -73,7 +75,7 @@ type PublicOrder struct {
 func NewPublicOrder(o store.Order) PublicOrder {
 	p := PublicOrder{
 		Number: o.Number, Token: o.Token, Status: o.Status, Lang: o.Lang, Currency: o.Currency,
-		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, PaidAt: o.PaidAt, NeedsShipping: o.NeedsShipping, Lines: []PublicLine{},
+		PaymentMethod: o.PaymentMethod, CreatedAt: o.CreatedAt, PaidAt: o.PaidAt, PayBy: o.PayBy, NeedsShipping: o.NeedsShipping, Lines: []PublicLine{},
 		Subtotal: o.Subtotal, Shipping: o.Shipping, VATTotal: o.VATTotal, Total: o.Total,
 	}
 	for _, l := range o.Lines {

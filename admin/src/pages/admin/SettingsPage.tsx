@@ -2105,6 +2105,7 @@ const UI_STRING_GROUPS: {
         key: "checkout_bank_transfer_instructions",
         label: "Bank transfer instructions (account details; also in the order received email)",
       },
+      { key: "checkout_pay_card", label: "Card option" },
       { key: "checkout_place_order", label: "Place order (button)" },
     ],
   },
@@ -2117,6 +2118,10 @@ const UI_STRING_GROUPS: {
         label: "Thank-you message ({number} = order number)",
       },
       { key: "order_not_found", label: "Order not found" },
+      { key: "order_awaiting_payment", label: "Awaiting payment (unpaid card order)" },
+      { key: "order_pay_now", label: "Pay now (button)" },
+      { key: "order_payment_failed", label: "Card payment failed" },
+      { key: "order_payment_pending", label: "Card payment being confirmed" },
       { key: "order_pay_by", label: "Pay-by time of an unpaid bank transfer ({time}: date, time and zone)" },
       {
         key: "order_status_awaiting_fulfillment",

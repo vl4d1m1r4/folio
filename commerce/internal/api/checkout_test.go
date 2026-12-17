@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -627,6 +628,13 @@ func TestCheckout_CardReturnsPaymentForm(t *testing.T) {
 	}
 	if n := count(t, st, `SELECT COUNT(*) FROM cart_items`); n != 1 {
 		t.Fatalf("cart items = %d", n)
+	}
+	// The order page needs pay_by: RFC3339 for a card order, null for COD.
+	if !regexp.MustCompile(`"pay_by":"\d{4}-\d\d-\d\dT[^"]+Z"`).Match(rec.Body.Bytes()) {
+		t.Fatalf("card order has no pay_by: %s", rec.Body)
+	}
+	if got := shop(t, e, http.MethodGet, "/shop/api/orders/"+r.Order.Token, nil, nil); !strings.Contains(got.Body.String(), `"pay_by":"`) {
+		t.Fatalf("order pay_by: %s", got.Body)
 	}
 
 	pay := shop(t, e, http.MethodPost, "/shop/api/orders/"+r.Order.Token+"/pay", nil, nil)

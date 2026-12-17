@@ -118,6 +118,9 @@ type Order struct {
 	Total         int64       `json:"total_minor"`
 	InternalNote  string      `json:"internal_note"`
 	PaidAt        *string     `json:"paid_at"`
+	// PayBy: the end of the payment window of a card order (RFC3339 UTC);
+	// nil otherwise. Public only; the admin shape omits it.
+	PayBy *string `json:"-"`
 	// PaymentReview: a payment came in after the order was cancelled.
 	PaymentReview bool `json:"payment_review"`
 	// NeedsShipping: the order has a line that is not a booking line.
@@ -534,12 +537,12 @@ func loadOrder(ctx context.Context, q rowsQueryer, where string, arg any) (Order
 	var o Order
 	err := q.QueryRowContext(ctx, `SELECT id, number, public_token, status, lang, currency, payment_method,
 		buyer_name, email, phone, address_line1, address_line2, city, postal_code, country, note, shipping_zone,
-		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, internal_note, paid_at,
+		subtotal_minor, shipping_minor, shipping_vat_minor, vat_total_minor, total_minor, internal_note, paid_at, pay_by,
 		payment_review, created_at, updated_at FROM orders WHERE `+where, arg).Scan(
 		&o.ID, &o.Number, &o.Token, &o.Status, &o.Lang, &o.Currency, &o.PaymentMethod,
 		&o.Buyer.Name, &o.Buyer.Email, &o.Buyer.Phone, &o.Address.Line1, &o.Address.Line2, &o.Address.City,
 		&o.Address.PostalCode, &o.Address.Country, &o.Note, &o.ShippingZone,
-		&o.Subtotal, &o.Shipping, &o.ShippingVAT, &o.VATTotal, &o.Total, &o.InternalNote, &o.PaidAt,
+		&o.Subtotal, &o.Shipping, &o.ShippingVAT, &o.VATTotal, &o.Total, &o.InternalNote, &o.PaidAt, &o.PayBy,
 		&o.PaymentReview, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Order{}, ErrNotFound
