@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jsonScript, productBuyData, regionNames, shopStrings, staffNames } from "./shopData.js";
+import { bookingUrls, jsonScript, productBuyData, regionNames, shopStrings, staffNames } from "./shopData.js";
 
 test("shopStrings keeps only the shop keys", () => {
   assert.deepEqual(
@@ -68,4 +68,19 @@ test("staffNames maps calendar ids to public names", () => {
     { 4: "Ana" },
   );
   assert.deepEqual(staffNames(undefined), {});
+});
+
+test("bookingUrls maps bookable product ids to their pages", () => {
+  assert.deepEqual(
+    bookingUrls(
+      [
+        { id: 3, slug: "session", booking: { duration_min: 50 } },
+        { id: 4, slug: "shirt", booking: null },
+        { id: 5, slug: "short", booking: { duration_min: 30 } },
+      ],
+      "mk",
+    ),
+    { 3: "/mk/products/session.html", 5: "/mk/products/short.html" },
+  );
+  assert.deepEqual(bookingUrls(undefined, "en"), {});
 });

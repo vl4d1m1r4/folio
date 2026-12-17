@@ -14,6 +14,7 @@ import {
   regionNames,
   shopStrings,
   staffNames,
+  bookingUrls,
 } from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
 import { navItems } from "./lib/navTree.js";
@@ -184,6 +185,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("productBuyData", productBuyData);
   eleventyConfig.addFilter("shopStrings", shopStrings);
   eleventyConfig.addFilter("staffNames", staffNames);
+  eleventyConfig.addFilter("bookingUrls", bookingUrls);
   eleventyConfig.addFilter("moneyFormat", moneyFormat);
   eleventyConfig.addFilter("regionNames", regionNames);
   // The booking block: {{ _productCtx | bookingData | jsonScript | safe }}

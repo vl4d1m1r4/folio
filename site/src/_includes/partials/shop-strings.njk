@@ -15,6 +15,7 @@
     order: "/" + lang + "/order.html"
   },
   staff: staff.byLang[lang] | staffNames,
+  bookingUrls: products.byLang[lang] | bookingUrls(lang),
   strings: i18n[lang] | shopStrings
 } | jsonScript | safe }}</script>
 <script type="module" src="{{ "/site-assets/shop.js" | assetUrl }}"></script>

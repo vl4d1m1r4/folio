@@ -6,7 +6,9 @@
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  awaitsTransfer,
   bookingSummary,
+  checkoutFields,
   checkoutTotals,
   createSequencer,
   findVariant,
@@ -14,6 +16,7 @@ import {
   keepCountry,
   lineKey,
   optionStates,
+  orderPayBy,
   regionName,
   replaceNumber,
   unitPrice,
@@ -512,8 +515,11 @@ async function initCheckout(form) {
     country: form.querySelector("[data-checkout-country]"),
     submit: form.querySelector("[data-checkout-submit]"),
     msg: form.querySelector("[data-checkout-msg]"),
+    address: form.querySelector("[data-checkout-address]"),
     options: null,
     submitting: false,
+    /** The booking line whose time was taken (409 slot_taken), or null. */
+    takenLine: null,
   };
   form.addEventListener("submit", onCheckoutSubmit);
   form.addEventListener("input", (e) => {
@@ -523,6 +529,9 @@ async function initCheckout(form) {
     }
   });
   checkout.country.addEventListener("change", renderCheckoutSummary);
+  form.addEventListener("change", (e) => {
+    if (e.target instanceof Element && e.target.matches('input[name="payment_method"]')) showPaymentNote();
+  });
   renderCheckoutSummary();
   try {
     checkout.options = await api("GET", "/checkout/options");
@@ -549,10 +558,62 @@ function applyCheckoutOptions() {
     checkout.country.prepend(el("option", { value: "", text: "—" }));
   }
   checkout.country.value = next;
-  const methods = checkout.options.payment_methods || [];
-  checkout.form.querySelectorAll('input[name="payment_method"]').forEach((r) => {
-    r.disabled = !methods.includes(r.value);
+  applyAddress(checkoutShips());
+  applyPaymentMethods();
+}
+
+/**
+ * Shows the payment methods checkout/options offers (never cash on delivery
+ * while the cart has a booking line) and keeps one of them checked.
+ */
+function applyPaymentMethods() {
+  if (!checkout.options) return;
+  let methods = checkout.options.payment_methods || [];
+  if (cart && cart.has_booking) methods = methods.filter((m) => m !== "cod");
+  const radios = [...checkout.form.querySelectorAll('input[name="payment_method"]')];
+  for (const r of radios) {
+    const offered = methods.includes(r.value);
+    r.disabled = !offered;
+    if (!offered) r.checked = false;
+    const label = r.closest("[data-payment-method]");
+    if (label) label.hidden = !offered;
+  }
+  if (!radios.some((r) => r.checked)) {
+    const first = radios.find((r) => !r.disabled);
+    if (first) first.checked = true;
+  }
+  showPaymentNote();
+}
+
+/** The chosen method's note (the bank-transfer instructions). */
+function showPaymentNote() {
+  const chosen = checkout.form.querySelector('input[name="payment_method"]:checked');
+  checkout.form.querySelectorAll("[data-payment-note]").forEach((n) => {
+    n.hidden = !chosen || n.getAttribute("data-payment-note") !== chosen.value;
   });
+}
+
+/** Whether the order ships: the cart has a line that is not a booking. */
+function checkoutShips() {
+  if (cart) return cart.needs_shipping !== false;
+  return !checkout.options || checkout.options.needs_shipping !== false;
+}
+
+/**
+ * Shows the address only while the order ships; hidden, its fields are not
+ * required (and nothing from them is sent).
+ */
+function applyAddress(ships) {
+  if (!checkout.address) return;
+  checkout.address.hidden = !ships;
+  checkout.address.disabled = !ships;
+  const required = checkoutFields(ships);
+  for (const name of checkoutFields(true)) {
+    const field = checkout.form.elements[name];
+    if (field instanceof Element && checkout.address.contains(field)) {
+      field.required = required.includes(name);
+    }
+  }
 }
 
 /**
@@ -593,21 +654,13 @@ function renderCheckoutSummary() {
   } else if (cart.items.length === 0) {
     summary.replaceChildren(el("p", { class: "folio-cart-empty", text: t("shop_error_cart_empty") }));
   } else {
-    const zone = zoneFor(options.zones, checkout.country.value);
+    const ships = checkoutShips();
+    applyAddress(ships);
+    applyPaymentMethods();
+    const zone = ships ? zoneFor(options.zones, checkout.country.value) : null;
     const totals = checkoutTotals(cart, zone);
     const lines = el("ul", { class: "folio-summary-lines" });
-    for (const line of cart.items) {
-      lines.append(
-        el(
-          "li",
-          { class: "folio-summary-line" },
-          el("span", { text: `${line.title} × ${line.qty}` }),
-          el("span", {
-            text: line.available ? money(line.line_total_minor) : t("cart_unavailable"),
-          }),
-        ),
-      );
-    }
+    for (const line of cart.items) lines.append(summaryLine(line));
     const shipping =
       totals.shipping_minor == null
         ? t("shop_error_no_shipping")
@@ -616,15 +669,53 @@ function renderCheckoutSummary() {
           : money(totals.shipping_minor);
     summary.replaceChildren(
       lines,
-      summaryRow("folio-summary-row", t("cart_subtotal"), money(totals.subtotal_minor)),
-      summaryRow("folio-summary-row", t("checkout_shipping"), shipping),
-      summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), money(totals.total_minor)),
-      el("p", { class: "folio-summary-row folio-summary-vat", text: t("checkout_vat_included") }),
+      ...[
+        summaryRow("folio-summary-row", t("cart_subtotal"), money(totals.subtotal_minor)),
+        ships ? summaryRow("folio-summary-row", t("checkout_shipping"), shipping) : null,
+        summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), money(totals.total_minor)),
+        el("p", { class: "folio-summary-row folio-summary-vat", text: t("checkout_vat_included") }),
+      ].filter(Boolean),
     );
-    ready = zone != null;
+    const method = checkout.form.querySelector('input[name="payment_method"]:checked:not(:disabled)');
+    ready = (!ships || zone != null) && method != null;
   }
   submit.disabled = checkout.submitting || !ready || pending > 0;
   checkout.form.toggleAttribute("aria-busy", checkout.submitting);
+}
+
+/**
+ * One checkout summary line; a booking line also shows its person, date and
+ * time, and, after 409 slot_taken, that the time is gone with a link back to
+ * its product to choose another.
+ */
+function summaryLine(line) {
+  const label = `${line.title} × ${line.qty}`;
+  const taken = line.booking && checkout.takenLine === line.line_id;
+  // Divs, not spans: the row's last span (the price) does not wrap.
+  let title = el("span", { text: label });
+  if (line.booking) {
+    const b = bookingSummary(line, cfg.staff, cfg.lang);
+    const url = cfg.bookingUrls && cfg.bookingUrls[line.product_id];
+    title = el(
+      "div",
+      { class: "folio-summary-line-main" },
+      label,
+      el("div", { class: "folio-summary-line-detail", text: [b.person, b.date, b.time].filter(Boolean).join(" · ") }),
+      taken
+        ? el(
+            "div",
+            { class: "folio-summary-line-detail folio-summary-line-taken" },
+            url ? el("a", { href: url, text: t("booking_slot_taken") }) : t("booking_slot_taken"),
+          )
+        : null,
+    );
+  }
+  return el(
+    "li",
+    { class: `folio-summary-line${taken ? " is-taken" : ""}` },
+    title,
+    el("span", { text: line.available ? money(line.line_total_minor) : t("cart_unavailable") }),
+  );
 }
 
 function clearFieldErrors(form) {
@@ -657,20 +748,25 @@ async function onCheckoutSubmit(e) {
     }
     const f = (name) => String(form.elements[name]?.value ?? "");
     const paid = form.querySelector('input[name="payment_method"]:checked');
+    const ships = checkoutShips();
     const body = {
       lang: cfg.lang,
       buyer: { name: f("name"), email: f("email"), phone: f("phone") },
-      address: {
+      note: f("note"),
+      payment_method: paid ? paid.value : "",
+      expected_total_minor: checkoutTotals(cart, ships ? zoneFor(options.zones, f("country")) : null).total_minor,
+    };
+    // A cart of bookings is not shipped: the hidden address is not sent.
+    if (ships) {
+      body.address = {
         line1: f("line1"),
         line2: f("line2"),
         city: f("city"),
         postal_code: f("postal_code"),
         country: f("country"),
-      },
-      note: f("note"),
-      payment_method: paid ? paid.value : "",
-      expected_total_minor: checkoutTotals(cart, zoneFor(options.zones, f("country"))).total_minor,
-    };
+      };
+    }
+    checkout.takenLine = null;
     // A checkout can return the cart (cart_changed): order it with the
     // other cart responses.
     const ticket = cartSeq.begin(true);
@@ -678,7 +774,10 @@ async function onCheckoutSubmit(e) {
     try {
       res = await api("POST", "/checkout", body, headers);
     } catch (err) {
-      const next = err.code === "cart_changed" && err.data ? err.data.cart : null;
+      const fresh = err.code === "cart_changed" || err.code === "slot_taken";
+      const next = fresh && err.data ? err.data.cart : null;
+      // slot_taken: mark that booking line (the buyer's details stay).
+      if (err.code === "slot_taken" && err.data) checkout.takenLine = err.data.line_id ?? null;
       if (cartSeq.end(ticket, true, !next)) {
         cartMsg = "";
         setCart(next);
@@ -687,7 +786,7 @@ async function onCheckoutSubmit(e) {
       }
       // Shipping may have changed too: the summary and the next expected
       // total must use the current zones.
-      if (err.code === "cart_changed") await refreshCheckoutOptions();
+      if (fresh) await refreshCheckoutOptions();
       throw err;
     }
     cartSeq.end(ticket, true, true);
@@ -718,6 +817,10 @@ function showCheckoutError(err, ts) {
   }
   if (err.status === 403 && ts) {
     checkoutMessage(ts.errorText);
+    return;
+  }
+  if (err.code === "slot_taken") {
+    checkoutMessage(t("booking_slot_taken"));
     return;
   }
   // cart_changed → shop_error_cart_changed; the summary shows the new cart.
@@ -762,6 +865,44 @@ async function initOrder(root) {
       ),
     );
   }
+  // Each appointment: product, person, date, time range and zone.
+  const booked = order.lines.filter((l) => l.appointment);
+  const appointments = booked.length
+    ? el(
+        "ul",
+        { class: "folio-order-appointments" },
+        ...booked.map((line) => {
+          const b = bookingSummary({ title: line.title, booking: line.appointment }, cfg.staff, cfg.lang);
+          const row = (label, value) =>
+            value ? el("p", { class: "folio-cart-line-detail", text: `${label}: ${value}` }) : null;
+          return el(
+            "li",
+            { class: "folio-order-appointment" },
+            el("p", { class: "folio-order-appointment-title", text: b.title }),
+            row(t("booking_person"), b.person),
+            row(t("booking_date"), b.date),
+            row(t("booking_time"), b.time),
+            row(t("booking_time_zone"), b.zone),
+          );
+        }),
+      )
+    : null;
+  // An unpaid bank transfer: how to pay and, for bookings, by when.
+  let payment = null;
+  if (awaitsTransfer(order)) {
+    const by = orderPayBy(order);
+    payment = el(
+      "div",
+      { class: "folio-order-payment" },
+      el("p", { text: t("checkout_bank_transfer_instructions") }),
+      by
+        ? el("p", {
+            class: "folio-order-pay-by",
+            text: t("order_pay_by").split("{time}").join(`${by.date} ${by.time} (${by.zone})`),
+          })
+        : null,
+    );
+  }
   root.replaceChildren(
     el("p", { class: "folio-order-thanks", text: replaceNumber(t("order_thanks"), order.number) }),
     el("p", {
@@ -769,20 +910,23 @@ async function initOrder(root) {
       "data-order-status": order.status,
       text: t(`order_status_${order.status}`) || order.status,
     }),
+    ...[payment, appointments].filter(Boolean),
     lines,
     el(
       "div",
       { class: "folio-order-totals" },
       summaryRow("folio-summary-row", t("cart_subtotal"), m(order.subtotal_minor)),
-      summaryRow(
-        "folio-summary-row",
-        t("checkout_shipping"),
-        order.shipping_minor === 0 ? t("checkout_free") : m(order.shipping_minor),
-      ),
+      order.needs_shipping === false
+        ? null
+        : summaryRow(
+            "folio-summary-row",
+            t("checkout_shipping"),
+            order.shipping_minor === 0 ? t("checkout_free") : m(order.shipping_minor),
+          ),
       summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), m(order.total_minor)),
       summaryRow("folio-summary-row folio-summary-vat", t("checkout_vat_included"), m(order.vat_total_minor)),
-      order.payment_method === "cod"
-        ? summaryRow("folio-summary-row", t("checkout_payment"), t("checkout_cod"))
+      order.payment_method === "cod" || order.payment_method === "bank_transfer"
+        ? summaryRow("folio-summary-row", t("checkout_payment"), t(`checkout_${order.payment_method}`))
         : null,
     ),
   );

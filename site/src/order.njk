@@ -7,7 +7,8 @@ pagination:
 ---
 {#- The order page (order.html?t=<public token>): shop.js fetches the order
     and renders it into [data-shop-order]. Emitted only with the catalog and
-    commerce on (order.11tydata.js). -#}
+    commerce on (order.11tydata.js). Lists the appointments and, while a
+    bank transfer is unpaid, the instructions and the pay-by time. -#}
 {% extends "layouts/base.njk" %}
 
 {% set langCode = lang.code %}

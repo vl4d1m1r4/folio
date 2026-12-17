@@ -1306,6 +1306,40 @@ html.folio-drawer-open {
     cursor: pointer;
 }
 
+.folio-payment-methods {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.folio-radio[hidden],
+.folio-payment-note[hidden] {
+    display: none;
+}
+
+.folio-payment-note {
+    white-space: pre-line;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+}
+
+.folio-summary-line-main {
+    min-width: 0;
+}
+
+.folio-summary-line-detail {
+    font-size: 0.8125rem;
+    color: var(--color-muted);
+}
+
+.folio-summary-line.is-taken {
+    color: var(--color-accent);
+}
+
+.folio-summary-line-taken a {
+    text-decoration: underline;
+}
+
 .folio-checkout-side {
     display: flex;
     flex-direction: column;
@@ -1369,6 +1403,38 @@ html.folio-drawer-open {
     border-radius: 9999px;
     color: var(--color-accent);
     font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.folio-order-appointments {
+    list-style: none;
+    margin-bottom: 1.5rem;
+}
+
+.folio-order-appointment {
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--color-border);
+    font-size: 0.875rem;
+}
+
+.folio-order-appointment-title {
+    font-weight: 600;
+}
+
+.folio-order-payment {
+    margin-bottom: 1.5rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card, 8px);
+    background: var(--color-bg-surface);
+}
+
+.folio-order-payment p {
+    white-space: pre-line;
+}
+
+.folio-order-pay-by {
+    margin-top: 0.5rem;
     font-weight: 600;
 }
 

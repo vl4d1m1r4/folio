@@ -139,3 +139,15 @@ export function staffNames(list) {
   }
   return out;
 }
+
+/**
+ * {product_id: page URL} for the bookable products of one language, so the
+ * checkout can link a booking line whose time was taken back to its product.
+ */
+export function bookingUrls(products, lang) {
+  const out = {};
+  for (const p of products ?? []) {
+    if (p && p.booking && p.slug) out[p.id] = `/${lang}/products/${p.slug}.html`;
+  }
+  return out;
+}
