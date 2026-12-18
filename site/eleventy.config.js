@@ -21,6 +21,7 @@ import { navItems } from "./lib/navTree.js";
 import { subnavTextStyle, subnavGap } from "./lib/subnavStyle.js";
 import { buttonHref, durationText } from "./lib/productLinks.js";
 import { hasBlockType } from "./lib/blockTree.js";
+import { pageKey } from "./lib/seoFiles.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -114,16 +115,10 @@ export default function (eleventyConfig) {
     for (const p of allPages) {
       if (!p.url) continue;
       urls.add(p.url);
-      const item = p.data?.item;
-      const langCode = item?.lang?.code;
-      const key = item?.article?.id != null ? `article:${item.article.id}`
-        : item?.page?.id != null ? `page:${item.page.id}`
-        : item?.product?.id != null ? `product:${item.product.id}`
-        : item?.category?.id != null ? `category:${item.category.id}`
-        : null;
-      if (!key || !langCode) continue;
-      keyByUrl.set(p.url, key);
-      urlByKey.set(`${key}|${langCode}`, p.url);
+      const keyed = pageKey(p);
+      if (!keyed) continue;
+      keyByUrl.set(p.url, keyed.key);
+      urlByKey.set(`${keyed.key}|${keyed.lang}`, p.url);
     }
     return { urls, keyByUrl, urlByKey };
   }
@@ -436,7 +431,7 @@ export default function (eleventyConfig) {
       includes: "_includes",
       data: "_data",
     },
-    templateFormats: ["njk", "html"],
+    templateFormats: ["njk", "html", "11ty.js"],
     htmlTemplateEngine: "njk",
     markdownTemplateEngine: "njk",
   };
