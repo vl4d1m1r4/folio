@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type { Account, TwoFactorSetup } from "../../api/types";
@@ -128,6 +128,8 @@ function TwoFactorCard({ account }: { account: Account }) {
 
   const setup = useMutation({
     mutationFn: adminApi.setupTwoFactor,
+    // The secret lives in component state only: drop the mutation once unobserved.
+    gcTime: 0,
     onSuccess: (s) => setView({ kind: "setup", setup: s }),
     onError: (e) => setError(errorText(e)),
   });
@@ -219,16 +221,24 @@ function TwoFactorCard({ account }: { account: Account }) {
 }
 
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  function show(s: "copied" | "failed") {
+    setState(s);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), 1500);
+  }
+
   return (
     <button type="button" className={secondaryBtn}
       onClick={() => {
-        navigator.clipboard?.writeText(text).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        }, () => {});
+        // navigator.clipboard is missing outside secure contexts (plain-HTTP hosts).
+        if (!navigator.clipboard) return show("failed");
+        navigator.clipboard.writeText(text).then(() => show("copied"), () => show("failed"));
       }}>
-      {copied ? "Copied" : label}
+      {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : label}
     </button>
   );
 }
@@ -242,6 +252,7 @@ function SetupForm({ setup, onEnabled, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const enable = useMutation({
     mutationFn: () => adminApi.enableTwoFactor(code.trim()),
+    gcTime: 0, // recovery codes
     onSuccess: (res) => onEnabled(res.recovery_codes),
     onError: (e) => setError(errorText(e)),
   });
@@ -296,6 +307,7 @@ function ConfirmForm<T>({ submitLabel, destructive, action, onSuccess, onCancel 
   const [error, setError] = useState<string | null>(null);
   const run = useMutation({
     mutationFn: () => action(password, code.trim()),
+    gcTime: 0, // regenerated recovery codes
     onSuccess,
     onError: (e) => setError(errorText(e)),
   });
@@ -338,8 +350,10 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
     const a = document.createElement("a");
     a.href = url;
     a.download = "folio-recovery-codes.txt";
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   }
   return (
     <div className="space-y-4">
