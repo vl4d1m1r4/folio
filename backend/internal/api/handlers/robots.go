@@ -100,7 +100,8 @@ Disallow: /
 `
 
 // RobotsConfig — GET /api/v1/config/robots
-// Returns the robots.txt text and whether it is the built-in default.
+// Returns the effective robots.txt text, whether it is the built-in default,
+// and the built-in default text itself (for the admin's Reset).
 func RobotsConfig(repo *models.Repository) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		content, isDefault := DefaultRobotsTxt, true
@@ -110,6 +111,6 @@ func RobotsConfig(repo *models.Repository) echo.HandlerFunc {
 				content, isDefault = text, false
 			}
 		}
-		return c.JSON(http.StatusOK, map[string]any{"content": content, "is_default": isDefault})
+		return c.JSON(http.StatusOK, map[string]any{"content": content, "is_default": isDefault, "default": DefaultRobotsTxt})
 	}
 }

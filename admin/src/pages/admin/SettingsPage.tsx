@@ -2492,11 +2492,7 @@ function SearchEnginesTab({
     queryKey: ["robots"],
     queryFn: api.getRobotsConfig,
   });
-  // The default text is only known while no override is stored, so remember it
-  // once seen (Reset needs it after an override was saved earlier).
-  const knownDefault = useRef<string | null>(null);
-  if (robots?.is_default) knownDefault.current = robots.content;
-  const defaultText = knownDefault.current;
+  const defaultText = robots?.default ?? "";
 
   return (
     <div className="space-y-4">
@@ -2520,7 +2516,7 @@ function SearchEnginesTab({
         <textarea
           rows={20}
           spellCheck={false}
-          value={value || defaultText || ""}
+          value={value || defaultText}
           onChange={(e) =>
             onChange(e.target.value === defaultText ? "" : e.target.value)
           }

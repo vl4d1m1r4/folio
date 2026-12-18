@@ -59,6 +59,16 @@ func TestRobotsConfigOverride(t *testing.T) {
 	if isDefault || content != want {
 		t.Errorf("got is_default=%v content=%q", isDefault, content)
 	}
+	rec := call(t, RobotsConfig(repo), http.MethodGet, "/api/v1/config/robots", nil, nil)
+	var out struct {
+		Default string `json:"default"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if out.Default != DefaultRobotsTxt {
+		t.Errorf("default = %q, want DefaultRobotsTxt", out.Default)
+	}
 }
 
 func TestRobotsConfigBlankOverrideUsesDefault(t *testing.T) {

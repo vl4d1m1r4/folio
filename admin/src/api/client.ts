@@ -116,7 +116,7 @@ export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
   getRobotsConfig: () =>
-    request<{ content: string; is_default: boolean }>("/config/robots"),
+    request<{ content: string; is_default: boolean; default: string }>("/config/robots"),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────
