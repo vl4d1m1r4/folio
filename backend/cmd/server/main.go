@@ -352,8 +352,9 @@ func main() {
 	turnstile := jwtMiddleware.Turnstile(turnstileSecret, jwtMiddleware.TurnstileVerifyURL,
 		&http.Client{Timeout: 5 * time.Second})
 	api.GET("/config/turnstile", handlers.TurnstileConfig(turnstileSiteKey, turnstileSecret))
-	// The site key is baked into the static pages: rebuild when it changed.
-	go handlers.StartTurnstileRebuildCheck(repo, turnstileSiteKey)
+	// Rebuild the static site at startup when its sources (templates, scripts,
+	// e.g. after an upgrade) or the baked-in Turnstile site key changed.
+	go handlers.StartSiteRebuildCheck(repo, turnstileSiteKey)
 	// Honeypot: a post without a valid X-Folio-Form header gets a 400 asking
 	// for a reload; a filled trap or a too-fast fill gets the route's bot reply.
 	const honeypotMinFill = 2 * time.Second
