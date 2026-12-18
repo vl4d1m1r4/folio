@@ -50,10 +50,11 @@ export default function LoginPage() {
           {step === "password" ? (
             <>
             <div>
-              <label className="block text-sm font-medium text-(--color-muted) mb-1">
+              <label htmlFor="login-username" className="block text-sm font-medium text-(--color-muted) mb-1">
                 Username
               </label>
               <input
+                id="login-username"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -63,10 +64,11 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-(--color-muted) mb-1">
+              <label htmlFor="login-password" className="block text-sm font-medium text-(--color-muted) mb-1">
                 Password
               </label>
               <input
+                id="login-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -79,22 +81,26 @@ export default function LoginPage() {
           ) : (
             <>
               <div>
-                <label className="block text-sm font-medium text-(--color-muted) mb-1">
+                <label htmlFor="login-code" className="block text-sm font-medium text-(--color-muted) mb-1">
                   {recovery ? "Recovery code" : "Authentication code"}
                 </label>
                 <input
+                  id="login-code"
                   type="text"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
                   className="border border-(--color-border) rounded px-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-(--color-accent) bg-(--color-bg) text-(--color-text)"
                   required
                   autoFocus
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  aria-describedby={recovery ? undefined : "login-code-help"}
                   {...(recovery
                     ? { autoComplete: "off" }
                     : { inputMode: "numeric", autoComplete: "one-time-code" })}
                 />
                 {!recovery && (
-                  <p className="text-xs text-(--color-muted) mt-1">
+                  <p id="login-code-help" className="text-xs text-(--color-muted) mt-1">
                     Enter the 6-digit code from your authenticator app.
                   </p>
                 )}
@@ -124,7 +130,7 @@ export default function LoginPage() {
               </div>
             </>
           )}
-          {error && <p className="text-red-600 text-sm">{error}</p>}
+          {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
           <button
             type="submit"
             disabled={loading}
