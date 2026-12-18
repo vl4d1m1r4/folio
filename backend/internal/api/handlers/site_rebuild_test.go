@@ -3,9 +3,12 @@ package handlers
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestRebuildIfSiteChanged(t *testing.T) {
@@ -133,5 +136,72 @@ func TestSiteBuildScriptPath(t *testing.T) {
 	t.Setenv("SITE_BUILD_SCRIPT", "/app/site/build.sh")
 	if got := siteBuildScript(); got != "/app/site/build.sh" {
 		t.Errorf("env = %q", got)
+	}
+}
+
+func TestWaitForBackend(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/up" {
+			t.Errorf("path = %q, want /up", r.URL.Path)
+		}
+		hits++
+		if hits < 3 { // not ready yet
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if !waitForBackend(srv.URL, time.Second, 5*time.Millisecond) {
+		t.Fatalf("waitForBackend = false, want true once /up answers 200")
+	}
+	if hits != 3 {
+		t.Errorf("hits = %d, want 3", hits)
+	}
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	url := down.URL
+	down.Close() // nothing listens any more
+	start := time.Now()
+	if waitForBackend(url, 50*time.Millisecond, 5*time.Millisecond) {
+		t.Fatalf("waitForBackend = true for a dead backend")
+	}
+	if time.Since(start) > time.Second {
+		t.Errorf("waitForBackend overran its timeout")
+	}
+}
+
+func TestBackendBaseURL(t *testing.T) {
+	t.Setenv("BACKEND_URL", "")
+	t.Setenv("PORT", "")
+	if got := backendBaseURL(); got != "http://127.0.0.1:8080" {
+		t.Errorf("default = %q", got)
+	}
+	t.Setenv("PORT", "18480")
+	if got := backendBaseURL(); got != "http://127.0.0.1:18480" {
+		t.Errorf("PORT = %q", got)
+	}
+	t.Setenv("BACKEND_URL", "http://localhost:8082/")
+	if got := backendBaseURL(); got != "http://localhost:8082" {
+		t.Errorf("BACKEND_URL = %q", got)
+	}
+}
+
+// A file that can't be opened (e.g. removed mid-walk, or unreadable) is
+// skipped instead of failing the whole check.
+func TestSiteSourceFingerprintSkipsUnreadableFile(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can read anything")
+	}
+	root := t.TempDir()
+	writeSiteFile(t, root, "src/index.njk", "<h1>home</h1>\n")
+	base := fingerprint(t, root)
+	writeSiteFile(t, root, "src/secret.njk", "x")
+	if err := os.Chmod(filepath.Join(root, "src", "secret.njk"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := fingerprint(t, root); got != base {
+		t.Errorf("unreadable file changed the fingerprint")
 	}
 }

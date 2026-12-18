@@ -8,8 +8,11 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"folio/internal/models"
 )
@@ -64,7 +67,7 @@ func SiteSourceFingerprint(dir string) (string, error) {
 		}
 		f, err := os.Open(path)
 		if err != nil {
-			return err
+			return nil // removed mid-walk or unreadable: skip, like a failed Stat
 		}
 		defer f.Close()
 		writeField([]byte(rel))
@@ -98,6 +101,37 @@ func RebuildIfSiteChanged(ctx context.Context, repo *models.Repository, stamp st
 	return repo.SetSchedulerState(ctx, siteBuildStampKey, stamp)
 }
 
+// backendBaseURL is where the site build fetches its data: $BACKEND_URL, or
+// this server on $PORT (default 8080).
+func backendBaseURL() string {
+	if u := os.Getenv("BACKEND_URL"); u != "" {
+		return strings.TrimRight(u, "/")
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	return "http://127.0.0.1:" + port
+}
+
+// waitForBackend polls base+"/up" until it answers 200 or timeout passes.
+func waitForBackend(base string, timeout, interval time.Duration) bool {
+	client := &http.Client{Timeout: interval + time.Second}
+	deadline := time.Now().Add(timeout)
+	for {
+		if resp, err := client.Get(base + "/up"); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().Add(interval).After(deadline) {
+			return false
+		}
+		time.Sleep(interval)
+	}
+}
+
 // StartSiteRebuildCheck runs RebuildIfSiteChanged once at startup, with a
 // stamp made of the site source fingerprint and the Turnstile site key (which
 // is baked into the pages). Skipped with FOLIO_SKIP_SCHEDULER, which the
@@ -112,6 +146,14 @@ func StartSiteRebuildCheck(repo *models.Repository, turnstileSiteKey string) {
 	fp, err := SiteSourceFingerprint(dir)
 	if err != nil {
 		log.Printf("[site rebuild] skipping startup check, can't read site sources in %s: %v", dir, err)
+		return
+	}
+	// The build fetches its data from this server, and the _data files fall
+	// back to defaults on fetch errors: building before it listens would
+	// "succeed" with empty content and record the stamp.
+	base := backendBaseURL()
+	if !waitForBackend(base, 30*time.Second, 250*time.Millisecond) {
+		log.Printf("[site rebuild] skipping startup check, %s/up did not answer within 30s", base)
 		return
 	}
 	err = RebuildIfSiteChanged(context.Background(), repo, fp+"|"+turnstileSiteKey,
