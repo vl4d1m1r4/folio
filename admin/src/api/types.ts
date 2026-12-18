@@ -662,3 +662,16 @@ export interface BookingDay {
   date: string;
   slots: BookingSlot[];
 }
+
+/** GET /admin/account */
+export interface Account {
+  username: string;
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+}
+/** POST /admin/account/2fa/setup */
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_url: string;
+  qr_png_base64: string;
+}

@@ -29,6 +29,8 @@ import type {
   BookingDay,
   NewAppointmentInput,
   PaginatedAppointments,
+  Account,
+  TwoFactorSetup,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -557,6 +559,41 @@ export const adminApi = {
     request<{ message: string }>("/admin/settings/test-email", {
       method: "POST",
       body: JSON.stringify({ to }),
+      auth: true,
+    }),
+
+  // Account. A wrong password or code answers 400, never 401, so a typo here
+  // doesn't sign the admin out.
+  getAccount: () => request<Account>("/admin/account", { auth: true }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/admin/account/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password, new_password }),
+      auth: true,
+    }),
+  setupTwoFactor: () =>
+    request<TwoFactorSetup>("/admin/account/2fa/setup", {
+      method: "POST",
+      auth: true,
+    }),
+  enableTwoFactor: (code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+      auth: true,
+    }),
+  regenerateRecoveryCodes: (password: string, code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/recovery-codes", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
+      auth: true,
+    }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  disableTwoFactor: (password: string, code: string) =>
+    request<void>("/admin/account/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
       auth: true,
     }),
 };
