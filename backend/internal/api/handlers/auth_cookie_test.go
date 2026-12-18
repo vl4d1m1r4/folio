@@ -22,6 +22,13 @@ const testJWTSecret = "test-secret-test-secret-test-secret!"
 // newAuthTestServer wires the auth routes the same way main.go does.
 func newAuthTestServer(t *testing.T) *echo.Echo {
 	t.Helper()
+	e, _ := newAuthTestEnv(t)
+	return e
+}
+
+// newAuthTestEnv is newAuthTestServer plus the repository behind it.
+func newAuthTestEnv(t *testing.T) (*echo.Echo, *models.Repository) {
+	t.Helper()
 	database, err := db.Open(":memory:")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -34,15 +41,17 @@ func newAuthTestServer(t *testing.T) *echo.Echo {
 	if _, err := database.Exec(`INSERT INTO admin_users (username, password_hash) VALUES (?, ?)`, "admin", string(hash)); err != nil {
 		t.Fatalf("insert admin: %v", err)
 	}
-	h := NewAuthHandler(models.NewRepository(database), testJWTSecret)
+	repo := models.NewRepository(database)
+	h := NewAuthHandler(repo, testJWTSecret)
 	e := echo.New()
 	api := e.Group("/api/v1")
 	jwtMW := middleware.JWTMiddleware(testJWTSecret, nil)
 	api.POST("/auth/login", h.Login)
+	api.POST("/auth/login/2fa", h.LoginTwoFactor)
 	api.POST("/auth/refresh", h.Refresh, jwtMW)
 	api.GET("/auth/me", h.Me, jwtMW)
 	api.POST("/auth/logout", h.Logout)
-	return e
+	return e, repo
 }
 
 func doReq(e *echo.Echo, method, path, body string, mod func(*http.Request)) *httptest.ResponseRecorder {

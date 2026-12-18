@@ -308,6 +308,7 @@ func main() {
 	// SameOrigin: reject cross-site writes (backs up the SameSite=Strict cookie).
 	sameOrigin := jwtMiddleware.SameOrigin()
 	api.POST("/auth/login", authH.Login, loginLimit, sameOrigin)
+	api.POST("/auth/login/2fa", authH.LoginTwoFactor, loginLimit, sameOrigin)
 	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 	api.POST("/auth/logout", authH.Logout, sameOrigin)

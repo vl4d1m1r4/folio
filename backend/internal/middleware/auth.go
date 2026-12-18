@@ -21,6 +21,10 @@ type JWTClaims struct {
 // SessionCookie is the HttpOnly cookie that carries the admin JWT.
 const SessionCookie = "folio_session"
 
+// MFACookie carries the short-lived PurposeMFA token between the password
+// step and the second factor. Scoped to /api/v1/auth.
+const MFACookie = "folio_mfa"
+
 // PurposeMFA marks the short-lived token issued between password and TOTP steps.
 const PurposeMFA = "mfa"
 
