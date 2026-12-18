@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 
@@ -105,7 +106,11 @@ Disallow: /
 func RobotsConfig(repo *models.Repository) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		content, isDefault := DefaultRobotsTxt, true
-		if raw, err := repo.GetSetting(c.Request().Context(), "robots_txt"); err == nil && raw != "" {
+		raw, err := repo.GetSetting(c.Request().Context(), "robots_txt")
+		if err != nil {
+			// A missing key is ("", nil), so this is a real read failure.
+			log.Printf("robots: read robots_txt setting: %v", err)
+		} else if raw != "" {
 			var text string
 			if json.Unmarshal([]byte(raw), &text) == nil && strings.TrimSpace(text) != "" {
 				content, isDefault = text, false
