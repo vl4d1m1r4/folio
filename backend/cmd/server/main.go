@@ -354,8 +354,15 @@ func main() {
 	api.GET("/config/turnstile", handlers.TurnstileConfig(turnstileSiteKey, turnstileSecret))
 	// The site key is baked into the static pages: rebuild when it changed.
 	go handlers.StartTurnstileRebuildCheck(repo, turnstileSiteKey)
-	api.POST("/contact", contactH.SubmitContact, formLimit, turnstile)
-	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, turnstile)
+	hpContact := jwtMiddleware.Honeypot(2*time.Second, func(c echo.Context) error {
+		return c.JSON(http.StatusCreated, map[string]any{})
+	})
+	hpNewsletter := jwtMiddleware.Honeypot(2*time.Second, func(c echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]string{"message": "subscribed"})
+	})
+	hpCheckout := jwtMiddleware.Honeypot(2*time.Second, jwtMiddleware.RejectVerification)
+	api.POST("/contact", contactH.SubmitContact, formLimit, hpContact, turnstile)
+	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, hpNewsletter, turnstile)
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
@@ -407,7 +414,7 @@ func main() {
 	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
-		handlers.RegisterShopRoutes(e, admin, commerceCfg, handlers.ShopOpen(repo), sameOrigin, cartLimit, formLimit, turnstile)
+		handlers.RegisterShopRoutes(e, admin, commerceCfg, handlers.ShopOpen(repo), sameOrigin, cartLimit, formLimit, hpCheckout, turnstile)
 		// Signed order events from commerce: no JWT, no SameOrigin.
 		handlers.RegisterCommerceEventRoutes(api,
 			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail, cfg))
