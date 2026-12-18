@@ -532,6 +532,18 @@ function renderCartPage() {
 /** Checkout field names (commerce's invalid_field values) that have an input. */
 const CHECKOUT_FIELDS = ["name", "email", "phone", "line1", "line2", "city", "postal_code", "country", "note"];
 
+/**
+ * forms.js's honeypot for the checkout form. Without forms.js (a load-order
+ * or blocking problem) a plain timer stands in, so a real buyer is never
+ * rejected for it.
+ */
+function checkoutHoneypot(form) {
+  const hp = globalThis.folioForms?.honeypotFor?.(form);
+  if (hp) return hp;
+  const start = Date.now();
+  return { header: () => `${Math.max(0, Date.now() - start)}:0` };
+}
+
 async function initCheckout(form) {
   checkout = {
     form,
@@ -544,6 +556,8 @@ async function initCheckout(form) {
     submitting: false,
     /** The booking line whose time was taken (409 slot_taken), or null. */
     takenLine: null,
+    /** The X-Folio-Form honeypot header; its fill timer starts here. */
+    hp: checkoutHoneypot(form),
   };
   form.addEventListener("submit", onCheckoutSubmit);
   form.addEventListener("input", (e) => {
@@ -761,7 +775,7 @@ async function onCheckoutSubmit(e) {
   const ts = globalThis.folioForms?.turnstileFor(form) ?? null;
   let placed = false;
   try {
-    const headers = {};
+    const headers = { "X-Folio-Form": checkout.hp.header() };
     if (ts) {
       const token = await ts.waitToken();
       if (!token) {
@@ -845,8 +859,9 @@ function showCheckoutError(err, ts) {
     }
     return;
   }
-  if (err.status === 403 && ts) {
-    checkoutMessage(ts.errorText);
+  if (err.status === 403) {
+    // Without Turnstile, a 403 is the honeypot check.
+    checkoutMessage(ts ? ts.errorText : t("shop_error_generic"));
     return;
   }
   if (err.code === "slot_taken") {

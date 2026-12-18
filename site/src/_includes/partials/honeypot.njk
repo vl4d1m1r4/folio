@@ -1,0 +1,6 @@
+{#- Honeypot trap for a public form; include it inside the <form>. People never
+    see or fill it; forms.js / shop.js send its state and the fill time in the
+    X-Folio-Form header. No name (never posted), no name-like id. -#}
+<div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden;">
+  <label>Leave this field empty <input type="text" value="" tabindex="-1" autocomplete="off" aria-hidden="true" data-folio-hp /></label>
+</div>
