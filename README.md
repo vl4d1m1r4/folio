@@ -248,6 +248,13 @@ docker exec -it <container-name> ./create-admin
 
 The container name is shown in the ONCE dashboard.
 
+If an admin loses their authenticator and recovery codes, turn 2FA off for
+that user (the password is unchanged, and existing sessions are signed out):
+
+```bash
+docker exec -it <container-name> ./create-admin -user <username> -disable-2fa
+```
+
 #### Upgrading: thumbnails for existing images
 
 Images uploaded before thumbnail support get their card thumbnail and social

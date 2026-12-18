@@ -100,6 +100,7 @@ The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-script
 ## Admin conventions
 
 - Call the API through `adminApi.*` in `src/api/client.ts`; it redirects on a 401. The session is an HttpOnly `folio_session` cookie (`Path=/api`, `SameSite=Strict`) set by `POST /auth/login`, so JS never sees the token and the `Authorization` header is ignored. `AuthContext` learns the state from `GET /auth/me` on load, and logout calls `POST /auth/logout`. Writes to `/auth/*` and `/admin/*` must be same-origin (`SameOrigin` middleware).
+- Login is two-step when 2FA is on: `POST /auth/login` (password) sets a short-lived `folio_mfa` cookie (`Path=/api/v1/auth`), then `POST /auth/login/2fa` takes a TOTP or recovery code. `JWTMiddleware` rejects tokens issued before the user's `sessions_valid_after` (password change, 2FA disable and `create-admin` all bump it). A locked-out user is rescued with `create-admin -db <path> -user <name> -disable-2fa`, which clears 2FA and recovery codes and leaves the password alone.
 - TanStack Query keys start with `["admin", ...]` for authenticated data. Public data has no prefix, e.g. `["languages"]`.
 - Vite `base` is `/admin/` to match the production mount path.
 
