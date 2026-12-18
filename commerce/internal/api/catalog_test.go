@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -226,5 +227,51 @@ func TestStockAdmin_ManyProducts(t *testing.T) {
 	}
 	if rec := internal(t, e, http.MethodGet, "/internal/admin/stock?product_ids="+strings.Join(ids, ","), nil); rec.Code != http.StatusBadRequest {
 		t.Errorf("101 ids: %d, want 400", rec.Code)
+	}
+}
+
+const bookingVector = `{"product_id":7,"variants":[{"variant_id":70,"sku":"S30","titles":{"mk":"Кратко советување"},"price_minor":120000,"sale_price_minor":null,"vat_rate_bp":1800,"enabled":true,"published_at":"2026-11-01T00:00:00Z"}],"booking":{"duration_min":30,"interval_min":30,"buffer_after_min":0,"choose_person":true,"calendars":[{"calendar_id":1,"fee_minor":30000,"active":true},{"calendar_id":2,"fee_minor":0,"active":true}]}}`
+
+func TestPutProduct_WithBooking(t *testing.T) {
+	e, st := newTestApp(t)
+	rec := internal(t, e, http.MethodPut, "/internal/catalog/products/7", bookingVector)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	b, err := st.ProductBooking(context.Background(), 7)
+	if err != nil || b == nil || b.DurationMin != 30 || len(b.Calendars) != 2 {
+		t.Fatalf("booking = %+v, %v", b, err)
+	}
+}
+
+func TestPutProduct_BookingInvalid(t *testing.T) {
+	e, _ := newTestApp(t)
+	mut := map[string]func(b map[string]any){
+		"duration": func(b map[string]any) { b["duration_min"] = 0 },
+		"interval": func(b map[string]any) { b["interval_min"] = 0 },
+		"buffer":   func(b map[string]any) { b["buffer_after_min"] = -1 },
+		"none":     func(b map[string]any) { b["calendars"] = []any{} },
+		"duplicate": func(b map[string]any) {
+			b["calendars"] = []any{map[string]any{"calendar_id": 1}, map[string]any{"calendar_id": 1}}
+		},
+		"fee": func(b map[string]any) { b["calendars"] = []any{map[string]any{"calendar_id": 1, "fee_minor": -5}} },
+	}
+	for name, f := range mut {
+		var p map[string]any
+		if err := json.Unmarshal([]byte(bookingVector), &p); err != nil {
+			t.Fatal(err)
+		}
+		f(p["booking"].(map[string]any))
+		for _, target := range []string{"/internal/catalog/products/7", "/internal/catalog"} {
+			var body any = p
+			if target == "/internal/catalog" {
+				body = map[string]any{"currency": "MKD", "products": []any{p}}
+			}
+			method := http.MethodPut
+			rec := internal(t, e, method, target, body)
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"invalid_booking"`) {
+				t.Errorf("%s %s: %d %s", name, target, rec.Code, rec.Body)
+			}
+		}
 	}
 }

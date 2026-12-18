@@ -61,6 +61,9 @@ func (r *Repository) CreateProduct(ctx context.Context, p Product) (int64, error
 	if err := writeProductVariants(ctx, tx, id, p.Variants); err != nil {
 		return 0, err
 	}
+	if err := writeProductBooking(ctx, tx, id, p.Booking); err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
@@ -205,6 +208,66 @@ func writeProductVariants(ctx context.Context, tx *sql.Tx, id int64, variants []
 		}
 	}
 	return nil
+}
+
+// writeProductBooking replaces the product's booking settings and calendar
+// links; a nil booking removes both.
+func writeProductBooking(ctx context.Context, tx *sql.Tx, id int64, b *ProductBooking) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM product_calendars WHERE product_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM product_booking WHERE product_id = ?`, id); err != nil {
+		return err
+	}
+	if b == nil {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO product_booking (product_id, duration_min, interval_min, buffer_after_min, choose_person)
+		VALUES (?, ?, ?, ?, ?)`,
+		id, b.DurationMin, b.IntervalMin, b.BufferAfterMin, boolToInt(b.ChoosePerson)); err != nil {
+		return err
+	}
+	for i, c := range b.Calendars {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO product_calendars (product_id, calendar_id, fee_minor, sort) VALUES (?, ?, ?, ?)`,
+			id, c.CalendarID, c.FeeMinor, i); err != nil {
+			return fmt.Errorf("link calendar %d: %w", c.CalendarID, err)
+		}
+	}
+	return nil
+}
+
+// loadProductBooking returns the product's booking settings, nil when it is
+// not bookable.
+func (r *Repository) loadProductBooking(ctx context.Context, id int64) (*ProductBooking, error) {
+	b := &ProductBooking{Calendars: []ProductCalendar{}}
+	var choose int
+	err := r.db.QueryRowContext(ctx, `
+		SELECT duration_min, interval_min, buffer_after_min, choose_person
+		FROM product_booking WHERE product_id = ?`, id,
+	).Scan(&b.DurationMin, &b.IntervalMin, &b.BufferAfterMin, &choose)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	b.ChoosePerson = choose != 0
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT calendar_id, fee_minor FROM product_calendars WHERE product_id = ? ORDER BY sort, calendar_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c ProductCalendar
+		if err := rows.Scan(&c.CalendarID, &c.FeeMinor); err != nil {
+			return nil, err
+		}
+		b.Calendars = append(b.Calendars, c)
+	}
+	return b, rows.Err()
 }
 
 // GetProductByID returns the product with all children, or nil,nil when absent.
@@ -388,7 +451,12 @@ func (r *Repository) loadProductChildren(ctx context.Context, p *Product) error 
 		}
 	}
 	rows.Close()
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	p.Booking, err = r.loadProductBooking(ctx, p.ID)
+	return err
 }
 
 // ListAllProductIDs returns every product id, drafts included, in id order.
@@ -485,6 +553,9 @@ func (r *Repository) UpdateProduct(ctx context.Context, p Product, knownUpdatedA
 		return err
 	}
 	if err := writeProductVariants(ctx, tx, p.ID, p.Variants); err != nil {
+		return err
+	}
+	if err := writeProductBooking(ctx, tx, p.ID, p.Booking); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -954,6 +1025,10 @@ func (r *Repository) hydratePublicProducts(ctx context.Context, items []PublicPr
 		return err
 	}
 
+	if err := r.hydratePublicBookings(ctx, items, idx, in, args, lang, fallback); err != nil {
+		return err
+	}
+
 	for i := range items {
 		p := &items[i]
 		for j, v := range p.Variants {
@@ -970,6 +1045,109 @@ func (r *Repository) hydratePublicProducts(ctx context.Context, items []PublicPr
 			}
 			if j == 0 || v.PriceMinor < p.RegularMinMinor {
 				p.RegularMinMinor = v.PriceMinor
+			}
+		}
+		if p.Booking != nil && len(p.Variants) > 0 {
+			lo, hi := bookingFeeRange(*p.Booking)
+			p.PriceMinMinor += lo
+			p.PriceMaxMinor += hi
+			p.RegularMinMinor += lo
+		}
+	}
+	return nil
+}
+
+// bookingFeeRange is the lowest and highest fee among the people shown; a
+// booking without the person step has one calendar, whose fee always applies.
+func bookingFeeRange(b PublicBooking) (lo, hi int64) {
+	if !b.ChoosePerson {
+		return b.fee, b.fee
+	}
+	for i, p := range b.People {
+		if i == 0 || p.FeeMinor < lo {
+			lo = p.FeeMinor
+		}
+		if i == 0 || p.FeeMinor > hi {
+			hi = p.FeeMinor
+		}
+	}
+	return lo, hi
+}
+
+// hydratePublicBookings sets Booking on the bookable items: the person step,
+// the single calendar without it, and the active staff of the linked
+// calendars in link order, their text in lang falling back to fallback.
+func (r *Repository) hydratePublicBookings(ctx context.Context, items []PublicProduct, idx map[int64]int, in string, args []any, lang, fallback string) error {
+	type link struct {
+		calendarID, fee int64
+	}
+	links := map[int64][]link{}
+	rows, err := r.db.QueryContext(ctx,
+		`SELECT product_id, calendar_id, fee_minor FROM product_calendars
+		 WHERE product_id IN (`+in+`) ORDER BY product_id, sort, calendar_id`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid int64
+		var l link
+		if err := rows.Scan(&pid, &l.calendarID, &l.fee); err != nil {
+			rows.Close()
+			return err
+		}
+		links[pid] = append(links[pid], l)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	rows, err = r.db.QueryContext(ctx, `
+		SELECT product_id, duration_min, choose_person FROM product_booking WHERE product_id IN (`+in+`)`, args...)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var pid int64
+		var b PublicBooking
+		var choose int
+		if err := rows.Scan(&pid, &b.DurationMin, &choose); err != nil {
+			rows.Close()
+			return err
+		}
+		ls := links[pid]
+		b.ChoosePerson = choose != 0 || len(ls) >= 2
+		if !b.ChoosePerson && len(ls) == 1 {
+			b.CalendarID, b.fee = ls[0].calendarID, ls[0].fee
+		}
+		b.People = []PublicBookingPerson{}
+		items[idx[pid]].Booking = &b
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(links) == 0 {
+		return nil
+	}
+
+	staff, err := r.ListPublicStaff(ctx, lang, fallback)
+	if err != nil {
+		return err
+	}
+	byCalendar := make(map[int64]PublicStaff, len(staff))
+	for _, s := range staff {
+		byCalendar[s.CalendarID] = s
+	}
+	for pid, ls := range links {
+		b := items[idx[pid]].Booking
+		if b == nil {
+			continue
+		}
+		for _, l := range ls {
+			if s, ok := byCalendar[l.calendarID]; ok {
+				b.People = append(b.People, PublicBookingPerson{CalendarID: l.calendarID, StaffID: s.ID,
+					Name: s.Name, Description: s.Description, Image: s.Image, FeeMinor: l.fee})
 			}
 		}
 	}

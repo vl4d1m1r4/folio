@@ -53,6 +53,17 @@ const catalogLinks: readonly NavItem[] = [
   { label: "Product Card", to: "/admin/product-card-builder", section: false },
 ];
 const ordersLink: NavItem = { label: "Orders", to: "/admin/orders", section: false };
+const appointmentsLink: NavItem = {
+  label: "Appointments",
+  to: "/admin/appointments",
+  section: false,
+};
+const calendarsLink: NavItem = {
+  label: "Calendars",
+  to: "/admin/calendars",
+  section: false,
+};
+const staffLink: NavItem = { label: "Staff", to: "/admin/staff", section: false };
 const shopSettingsLink: NavItem = {
   label: "Shop settings",
   to: "/admin/shop-settings",
@@ -60,9 +71,10 @@ const shopSettingsLink: NavItem = {
 };
 
 /** Nav entries: the Shop section goes before Customization. It lists the
- *  catalog pages when the catalog is on, and Orders / Shop settings while the
- *  shop is selling. With selling off, Orders stays while the shop service has
- *  any order, so existing orders can still be shipped or cancelled. */
+ *  catalog pages when the catalog is on, and Orders, the booking pages and Shop
+ *  settings while the shop is selling. With selling off, Orders and
+ *  Appointments stay while the shop service has any order or appointment, so
+ *  existing ones can still be managed. */
 function useNavLinks(): readonly NavItem[] {
   const { data: settings } = useQuery({
     queryKey: ["admin", "settings"],
@@ -77,10 +89,19 @@ function useNavLinks(): readonly NavItem[] {
     enabled: !!shopConfig?.commerce && !selling,
     retry: false,
   });
+  const { data: hasAppointments = false } = useQuery({
+    queryKey: ["admin", "shop", "has-appointments"],
+    queryFn: () => adminApi.shop.listAppointments({ page: 1 }),
+    select: (d) => d.total > 0,
+    enabled: !!shopConfig?.commerce && !selling,
+    retry: false,
+  });
+  const commerce = !!shopConfig?.commerce;
   const shop = [
     ...(settings?.shop?.catalog_enabled ? catalogLinks : []),
-    ...(selling || (shopConfig?.commerce && hasOrders) ? [ordersLink] : []),
-    ...(selling ? [shopSettingsLink] : []),
+    ...(selling || (commerce && hasOrders) ? [ordersLink] : []),
+    ...(selling || (commerce && hasAppointments) ? [appointmentsLink] : []),
+    ...(selling ? [calendarsLink, staffLink, shopSettingsLink] : []),
   ];
   if (shop.length === 0) return links;
   const i = links.findIndex((l) => l.label === "Customization");
@@ -126,9 +147,29 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function LogoutButton({ onLogout }: { onLogout: () => void }) {
+/** Account link and logout, at the bottom of the desktop sidebar and the mobile drawer. */
+function LogoutButton({
+  onLogout,
+  onNavigate,
+}: {
+  onLogout: () => void;
+  onNavigate?: () => void;
+}) {
   return (
-    <div className="p-4 border-t border-white/10">
+    <div className="p-4 border-t border-white/10 space-y-1">
+      <NavLink
+        to="/admin/account"
+        onClick={onNavigate}
+        className={({ isActive }) =>
+          `block px-3 py-2 rounded text-sm transition-colors ${
+            isActive
+              ? "bg-white/20 text-white font-medium"
+              : "text-white/70 hover:bg-white/10 hover:text-white"
+          }`
+        }
+      >
+        Account
+      </NavLink>
       <button
         onClick={onLogout}
         className="w-full px-3 py-2 text-sm text-white/70 hover:bg-white/10 hover:text-white rounded text-left transition-colors"
@@ -154,6 +195,8 @@ function currentPageLabel(pathname: string, links: readonly NavItem[]): string {
       bestLen = item.to.length;
     }
   }
+  if (pathname === "/admin/account" || pathname.startsWith("/admin/account/"))
+    return "Account";
   return best;
 }
 
@@ -282,7 +325,10 @@ export default function AdminLayout() {
               </button>
             </div>
             <SidebarNav onNavigate={() => setMenuOpen(false)} />
-            <LogoutButton onLogout={logout} />
+            <LogoutButton
+              onLogout={logout}
+              onNavigate={() => setMenuOpen(false)}
+            />
           </aside>
         </div>
       )}

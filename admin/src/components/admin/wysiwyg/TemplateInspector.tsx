@@ -640,18 +640,16 @@ function BlockTypeFields({
               footerSnapshot={footerSnapshot}
               socialSnapshot={socialSnapshot}
             />
-            {type === "subnav-links" && (
-              <div className="mt-3 pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
-                <ElementIdSection
-                  config={block.config}
-                  onChange={onConfigChange}
-                />
-                <CustomClassSection
-                  config={block.config}
-                  onChange={onConfigChange}
-                />
-              </div>
-            )}
+            <div className="mt-3 pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
+              <ElementIdSection
+                config={block.config}
+                onChange={onConfigChange}
+              />
+              <CustomClassSection
+                config={block.config}
+                onChange={onConfigChange}
+              />
+            </div>
           </>
         );
       }

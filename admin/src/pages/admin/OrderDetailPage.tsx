@@ -2,25 +2,28 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
-import type { Order, OrderStatus } from "../../api/types";
+import type { Order, OrderLine, OrderStatus, Staff } from "../../api/types";
 import { formatPrice } from "../../utils/price";
 import {
   STATUS_LABELS,
+  PaymentBadge,
   StatusBadge,
   paymentLabel,
 } from "../../components/admin/shopShared";
+import {
+  LATE_PAYMENT_CONFIRM,
+  appointmentWhen,
+  canRecordLatePayment,
+  canCheckWithBank,
+  markPaidConfirm,
+  nextStatuses,
+  paymentRequired,
+  paymentState,
+} from "../../components/admin/orderPayment";
 
-/** The statuses an order may move to, with the button text; mirrors commerce. */
-const NEXT: Record<OrderStatus, OrderStatus[]> = {
-  awaiting_fulfillment: ["shipped", "cancelled"],
-  shipped: ["completed"],
-  completed: ["refunded"],
-  cancelled: [],
-  refunded: [],
-};
 const ACTION_LABEL: Partial<Record<OrderStatus, string>> = {
   shipped: "Mark shipped",
-  completed: "Mark completed",
+  completed: "Complete",
   cancelled: "Cancel order",
   refunded: "Mark refunded",
 };
@@ -31,6 +34,11 @@ const CONFIRM: Partial<Record<OrderStatus, string>> = {
 
 const inputCls =
   "border border-(--color-border) rounded px-3 py-2 w-full text-sm bg-(--color-bg) text-(--color-text) focus:outline-none focus:ring-2 focus:ring-(--color-accent)";
+
+const staffName = (s: Staff | undefined, lang: string) =>
+  s?.translations.find((t) => t.lang_code === lang)?.name ||
+  s?.translations.find((t) => t.name)?.name ||
+  "";
 
 const vatPercent = (bp: number) => `${bp / 100} %`;
 
@@ -99,8 +107,58 @@ function OrderView({ order }: { order: Order }) {
     },
   });
 
-  const next = NEXT[order.status] ?? [];
+  const paidMutation = useMutation({
+    mutationFn: () => adminApi.shop.markOrderPaid(order.id),
+    onMutate: () => setActionError(null),
+    onSuccess: (o) => {
+      adopt(o);
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
+    },
+    onError: (e: Error) => setActionError(e.message),
+  });
+
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const checkMutation = useMutation({
+    mutationFn: () => adminApi.shop.checkOrderPayment(order.id),
+    onMutate: () => {
+      setActionError(null);
+      setCheckNote(null);
+    },
+    onSuccess: (o) => {
+      adopt(o);
+      setCheckNote(o.paid_at ? "The bank confirmed the payment." : "The bank has no payment for this order yet.");
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
+    },
+    onError: (e: Error) => setActionError(e.message),
+  });
+
+  const { data: staff = [] } = useQuery({
+    queryKey: ["admin", "staff"],
+    queryFn: adminApi.listStaff,
+    enabled: order.lines.some((l) => l.appointment),
+  });
+  const { data: calendars = [] } = useQuery({
+    queryKey: ["admin", "shop", "calendars"],
+    queryFn: adminApi.listCalendars,
+    enabled: order.lines.some((l) => l.appointment),
+  });
+  /** Person of an appointment: staff name, else the calendar name, else #id. */
+  const personOf = (calendarId: number) =>
+    staffName(staff.find((s) => s.calendar_id === calendarId), order.lang) ||
+    calendars.find((c) => c.id === calendarId)?.name ||
+    `#${calendarId}`;
+
+  const state = paymentState(order);
+  const blocked = paymentRequired(order);
+  const next = nextStatuses(order);
   const a = order.address;
+  const markPaid = () => {
+    if (confirm(markPaidConfirm(order))) paidMutation.mutate();
+  };
+  const latePayment = canRecordLatePayment(order);
+  const recordLatePayment = () => {
+    if (confirm(LATE_PAYMENT_CONFIRM)) paidMutation.mutate();
+  };
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -111,11 +169,51 @@ function OrderView({ order }: { order: Order }) {
         <div className="flex flex-wrap items-center gap-3 mt-2">
           <h1 className="text-2xl font-bold">Order #{order.number}</h1>
           <StatusBadge status={order.status} />
+          <PaymentBadge state={state} />
           <span className="text-sm text-(--color-muted)">
             {new Date(order.created_at).toLocaleString()}
           </span>
         </div>
       </div>
+
+      {state === "review" && (
+        <div
+          role="alert"
+          className="rounded border px-4 py-3 text-sm"
+          style={{
+            borderColor: "var(--color-destructive)",
+            background:
+              "color-mix(in srgb, var(--color-destructive) 10%, transparent)",
+          }}
+        >
+          A payment was recorded after this order was cancelled. Check it and
+          refund the buyer if needed.
+        </div>
+      )}
+      {state === "unpaid" && order.status !== "cancelled" && (
+        <div
+          role="status"
+          className="rounded border px-4 py-3 text-sm flex flex-wrap items-center gap-3"
+          style={{
+            borderColor: "var(--color-warning)",
+            background:
+              "color-mix(in srgb, var(--color-warning) 10%, transparent)",
+          }}
+        >
+          <span>
+            This order is not paid yet
+            {blocked ? "; it cannot be completed or shipped until it is" : ""}.
+          </span>
+          <button
+            type="button"
+            onClick={markPaid}
+            disabled={paidMutation.isPending}
+            className="px-4 py-2 rounded text-sm btn-accent disabled:opacity-50"
+          >
+            {paidMutation.isPending ? "Saving…" : "Mark paid"}
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-6">
@@ -138,6 +236,9 @@ function OrderView({ order }: { order: Order }) {
                       <div className="text-xs text-(--color-muted) font-mono">
                         {l.sku}
                       </div>
+                      {l.appointment && (
+                        <AppointmentRow l={l} person={personOf(l.appointment.calendar_id)} />
+                      )}
                     </td>
                     <td className="px-4 py-2 text-right">{l.qty}</td>
                     <td className="px-4 py-2 text-right whitespace-nowrap">
@@ -208,13 +309,18 @@ function OrderView({ order }: { order: Order }) {
                 <div className="flex flex-wrap gap-2">
                   {next.map((to) => {
                     const danger = to === "cancelled" || to === "refunded";
+                    const needsPayment =
+                      blocked && (to === "shipped" || to === "completed");
                     return (
                       <button
                         key={to}
                         type="button"
-                        disabled={statusMutation.isPending}
+                        disabled={statusMutation.isPending || needsPayment}
+                        title={needsPayment ? "Mark the order paid first" : undefined}
                         onClick={() => {
-                          const q = CONFIRM[to];
+                          let q = CONFIRM[to];
+                          if (to === "refunded" && order.lines.some((l) => l.appointment))
+                            q = "Mark this order as refunded? Its appointments that have not started yet are cancelled.";
                           if (q && !confirm(q)) return;
                           statusMutation.mutate(to);
                         }}
@@ -254,6 +360,35 @@ function OrderView({ order }: { order: Order }) {
                 </li>
               ))}
             </ol>
+            {order.attempts?.length > 0 && (
+              <>
+                <h3 className="text-sm font-semibold pt-2">Payment attempts</h3>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-(--color-muted)">
+                      <th className="pr-3 font-medium">Time</th>
+                      <th className="pr-3 font-medium">Provider</th>
+                      <th className="pr-3 font-medium">Mode</th>
+                      <th className="pr-3 font-medium">Status</th>
+                      <th className="font-medium">Bank ref</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {order.attempts.map((a) => (
+                      <tr key={a.id}>
+                        <td className="pr-3 whitespace-nowrap">
+                          {new Date(a.created_at).toLocaleString()}
+                        </td>
+                        <td className="pr-3">{a.provider}</td>
+                        <td className="pr-3">{a.mode}</td>
+                        <td className="pr-3">{a.status}</td>
+                        <td className="font-mono">{a.bank_ref || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </section>
         </div>
 
@@ -272,6 +407,7 @@ function OrderView({ order }: { order: Order }) {
               </p>
               {order.buyer.phone && <p>{order.buyer.phone}</p>}
             </div>
+            {(order.needs_shipping || a.line1) && (
             <div>
               <h2 className="font-semibold mb-1">Address</h2>
               <p>{a.line1}</p>
@@ -281,13 +417,42 @@ function OrderView({ order }: { order: Order }) {
               </p>
               <p>{a.country}</p>
             </div>
+            )}
             <div>
               <h2 className="font-semibold mb-1">Payment</h2>
               <p>{paymentLabel(order.payment_method)}</p>
-              {order.paid_at && (
+              {canCheckWithBank(order) && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => checkMutation.mutate()}
+                    disabled={checkMutation.isPending}
+                    className="px-3 py-1 rounded text-xs border border-(--color-border) hover:bg-(--color-bg) disabled:opacity-50"
+                  >
+                    {checkMutation.isPending ? "Checking…" : "Check with bank"}
+                  </button>
+                  {checkNote && (
+                    <p role="status" className="text-xs text-(--color-muted) mt-1">
+                      {checkNote}
+                    </p>
+                  )}
+                </div>
+              )}
+              {order.paid_at ? (
                 <p className="text-(--color-muted)">
                   Paid {new Date(order.paid_at).toLocaleString()}
                 </p>
+              ) : (
+                (state === "unpaid" || latePayment) && (
+                  <button
+                    type="button"
+                    onClick={latePayment ? recordLatePayment : markPaid}
+                    disabled={paidMutation.isPending}
+                    className="mt-2 px-3 py-1 rounded text-xs border border-(--color-border) hover:bg-(--color-bg) disabled:opacity-50"
+                  >
+                    {latePayment ? "Record late payment" : "Mark paid"}
+                  </button>
+                )
               )}
             </div>
             {order.note && (
@@ -332,6 +497,26 @@ function OrderView({ order }: { order: Order }) {
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The booked time of a line: person, local time, zone, status. */
+function AppointmentRow({ l, person }: { l: OrderLine; person: string }) {
+  const ap = l.appointment!;
+  return (
+    <div className="mt-1 text-xs">
+      <Link
+        to={`/admin/appointments/${ap.id}`}
+        className="text-(--color-accent) hover:underline"
+      >
+        {person} · {appointmentWhen(ap.start_utc, ap.calendar_tz)} (
+        {ap.calendar_tz})
+      </Link>{" "}
+      <span className="text-(--color-muted)">
+        {ap.duration_min} min · {ap.status}
+        {ap.needs_review ? " · needs review" : ""}
+      </span>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import type { PaymentAttempt } from "./payments";
+
 // ── Article ───────────────────────────────────────────────────────────────────
 
 export interface ArticleTranslation {
@@ -254,9 +256,11 @@ export type BlockType =
   | "product-excerpt"
   | "product-category"
   | "product-sku"
+  | "product-duration"
   | "product-gallery"
   | "product-description"
   | "product-buy"
+  | "booking"
   | "cart-icon"
   | "search";
 
@@ -307,6 +311,8 @@ export interface AllSettings {
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
+  /** robots.txt override. Empty/absent = built-in default. */
+  robots_txt?: string | null;
   email_status: { provider: string; configured: boolean } | null;
   /** Saved block patterns. Writes never move settings_updated_at. */
   block_patterns?: BlockPattern[] | null;
@@ -346,6 +352,23 @@ export interface ProductVariant {
   sort: number;
   value_keys: string[];
 }
+export interface ProductBooking {
+  duration_min: number;
+  interval_min: number;
+  buffer_after_min: number;
+  choose_person: boolean;
+  calendars: { calendar_id: number; fee_minor: number }[];
+}
+export interface Staff {
+  id: number;
+  calendar_id: number;
+  active: boolean;
+  image: string;
+  sort: number;
+  translations: { lang_code: string; name: string; description: string }[];
+  /** Set by the client when the profile was saved but the shop sync failed. */
+  shop_warning?: string;
+}
 export interface Product {
   id: number;
   is_featured: boolean;
@@ -357,6 +380,8 @@ export interface Product {
   category_ids: number[];
   options: ProductOption[];
   variants: ProductVariant[];
+  /** Set for an appointment service; null for an ordinary product. */
+  booking: ProductBooking | null;
   /** Present on create/update responses when the site rebuild failed. */
   rebuild_warning?: string;
   /** Set by the client when the product was saved but the shop sync failed (502). */
@@ -415,6 +440,10 @@ export interface OrderSummary {
   currency: string;
   payment_method: string;
   created_at: string;
+  paid_at: string | null;
+  payment_review: boolean;
+  /** A card order the gateway has not confirmed yet. */
+  awaiting_payment: boolean;
 }
 export interface PaginatedOrders {
   items: OrderSummary[];
@@ -432,6 +461,21 @@ export interface OrderLine {
   vat_minor: number;
   variant_id: number;
   product_id: number;
+  appointment?: OrderAppointment | null;
+}
+export interface OrderAppointment {
+  id: number;
+  calendar_id: number;
+  start_utc: string;
+  end_utc: string;
+  calendar_tz: string;
+  buyer_tz: string;
+  duration_min: number;
+  base_minor: number;
+  fee_minor: number;
+  status: string;
+  pay_by: string | null;
+  needs_review: string;
 }
 export interface OrderEvent {
   from_status: OrderStatus | null;
@@ -466,11 +510,17 @@ export interface Order {
   total_minor: number;
   internal_note: string;
   paid_at: string | null;
+  /** A payment came in after the order was cancelled. */
+  payment_review: boolean;
+  /** False for orders of bookings only: they go to completed, not shipped. */
+  needs_shipping: boolean;
   events: OrderEvent[];
+  attempts: PaymentAttempt[];
 }
 export interface CommerceSettings {
   shipping_vat_rate_bp: number;
   cod_enabled: boolean;
+  bank_transfer_enabled: boolean;
   /** Read-only: comes from Folio's shop.currency. */
   currency: string;
 }
@@ -489,4 +539,141 @@ export interface StockRow {
   track_stock: boolean;
   on_hand: number;
   reserved: number;
+}
+
+// ── Booking (commerce) ────────────────────────────────────────────────────────
+export type RuleType =
+  | "date_range"
+  | "datetime_range"
+  | "months"
+  | "weeks"
+  | "weekdays"
+  | "time_all_week"
+  | "time_date_range"
+  | "weekday_time";
+export interface CalendarRule {
+  id?: number;
+  position: number;
+  type: RuleType;
+  title: string;
+  priority: number;
+  available: boolean;
+  from_date?: string;
+  to_date?: string;
+  from_datetime?: string;
+  to_datetime?: string;
+  from_time?: string;
+  to_time?: string;
+  from_month?: number;
+  to_month?: number;
+  from_week?: number;
+  to_week?: number;
+  from_weekday?: number;
+  to_weekday?: number;
+  weekday?: number;
+}
+export interface BookingCalendar {
+  id: number;
+  name: string;
+  time_zone: string;
+  live_appointments: number;
+}
+export interface BookingSettings {
+  hold_minutes: number;
+  unpaid_limit_hours: number;
+  min_notice_minutes: number;
+  max_advance_days: number;
+  afternoon_from: string;
+  evening_from: string;
+  display_time_zone: string;
+}
+export type AppointmentStatus =
+  | "held"
+  | "pending"
+  | "confirmed"
+  | "completed"
+  | "cancelled"
+  | "expired";
+/** One row of the admin appointment list (no contact details). */
+export interface AppointmentRow {
+  id: number;
+  status: AppointmentStatus;
+  /** Why it needs a look; "" when it does not. */
+  needs_review: string;
+  source: string;
+  customer_name: string;
+  guest: boolean;
+  order_id: number | null;
+  order_number: number | null;
+  order_status: OrderStatus | null;
+  payment_state: "paid" | "unpaid" | "review" | "none";
+  start_utc: string;
+  end_utc: string;
+  calendar_tz: string;
+  duration_min: number;
+  product_id: number;
+  product_title: string;
+  calendar_id: number;
+  qty: number;
+}
+export interface AppointmentDetail extends AppointmentRow {
+  customer_email: string;
+  customer_phone: string;
+  note: string;
+  base_minor: number;
+  fee_minor: number;
+  pay_by: string | null;
+  created_at: string;
+}
+export interface PaginatedAppointments {
+  items: AppointmentRow[];
+  total: number;
+  page: number;
+  limit: number;
+}
+export interface AppointmentFilters {
+  from?: string;
+  to?: string;
+  product_id?: number;
+  calendar_id?: number;
+  status?: AppointmentStatus | "";
+  review?: boolean;
+  sort?: "start_asc" | "start_desc";
+  page?: number;
+}
+export interface NewAppointmentInput {
+  product_id: number;
+  calendar_id: number;
+  start_utc: string;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string;
+  note: string;
+  order_id: number | null;
+}
+/** A bookable start as commerce shows it in a zone. */
+export interface BookingSlot {
+  start_utc: string;
+  end_utc: string;
+  local_start: string;
+  local_end: string;
+  offset: string;
+  daypart: string;
+}
+export interface BookingDay {
+  date: string;
+  slots: BookingSlot[];
+}
+
+/** GET /admin/account */
+export interface Account {
+  username: string;
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+}
+/** POST /admin/account/2fa/setup */
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_url: string;
+  qr_png_base64: string;
 }

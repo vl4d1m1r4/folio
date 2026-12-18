@@ -10,7 +10,8 @@ import { skeleton } from "../src/site-assets/search-core.js";
  *   im ([image, thumbnail, width, height] upload names, or absent),
  *   e (excerpt), p (price), r (regular price when on sale, else ""),
  *   f (a "from" price), s (on sale), c (category ids), sk (the SKU the card
- *   shows: the first variant's, only for a product without options) and
+ *   shows: the first variant's, only for a product without options), d (the
+ *   session length in minutes of a bookable product, else absent) and
  *   k (the skeleton searched in: title, categories and SKUs).
  * Prices are formatted here, with the build's locale data, like the pages.
  */
@@ -40,6 +41,7 @@ export function searchIndex(products, lang, currency) {
     };
     if (img) entry.im = [first.src, first.thumb || "", Number(first.width) || 0, Number(first.height) || 0];
     if (!(p.options && p.options.length) && variants[0]?.sku) entry.sk = variants[0].sku;
+    if (p.booking && p.booking.duration_min > 0) entry.d = p.booking.duration_min;
     return entry;
   });
   return { cats: [...cats.values()], items };
@@ -61,6 +63,8 @@ export const SEARCH_CARD_PRODUCT = Object.freeze({
   categories: [{ id: -1, slug: "__fcatslug__", name: "__fcat__" }],
   options: [],
   variants: [{ sku: "__fsku__" }],
+  // product-duration only: the booking block renders nothing for __tpl.
+  booking: { duration_min: "__fduration__" },
   price_min_minor: 0,
   price_max_minor: 0,
   regular_min_minor: 0,

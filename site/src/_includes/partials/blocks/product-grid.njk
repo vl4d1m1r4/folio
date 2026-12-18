@@ -56,7 +56,7 @@
 {%- set _gSavedCtx = _productCtx -%}
 {%- set _gSavedHero = _productHero -%}
 
-<section class="pt-{{ _gPt }} pb-{{ _gPb }}">
+<section{% if _gc.elementId %} id="{{ _gc.elementId }}"{% endif %} class="pt-{{ _gPt }} pb-{{ _gPb }}{% if _gc.customClass %} {{ _gc.customClass | escape }}{% endif %}">
   <div class="max-w-5xl mx-auto px-6">
     {%- if _gShowViewAll and _gridProducts | length -%}
     <div class="flex justify-end mb-{{ _gGap }}">

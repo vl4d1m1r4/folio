@@ -8,6 +8,7 @@ import { translatedField } from "./blockText";
 import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
+import { buttonHref, durationText } from "../../../utils/productLinks";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -179,7 +180,7 @@ export function buildSrcdoc(
     .block-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 80px; border: 2px dashed #d1d5db; border-radius: 8px; gap: 8px; padding: 20px; background: #f9fafb; color: #6b7280; font-size: 13px; text-align: center; }
     .block-placeholder .bp-label { font-weight: 600; color: #374151; font-size: 12px; letter-spacing: 0.03em; text-transform: uppercase; }
     a:not([data-wysiwyg-id]), button:not([data-wysiwyg-id]) { pointer-events: none; }
-    button.folio-subnav-toggle:not([data-wysiwyg-id]) { pointer-events: auto; }
+    button.folio-subnav-toggle:not([data-wysiwyg-id]), button.folio-subnav-burger:not([data-wysiwyg-id]) { pointer-events: auto; }
     .folio-subnav-children[hidden], .folio-subnav-toggle[hidden] { display: none !important; }
     .slideshow-arrow, .slideshow-dot { pointer-events: auto !important; }
   </style>
@@ -207,6 +208,7 @@ export function renderBlocksHtml(
   // Rendering is synchronous, so the mock prices and the grid badge read these.
   renderCurrency = shopCurrency || "MKD";
   renderCategoryNames = categoryNames ?? {};
+  renderHasBooking = hasVisibleType(blocks, "booking");
   const html = [...blocks]
     .filter((b) => b.visible !== false)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
@@ -417,20 +419,17 @@ const INNER_CLASS_TYPES = new Set<string>([
   "article-date",
   "article-tag",
   "article-image",
-  "nav-links",
   "subnav-links",
   "single-nav-item",
-  "social-links",
   "single-social-link",
-  "article-grid",
   "article-card",
   "product-title",
   "product-price",
   "product-excerpt",
   "product-category",
   "product-sku",
+  "product-duration",
   "product-image",
-  "product-grid",
 ]);
 
 /** Trimmed "CSS classes" field of a block (Settings → Custom Code classes). */
@@ -499,7 +498,7 @@ function blockToHtmlInner(
     case "video":
       return videoToHtml(block, activeLang, mode);
     case "button":
-      return buttonToHtml(block, activeLang, mode);
+      return buttonToHtml(block, activeLang, mode, productCtx);
     case "contact-form":
       return contactFormToHtml(block, activeLang, mode);
     case "rich-text":
@@ -549,6 +548,7 @@ function blockToHtmlInner(
     case "product-excerpt":
     case "product-category":
     case "product-sku":
+    case "product-duration":
       return productTextHtml(block, productCtx);
     case "product-gallery":
       return productGalleryHtml(block, productCtx);
@@ -556,6 +556,8 @@ function blockToHtmlInner(
       return productDescriptionHtml(block, productCtx);
     case "product-buy":
       return productBuyHtml(block, productCtx);
+    case "booking":
+      return bookingHtml(block, productCtx);
     case "cart-icon":
       return cartIconHtml(block);
     case "search":
@@ -1284,10 +1286,25 @@ export interface ProductCtx {
   fromLabel: string;
   /** Option names and value labels (buy box preview); none when absent. */
   options?: { name: string; values: string[] }[];
+  /** An appointment product: the buy box books it (see productBuyHtml). */
+  bookable?: boolean;
+  /** Session length in minutes of a bookable product (product-duration). */
+  durationMin?: number;
 }
 
 /** Shop currency for the mock prices; set by renderBlocksHtml. */
 let renderCurrency = "MKD";
+/** The tree being rendered has a visible booking block; set by renderBlocksHtml. */
+let renderHasBooking = false;
+
+function hasVisibleType(blocks: RenderBlock[] | undefined, type: string): boolean {
+  return (blocks ?? []).some(
+    (b) =>
+      b.visible !== false &&
+      (b.type === type || hasVisibleType(b.children as RenderBlock[], type)),
+  );
+}
+
 /** Product category names by id (grid source badge); set by renderBlocksHtml. */
 let renderCategoryNames: Record<number, string> = {};
 
@@ -1300,6 +1317,8 @@ const MOCK_PRODUCTS: {
   regularMinor: number | null;
   from: boolean;
   options?: { name: string; values: string[] }[];
+  /** Session length, so product-duration previews in grids and cards. */
+  durationMin?: number;
 }[] = [
   {
     title: "Classic cotton tee",
@@ -1314,6 +1333,7 @@ const MOCK_PRODUCTS: {
       { name: "Size", values: ["S", "M", "L"] },
       { name: "Colour", values: ["White", "Black"] },
     ],
+    durationMin: 50,
   },
   {
     title: "Canvas tote bag",
@@ -1324,6 +1344,7 @@ const MOCK_PRODUCTS: {
     minor: 150000,
     regularMinor: null,
     from: false,
+    durationMin: 30,
   },
   {
     title: "Ceramic mug",
@@ -1358,6 +1379,7 @@ function mockProducts(lang: string): ProductCtx[] {
     from: m.from,
     fromLabel: "From",
     options: m.options ?? [],
+    durationMin: m.durationMin,
   }));
 }
 
@@ -1367,6 +1389,7 @@ const PRODUCT_LABELS: Record<string, string> = {
   "product-excerpt": "↗ Product Excerpt",
   "product-category": "↗ Product Category",
   "product-sku": "↗ Product SKU",
+  "product-duration": "↗ Product Duration",
 };
 
 /** Margin class as text.njk / image.njk build it (negative values: "-mt-N"). */
@@ -1484,6 +1507,16 @@ function productTextHtml(block: RenderBlock, ctx?: ProductCtx): string {
       }
       content = escHtml(p.sku);
       break;
+    case "product-duration": {
+      // Same rule as product-duration.njk: nothing without a booking.
+      const text = durationText(p.durationMin, BOOKING_STRINGS.duration);
+      if (!text) {
+        missing = "No duration (not a bookable product)";
+        break;
+      }
+      content = escHtml(text);
+      break;
+    }
   }
   const label = `<span class="wysiwyg-label">${escHtml(PRODUCT_LABELS[block.type] ?? block.type)}</span>`;
   const inner =
@@ -1589,6 +1622,7 @@ const SHOP_STRINGS = {
   cartQty: "Quantity",
   searchTitle: "Search",
   searchPlaceholder: "Search products…",
+  navMenu: "Menu",
 };
 
 /**
@@ -1599,6 +1633,16 @@ const SHOP_STRINGS = {
  * block. elementId and customClass go on the root via withRootAttrs.
  */
 function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  // As product-buy.njk: an appointment product books through the buy box
+  // unless the layout has a Booking block, which then does it instead.
+  if (ctx?.bookable) {
+    if (renderHasBooking) {
+      return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span><p class="folio-buy-msg">Not shown for this appointment product: the Booking block books it.</p></div>`;
+    }
+    return bookingHtml(block, ctx)
+      .replace('data-wysiwyg-type="booking"', 'data-wysiwyg-type="product-buy"')
+      .replace('<span class="wysiwyg-label">Booking</span>', '<span class="wysiwyg-label">↗ Buy Box (booking)</span>');
+  }
   const p = ctx ?? mockProducts("en")[0];
   const c = block.config;
   const btn = c.buttonStyle === "outline" ? "outline" : "primary";
@@ -1625,6 +1669,120 @@ function productBuyHtml(block: RenderBlock, ctx?: ProductCtx): string {
       ? `<label class="folio-buy-qty"><span class="sr-only">${escHtml(SHOP_STRINGS.cartQty)}</span><input type="number" value="1"${off} /></label>`
       : "";
   return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="product-buy" class="folio-buy" style="position:relative"><span class="wysiwyg-label">↗ Buy Box</span>${options}<p class="folio-buy-price">${price}</p><div class="folio-buy-row">${qty}<button type="button" class="folio-btn folio-btn-${btn}"${off}>${escHtml(SHOP_STRINGS.cartAdd)}</button></div><p class="folio-buy-msg"></p></div>`;
+}
+
+/** English defaults of the booking_* ui strings the booking block shows. */
+const BOOKING_STRINGS = {
+  instruction: "Choose a person and book a time",
+  person: "Therapist",
+  personPlaceholder: "Choose…",
+  timeZone: "Time zone",
+  date: "Date",
+  time: "Time",
+  price: "Price",
+  book: "Book appointment",
+  prevMonth: "Previous month",
+  nextMonth: "Next month",
+  duration: "{minutes} min",
+  dayparts: { morning: "Morning", afternoon: "Afternoon", evening: "Evening" },
+};
+
+/** The canvas sample: two people, a few free days, three times (no API). */
+const MOCK_BOOKING = {
+  durationMin: 50,
+  people: [
+    { name: "Therapist A", feeMinor: 30000 },
+    { name: "Therapist B", feeMinor: 0 },
+  ],
+  zone: "Europe/Skopje",
+  freeDays: [9, 16, 23],
+  selectedDay: 16,
+  slots: [
+    { label: "09:00–09:50", daypart: "morning" },
+    { label: "13:00–13:50", daypart: "afternoon" },
+    { label: "17:30–18:20", daypart: "evening" },
+  ] as const,
+};
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June", "July", "August",
+  "September", "October", "November", "December",
+];
+
+/**
+ * booking: mirrors booking.njk and the markup booking.js draws into it (same
+ * classes, from site/style.css), filled from MOCK_BOOKING for the current
+ * month. The canvas never loads booking.js nor calls the shop API; the
+ * controls are inert (pointer-events:none so a click selects the block).
+ * elementId and customClass go on the root via withRootAttrs.
+ */
+function bookingHtml(block: RenderBlock, ctx?: ProductCtx): string {
+  const p = ctx ?? mockProducts("en")[0];
+  const s = BOOKING_STRINGS;
+  const m = MOCK_BOOKING;
+  const inert = ` tabindex="-1" style="pointer-events:none"`;
+  const fmt = (minor: number) => {
+    try {
+      return formatPrice(minor, renderCurrency, "en");
+    } catch {
+      return formatPrice(minor, "MKD", "en");
+    }
+  };
+  const people = m.people
+    .map(
+      (pp) =>
+        `<option>${escHtml(pp.name)}${pp.feeMinor > 0 ? ` (+${escHtml(fmt(pp.feeMinor))})` : ""}</option>`,
+    )
+    .join("");
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const days = new Date(year, month + 1, 0).getDate();
+  const lead = (new Date(year, month, 1).getDay() + 6) % 7;
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < lead; i++) cells.push(null);
+  for (let d = 1; d <= days; d++) cells.push(d);
+  while (cells.length % 7) cells.push(null);
+  let rows = "";
+  for (let i = 0; i < cells.length; i += 7) {
+    rows += `<tr role="row">${cells
+      .slice(i, i + 7)
+      .map((d) => {
+        if (d === null) return `<td role="gridcell"></td>`;
+        const free = (m.freeDays as readonly number[]).includes(d);
+        const pressed = d === m.selectedDay;
+        return `<td role="gridcell"><button type="button" class="folio-booking-day"${free ? "" : ` aria-disabled="true"`} aria-pressed="${pressed}"${inert}>${d}</button></td>`;
+      })
+      .join("")}</tr>`;
+  }
+  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    .map((w) => `<th role="columnheader" scope="col">${w}</th>`)
+    .join("");
+  const times = (["morning", "afternoon", "evening"] as const)
+    .map((part) => {
+      const slots = m.slots.filter((sl) => sl.daypart === part);
+      if (!slots.length) return "";
+      return `<div class="folio-booking-daypart" role="group"><p class="folio-booking-daypart-title">${escHtml(s.dayparts[part])}</p><div class="folio-booking-slots">${slots
+        .map(
+          (sl) =>
+            `<button type="button" class="folio-booking-slot" aria-pressed="false"${inert}>${escHtml(sl.label)}</button>`,
+        )
+        .join("")}</div></div>`;
+    })
+    .join("");
+  const price =
+    (p.from ? `<span class="folio-buy-from">${escHtml(p.fromLabel)}</span> ` : "") +
+    escHtml(p.price);
+  const duration = s.duration.replace("{minutes}", String(m.durationMin));
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="booking" class="folio-booking" style="position:relative"><span class="wysiwyg-label">Booking</span>`
+    + `<p class="folio-booking-intro">${escHtml(s.instruction)}</p>`
+    + `<div class="folio-booking-field"><label>${escHtml(s.person)}</label><select${inert}><option>${escHtml(s.personPlaceholder)}</option>${people}</select></div>`
+    + `<div class="folio-booking-field"><label>${escHtml(s.timeZone)}</label><select${inert}><option>${escHtml(m.zone.replace(/_/g, " "))}</option></select></div>`
+    + `<div class="folio-booking-step" role="group"><p class="folio-booking-label">${escHtml(s.date)}</p><div class="folio-booking-cal"><div class="folio-booking-cal-head"><button type="button" class="folio-booking-nav" aria-label="${escAttr(s.prevMonth)}" disabled${inert}>‹</button><p class="folio-booking-month">${escHtml(MONTH_NAMES[month])} ${year}</p><button type="button" class="folio-booking-nav" aria-label="${escAttr(s.nextMonth)}"${inert}>›</button></div><table class="folio-booking-grid" role="grid"><thead><tr role="row">${weekdays}</tr></thead><tbody>${rows}</tbody></table></div></div>`
+    + `<div class="folio-booking-step" role="group"><p class="folio-booking-label">${escHtml(s.time)}</p><div class="folio-booking-times">${times}</div></div>`
+    + `<p class="folio-booking-price"><span class="folio-booking-price-label">${escHtml(s.price)}</span> <span>${price}</span> <span class="folio-booking-duration">· ${escHtml(duration)}</span></p>`
+    + `<button type="button" class="folio-btn folio-btn-primary" disabled${inert}>${escHtml(s.book)}</button>`
+    + `<p class="folio-booking-status"></p></div>`;
 }
 
 /**
@@ -1981,10 +2139,16 @@ function textToHtml(
 
 // ── Button ─────────────────────────────────────────────────────────────────────
 
-function buttonToHtml(block: RenderBlock, lang: string, mode: BuilderMode): string {
+function buttonToHtml(
+  block: RenderBlock,
+  lang: string,
+  mode: BuilderMode,
+  productCtx?: ProductCtx,
+): string {
   const c = block.config;
   const label = (translatedField(block, mode, lang, "label") as string) || "Button";
-  const href = (c.href as string) || "#";
+  // As button.njk: "Link to this product" inside a product context.
+  const href = buttonHref(c, productCtx, lang);
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
   const size = (c.size as string) || "md";
@@ -2260,7 +2424,34 @@ function templatePlaceholderHtml(block: RenderBlock): string {
 
 // ── Nav-aware blocks ──────────────────────────────────────────────────────────
 
-// Mirrors partials/blocks/subnav-links.njk (children = show | expand). The
+// Top-level link text style and list spacing of the Sub-navigation block
+// (mirrors the textStyle / layoutClass logic in subnav-links.njk).
+function subnavTextStyle(c: Record<string, unknown>): string {
+  // Numbers coerced and the case whitelisted, as in the template.
+  let st = "";
+  const fs = Number(c.font_size);
+  if (fs > 0) st += `font-size:${fs}px;`;
+  if (c.text_transform === "uppercase" || c.text_transform === "capitalize")
+    st += `text-transform:${c.text_transform};`;
+  const ls = Number(c.letter_spacing);
+  if ((c.letter_spacing || c.letter_spacing === 0) && Number.isFinite(ls))
+    st += `letter-spacing:${ls}em;`;
+  const fw = Math.trunc(Number(c.font_weight));
+  if (fw > 0) st += `font-weight:${fw};`;
+  return st;
+}
+
+function subnavLayoutClass(c: Record<string, unknown>, mode: string): string {
+  const layout = (c.layout as string) ?? "vertical";
+  const hasGap = c.gap === 0 || !!c.gap;
+  const gap = Math.max(0, Math.trunc(Number(c.gap)) || 0);
+  if (layout === "horizontal" || mode === "dropdown")
+    return `flex flex-wrap gap-${hasGap ? gap : 4}`;
+  if (layout === "grid") return `grid grid-cols-2 gap-${hasGap ? gap : 2}`;
+  return hasGap ? `flex flex-col gap-${gap}` : "space-y-2";
+}
+
+// Mirrors partials/blocks/subnav-links.njk (children = show | expand | dropdown). The
 // canvas starts collapsed in expand mode, like nav.js does on the site; the
 // canvas script toggles `.folio-subnav-toggle`. Nothing is "current" here.
 function subnavTreeHtml(
@@ -2272,22 +2463,22 @@ function subnavTreeHtml(
   mode: string,
 ): string {
   const c = block.config;
-  const layout = (c.layout as string) ?? "vertical";
   const linkColor = (c.link_color as string) || "var(--color-muted)";
   const color = escAttr(linkColor);
-  const layoutClass =
-    layout === "horizontal"
-      ? "flex flex-wrap gap-4"
-      : layout === "grid"
-        ? "grid grid-cols-2 gap-2"
-        : "space-y-2";
+  const layoutClass = subnavLayoutClass(c, mode);
+  const textStyle = escAttr(subnavTextStyle(c));
+  const toggledMode = mode === "expand" || mode === "dropdown";
   const chevron = `<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>`;
   const sorted = (list: NavSnapLink[] | undefined) =>
     (Array.isArray(list) ? list : [])
       .map((l, i) => [l, i] as const)
       .sort((a, b) => (a[0].order ?? 0) - (b[0].order ?? 0) || a[1] - b[1])
       .map(([l]) => l);
-  const items = (list: NavSnapLink[] | undefined, prefix: string): string =>
+  const items = (
+    list: NavSnapLink[] | undefined,
+    prefix: string,
+    top = false,
+  ): string =>
     sorted(list)
       .map((l, i) => {
         if (l.type === "divider")
@@ -2300,18 +2491,19 @@ function subnavTreeHtml(
           l.type !== "group" &&
           (l.type === "builtin" || l.type === "page" || l.type === "external") &&
           !!l.url;
-        const expand = kids > 0 && mode === "expand";
+        const expand = kids > 0 && toggledMode;
+        const ts = top ? textStyle : "";
         let head: string;
         if (!isLink) {
           head = expand
-            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}</button>`
-            : `<span class="folio-subnav-link" style="color:${color};">${text}</span>`;
+            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
+            : `<span class="folio-subnav-link" style="color:${color};${ts}">${text}</span>`;
         } else {
           const ext =
             l.type === "external"
               ? ` target="_blank" rel="noopener noreferrer"`
               : "";
-          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};">${text}</a>`;
+          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;
           if (expand)
             head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(raw)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
         }
@@ -2321,7 +2513,19 @@ function subnavTreeHtml(
         return `<li class="folio-subnav-item${kids ? " has-children" : ""}">${head}${kidsHtml}</li>`;
       })
       .join("");
-  const body = items(links, `subnav-${block.id || "x"}`);
+  const prefix = `subnav-${block.id || "x"}`;
+  const body = items(links, prefix, true);
+  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
+  if (mode === "dropdown") {
+    // Static desktop layout; the canvas script opens panels and the burger.
+    if (!body)
+      return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}<span style="color:#9ca3af;font-size:12px;">No links configured</span></div>`;
+    const wrapCls = ["folio-subnav--dropdown", "folio-subnav--js", c.customClass]
+      .filter(Boolean)
+      .join(" ");
+    const burger = `<button type="button" class="folio-subnav-burger" aria-expanded="false" aria-controls="${escAttr(prefix)}-panel" aria-label="${escAttr(SHOP_STRINGS.navMenu)}" style="color:${color};"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>`;
+    return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links" style="padding:12px;">${label}<div class="${escAttr(wrapCls)}"${elId} data-subnav="dropdown">${burger}<ul class="${escAttr(`folio-subnav folio-subnav-panel ${layoutClass} items-center text-sm`)}" id="${escAttr(prefix)}-panel">${body}</ul></div></div>`;
+  }
   const cls = [
     "folio-subnav",
     mode === "expand" ? "folio-subnav--js" : "",
@@ -2331,7 +2535,6 @@ function subnavTreeHtml(
   ]
     .filter(Boolean)
     .join(" ");
-  const elId = c.elementId ? ` id="${escAttr(String(c.elementId))}"` : "";
   const inner = body
     ? `<ul class="${escAttr(cls)}"${elId} data-subnav="${escAttr(mode)}">${body}</ul>`
     : `<span style="color:#9ca3af;font-size:12px;">No links configured</span>`;
@@ -2378,7 +2581,12 @@ function navBlockHtml(
       const layout = (c.layout as string) ?? "vertical";
       const linkColor = (c.link_color as string) || "var(--color-muted)";
       const childrenMode = (c.children as string) ?? "hide";
-      if (!parentKey && (childrenMode === "show" || childrenMode === "expand")) {
+      if (
+        !parentKey &&
+        (childrenMode === "show" ||
+          childrenMode === "expand" ||
+          childrenMode === "dropdown")
+      ) {
         return subnavTreeHtml(block, links, lang, id, label, childrenMode);
       }
       const flexDir = layout === "vertical" ? "column" : "row";
@@ -2397,7 +2605,7 @@ function navBlockHtml(
         ? renderLinks
             .filter((ch) => (ch as any).type !== "divider")
             .map((ch) => {
-              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}`;
+              const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}${escAttr(subnavTextStyle(c))}`;
               return (ch as any).type === "group"
                 ? `<span style="${st}">${escHtml(ch.label)}</span>`
                 : `<a href="#" style="${st}">${escHtml(ch.label)}</a>`;
@@ -2405,7 +2613,7 @@ function navBlockHtml(
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="subnav-links"${c.elementId ? ` id="${escAttr(String(c.elementId))}"` : ""}${c.customClass ? ` class="${escAttr(String(c.customClass))}"` : ""}
-        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:8px;padding:12px;">
+        style="display:flex;flex-direction:${flexDir};flex-wrap:${flexWrap};gap:${c.gap === 0 || c.gap ? Math.max(0, Math.trunc(Number(c.gap)) || 0) * 4 : 8}px;padding:12px;">
         ${label}${childHtml}
       </div>`;
     }
@@ -2428,12 +2636,13 @@ function navBlockHtml(
           ? rawColor.slice(0, -1) + ",#3b82f6)"
           : rawColor || "#3b82f6";
       const label2 = found?.label ?? (linkKey || "— select a link —");
+      const hooks = linkHooks(c);
       const btnHtml =
         found?.type === "group"
-          ? `<span style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
+          ? `<span${hooks} style="color:${escAttr(safeColor)};font-size:14px;">${escHtml(label2)}</span>`
           : renderAs === "button"
-          ? `<a href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
-          : `<a href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
+          ? `<a${hooks} href="#" style="display:inline-block;padding:6px 16px;font-size:13px;font-weight:600;border-radius:6px;background:${escAttr(safeColor)};color:#fff;text-decoration:none;line-height:1.4;border:2px solid transparent;">${escHtml(label2)}</a>`
+          : `<a${hooks} href="#" style="color:${escAttr(safeColor)};text-decoration:none;font-size:14px;">${escHtml(label2)}</a>`;
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-nav-item" style="display:inline-block;padding:4px;">
         ${label}
         ${btnHtml}
@@ -2470,7 +2679,7 @@ function navBlockHtml(
         found?.platform ?? (platform || "— select a platform —");
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-social-link" style="display:inline-block;padding:8px;">
         ${label}
-        <a href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
+        <a${linkHooks(c)} href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
           ${showIcon ? socialIconSvg(displayName) : ""}${escHtml(displayName)}
         </a>
       </div>`;
@@ -2479,6 +2688,14 @@ function navBlockHtml(
     default:
       return templatePlaceholderHtml(block);
   }
+}
+
+/** id/class attributes for the link a single nav item or social link renders
+ *  (the site puts them on that element, not on a wrapper). */
+function linkHooks(c: Record<string, unknown>): string {
+  const id = typeof c.elementId === "string" ? c.elementId.trim() : "";
+  const cls = customClassOf(c);
+  return `${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""}`;
 }
 
 function navBlockLabel(type: string): string {
@@ -2720,7 +2937,16 @@ function buildInteractionScript(): string {
       t=t.parentElement;
     }
   },true);
-  // Sub-navigation expand mode: toggle a group like nav.js does on the site
+  // Sub-navigation dropdown mode: the burger opens the list below md
+  document.addEventListener('click',function(e){
+    var b=e.target&&e.target.closest?e.target.closest('.folio-subnav-burger'):null;
+    if(!b)return;
+    var root=b.closest('.folio-subnav--dropdown');if(!root)return;
+    var open=!root.classList.contains('is-open');
+    root.classList.toggle('is-open',open);
+    b.setAttribute('aria-expanded',open?'true':'false');
+  },true);
+  // Sub-navigation expand / dropdown mode: toggle a group like nav.js does on the site
   document.addEventListener('click',function(e){
     var tg=e.target&&e.target.closest?e.target.closest('.folio-subnav-toggle'):null;
     if(!tg)return;

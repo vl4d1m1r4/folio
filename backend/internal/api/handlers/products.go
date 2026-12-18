@@ -137,6 +137,11 @@ func validateProduct(p models.Product) error {
 	if len(p.Variants) == 0 {
 		return validationError("at least one variant is required")
 	}
+	if p.Booking != nil {
+		if err := validateBooking(p); err != nil {
+			return err
+		}
+	}
 
 	// Value keys are unique across the whole product (variants reference
 	// them without the option), and an option without values can't be picked.
@@ -222,6 +227,59 @@ func validateProduct(p models.Product) error {
 	return nil
 }
 
+// validateBooking checks a bookable product's settings. Each message starts
+// with the field it is about.
+func validateBooking(p models.Product) error {
+	b := p.Booking
+	if len(p.Options) > 0 || len(p.Variants) != 1 {
+		return validationError("booking.variants: a bookable product has exactly one variant and no options")
+	}
+	if b.DurationMin < 1 || b.DurationMin > 1440 {
+		return validationError("booking.duration_min: the duration must be 1 to 1440 minutes")
+	}
+	if b.IntervalMin < 5 || b.IntervalMin > 1440 {
+		return validationError("booking.interval_min: the start interval must be 5 to 1440 minutes")
+	}
+	if b.BufferAfterMin < 0 || b.BufferAfterMin > 240 {
+		return validationError("booking.buffer_after_min: the buffer must be 0 to 240 minutes")
+	}
+	if len(b.Calendars) == 0 {
+		return validationError("booking.calendars: link at least one calendar")
+	}
+	seen := map[int64]bool{}
+	for _, c := range b.Calendars {
+		if c.CalendarID <= 0 {
+			return validationError("booking.calendars: invalid calendar id")
+		}
+		if seen[c.CalendarID] {
+			return validationError(fmt.Sprintf("booking.calendars: calendar %d is linked twice", c.CalendarID))
+		}
+		seen[c.CalendarID] = true
+		if c.FeeMinor < 0 {
+			return validationError("booking.fee_minor: fees cannot be negative")
+		}
+	}
+	return nil
+}
+
+// checkBookingStaff returns a 422 message when the product's person step
+// shows a calendar that has no staff profile to show for it.
+func (h *ProductsHandler) checkBookingStaff(ctx context.Context, p models.Product) (string, error) {
+	if p.Booking == nil || !p.Booking.PersonStep() {
+		return "", nil
+	}
+	staff, err := h.repo.StaffByCalendar(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range p.Booking.Calendars {
+		if _, ok := staff[c.CalendarID]; !ok {
+			return fmt.Sprintf("booking.calendars: calendar %d has no staff profile; the person step needs one for every calendar", c.CalendarID), nil
+		}
+	}
+	return "", nil
+}
+
 // checkProductSlugs returns a 409 message if any slug is taken by another product.
 func (h *ProductsHandler) checkProductSlugs(ctx context.Context, p models.Product, excludeID int64) (string, error) {
 	for _, t := range p.Translations {
@@ -288,6 +346,11 @@ func (h *ProductsHandler) CreateProduct(c echo.Context) error {
 		return respondError(c, http.StatusUnprocessableEntity, err.Error())
 	}
 	ctx := c.Request().Context()
+	if msg, err := h.checkBookingStaff(ctx, p); err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to load staff")
+	} else if msg != "" {
+		return respondError(c, http.StatusUnprocessableEntity, msg)
+	}
 	msg, err := h.checkProductSlugs(ctx, p, 0)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
@@ -338,6 +401,11 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 	p.ID = id
 	if err := validateProduct(p); err != nil {
 		return respondError(c, http.StatusUnprocessableEntity, err.Error())
+	}
+	if msg, err := h.checkBookingStaff(ctx, p); err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to load staff")
+	} else if msg != "" {
+		return respondError(c, http.StatusUnprocessableEntity, msg)
 	}
 	msg, err := h.checkProductSlugs(ctx, p, id)
 	if err != nil {

@@ -10,6 +10,13 @@ import {
   checkoutTotals,
   regionName,
   keepCountry,
+  lineKey,
+  bookingSummary,
+  checkoutFields,
+  orderPayBy,
+  awaitsTransfer,
+  buildPayForm,
+  awaitsCard,
 } from "../src/site-assets/shop-core.js";
 import { formatPrice, moneyFormat } from "./price.js";
 
@@ -238,4 +245,150 @@ test("regionName: localised country name, code as fallback", () => {
   assert.equal(regionName("MK", "en"), "North Macedonia");
   assert.equal(regionName("DE", "de"), "Deutschland");
   assert.equal(regionName("MK", "not a locale!"), "North Macedonia");
+});
+
+const BOOKING_ITEM = {
+  line_id: 7,
+  variant_id: 3,
+  title: "Therapy session",
+  booking: {
+    calendar_id: 4,
+    start_utc: "2026-12-15T12:30:00Z",
+    end_utc: "2026-12-15T13:00:00Z",
+    calendar_tz: "Europe/Skopje",
+    buyer_tz: "Europe/Skopje",
+    expires_at: "2026-12-15T10:10:00Z",
+    live: true,
+  },
+};
+
+test("lineKey keys booking lines by line and the rest by variant", () => {
+  assert.equal(lineKey(BOOKING_ITEM), "l7");
+  assert.equal(lineKey({ line_id: 8, variant_id: 3, booking: null }), "v3");
+  assert.equal(lineKey({ line_id: 8, variant_id: 3 }), "v3");
+});
+
+test("bookingSummary formats the appointment in the buyer's zone", () => {
+  const s = bookingSummary(BOOKING_ITEM, { 4: "Ana" }, "mk");
+  assert.equal(s.title, "Therapy session");
+  assert.equal(s.person, "Ana");
+  assert.equal(s.date, "15.12.2026");
+  assert.equal(s.time, "13:30–14:00");
+  assert.equal(s.zone, "Europe/Skopje");
+  assert.equal(s.expires, "11:10");
+});
+
+test("bookingSummary: zone fallbacks, no person, expiry only while live", () => {
+  const b = { ...BOOKING_ITEM.booking, buyer_tz: "", live: false };
+  const s = bookingSummary({ ...BOOKING_ITEM, booking: b }, {}, "en", "America/New_York");
+  assert.equal(s.person, "");
+  assert.equal(s.time, "07:30–08:00");
+  assert.equal(s.zone, "America/New_York");
+  assert.equal(s.expires, "");
+  const c = bookingSummary({ ...BOOKING_ITEM, booking: b }, null, "en");
+  assert.equal(c.zone, "Europe/Skopje");
+  assert.equal(c.time, "13:30–14:00");
+});
+
+test("bookingSummary builds dd.mm.yyyy and HH:MM whatever the locale", () => {
+  for (const lang of ["en", "en-US", "de", "not a locale!"]) {
+    const s = bookingSummary(BOOKING_ITEM, {}, lang);
+    assert.equal(s.date, "15.12.2026", lang);
+    assert.equal(s.time, "13:30–14:00", lang);
+  }
+  // Midnight is 00, not 24.
+  const late = { ...BOOKING_ITEM.booking, start_utc: "2026-12-15T22:30:00Z", end_utc: "2026-12-15T23:00:00Z" };
+  const s = bookingSummary({ ...BOOKING_ITEM, booking: late }, {}, "en");
+  assert.equal(s.date, "15.12.2026");
+  assert.equal(s.time, "23:30–00:00");
+});
+
+test("checkoutFields: the address only when the order ships", () => {
+  assert.deepEqual(checkoutFields(false), ["name", "email", "phone"]);
+  assert.deepEqual(checkoutFields(true), ["name", "email", "phone", "line1", "city", "postal_code", "country"]);
+});
+
+const BOOK_LINE = { line_id: 9, variant_id: 5, line_total_minor: 150000, booking: BOOKING_ITEM.booking };
+const SHIP_LINE = { line_id: 10, variant_id: 6, line_total_minor: 200000, booking: null };
+
+test("checkoutTotals: a booking-only cart has no shipping and needs no zone", () => {
+  const cart = { subtotal_minor: 150000, items: [BOOK_LINE] };
+  const zero = { subtotal_minor: 150000, shipping_minor: 0, total_minor: 150000 };
+  assert.deepEqual(checkoutTotals(cart, null), zero);
+  assert.deepEqual(checkoutTotals(cart, { rate_minor: 15000, free_over_minor: null }), zero);
+});
+
+// Commerce applies the free-over threshold to the shipped lines only: a
+// booking line must not push a mixed cart over it.
+test("checkoutTotals: a mixed cart ships on its non-booking lines only", () => {
+  const cart = { subtotal_minor: 350000, items: [BOOK_LINE, SHIP_LINE] };
+  assert.deepEqual(checkoutTotals(cart, { rate_minor: 15000, free_over_minor: 300000 }), {
+    subtotal_minor: 350000,
+    shipping_minor: 15000,
+    total_minor: 365000,
+  });
+  assert.equal(checkoutTotals(cart, { rate_minor: 15000, free_over_minor: 200000 }).shipping_minor, 0);
+  assert.equal(checkoutTotals(cart, null).shipping_minor, null);
+});
+
+const ORDER = {
+  status: "awaiting_fulfillment",
+  payment_method: "bank_transfer",
+  paid_at: null,
+  lines: [
+    { title: "Shirt", appointment: null },
+    {
+      title: "Session",
+      appointment: { buyer_tz: "Europe/Skopje", calendar_tz: "Europe/Skopje", pay_by: "2026-12-03T09:00:00Z" },
+    },
+    {
+      title: "Session 2",
+      appointment: { buyer_tz: "America/New_York", calendar_tz: "Europe/Skopje", pay_by: "2026-12-02T15:00:00Z" },
+    },
+  ],
+};
+
+test("orderPayBy: the earliest pay-by in that line's buyer zone", () => {
+  assert.deepEqual(orderPayBy(ORDER), { date: "02.12.2026", time: "10:00", zone: "America/New_York" });
+  const one = { ...ORDER, lines: ORDER.lines.slice(0, 2) };
+  assert.deepEqual(orderPayBy(one), { date: "03.12.2026", time: "10:00", zone: "Europe/Skopje" });
+});
+
+test("orderPayBy: null once paid, cancelled, not a bank transfer or without a pay-by", () => {
+  assert.equal(orderPayBy({ ...ORDER, paid_at: "2026-12-01T10:00:00Z" }), null);
+  assert.equal(orderPayBy({ ...ORDER, status: "cancelled" }), null);
+  assert.equal(orderPayBy({ ...ORDER, payment_method: "cod" }), null);
+  assert.equal(orderPayBy({ ...ORDER, lines: ORDER.lines.slice(0, 1) }), null);
+  assert.equal(orderPayBy(null), null);
+});
+
+test("awaitsTransfer: an unpaid, open bank-transfer order", () => {
+  assert.equal(awaitsTransfer(ORDER), true);
+  assert.equal(awaitsTransfer({ ...ORDER, lines: [] }), true);
+  assert.equal(awaitsTransfer({ ...ORDER, paid_at: "2026-12-01T10:00:00Z" }), false);
+  assert.equal(awaitsTransfer({ ...ORDER, status: "cancelled" }), false);
+  assert.equal(awaitsTransfer({ ...ORDER, payment_method: "cod" }), false);
+  assert.equal(awaitsTransfer(undefined), false);
+});
+
+test("buildPayForm returns the action and string field pairs", () => {
+  const f = buildPayForm({ url: "https://pay.example/x", fields: { A: "1", B: '"><script>', C: 5 } });
+  assert.equal(f.action, "https://pay.example/x");
+  assert.deepEqual(f.fields, [["A", "1"], ["B", '"><script>'], ["C", "5"]]);
+  assert.equal(buildPayForm({ url: "/shop/pay/mock", fields: {} }).action, "/shop/pay/mock");
+  for (const url of ["javascript:alert(1)", "//evil.example", "", undefined, "data:text/html,x"]) {
+    assert.throws(() => buildPayForm({ url, fields: {} }), /invalid payment url/);
+  }
+});
+
+test("awaitsCard: unpaid card order before pay_by only", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const o = { payment_method: "card", status: "awaiting_fulfillment", paid_at: null, pay_by: "2026-12-17T12:30:00Z" };
+  assert.equal(awaitsCard(o, now), true);
+  assert.equal(awaitsCard({ ...o, pay_by: "2026-12-17T11:59:00Z" }, now), false);
+  assert.equal(awaitsCard({ ...o, pay_by: null }, now), false);
+  assert.equal(awaitsCard({ ...o, paid_at: "2026-12-17T12:01:00Z" }, now), false);
+  assert.equal(awaitsCard({ ...o, status: "cancelled" }, now), false);
+  assert.equal(awaitsCard({ ...o, payment_method: "cod" }, now), false);
+  assert.equal(awaitsCard(null, now), false);
 });

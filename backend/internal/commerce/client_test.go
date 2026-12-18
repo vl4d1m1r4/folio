@@ -146,3 +146,35 @@ func TestClient_TimeoutHonoured(t *testing.T) {
 		t.Fatalf("took %v", d)
 	}
 }
+
+// TestCatalogVector_Booking pins the booking payload to the vector shared
+// with commerce/internal/store/catalog_booking_test.go.
+func TestCatalogVector_Booking(t *testing.T) {
+	const vector = `{"product_id":7,"variants":[{"variant_id":70,"sku":"S30","titles":{"mk":"Кратко советување"},"price_minor":120000,"sale_price_minor":null,"vat_rate_bp":1800,"enabled":true,"published_at":"2026-11-01T00:00:00Z"}],"booking":{"duration_min":30,"interval_min":30,"buffer_after_min":0,"choose_person":true,"calendars":[{"calendar_id":1,"fee_minor":30000,"active":true},{"calendar_id":2,"fee_minor":0,"active":true}]}}`
+	var body string
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+	})
+	var p commerce.CatalogProduct
+	if err := json.Unmarshal([]byte(vector), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Booking == nil || len(p.Booking.Calendars) != 2 {
+		t.Fatalf("decoded = %+v", p)
+	}
+	if err := c.PutProduct(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(body) != vector {
+		t.Fatalf("body\n got %s\nwant %s", body, vector)
+	}
+
+	p.Booking = nil
+	if err := c.PutProduct(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "booking") {
+		t.Fatalf("ordinary product: %s", body)
+	}
+}

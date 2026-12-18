@@ -1,11 +1,16 @@
 {#
   product-buy.njk — option buttons, quantity and "Add to cart" for _productCtx.
   shop.js wires it (variant lookup, live stock, add to cart). Renders nothing
-  without a product, or unless the shop is selling.
+  without a product, or unless the shop is selling. For a bookable product it
+  renders the booking block (booking.njk) when the product layout has no
+  Booking block of its own (_layoutHasBooking, set by product.njk), else
+  nothing.
   Config: buttonStyle (primary|outline), showQuantity, elementId, customClass.
   Mirrored by productBuyHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
 #}
-{%- if _productCtx and not _productCtx.__tpl and shop.selling and _productCtx.variants and _productCtx.variants.length -%}
+{%- if _productCtx and _productCtx.booking -%}
+{%- if not _layoutHasBooking %}{% include "partials/blocks/booking.njk" %}{% endif -%}
+{%- elif _productCtx and not _productCtx.__tpl and shop.selling and _productCtx.variants and _productCtx.variants.length -%}
 {%- set _bc = b.config or {} -%}
 {%- set _bs = i18n[lang] -%}
 {%- set _pr = _productCtx | productPrice(shop.currency, lang) -%}

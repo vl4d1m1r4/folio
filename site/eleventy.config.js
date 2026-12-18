@@ -6,9 +6,22 @@ import { showUpdatedDate } from "./lib/articleDates.js";
 import { assetUrl } from "./lib/assetUrl.js";
 import { mediaImage } from "./lib/mediaImage.js";
 import { formatPrice, moneyFormat, productPrice } from "./lib/price.js";
-import { jsonScript, productBuyData, regionNames, shopStrings } from "./lib/shopData.js";
+import {
+  bookingData,
+  calendarNames,
+  jsonScript,
+  productBuyData,
+  regionNames,
+  shopStrings,
+  staffNames,
+  bookingUrls,
+} from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
 import { navItems } from "./lib/navTree.js";
+import { subnavTextStyle, subnavGap } from "./lib/subnavStyle.js";
+import { buttonHref, durationText } from "./lib/productLinks.js";
+import { hasBlockType } from "./lib/blockTree.js";
+import { pageKey } from "./lib/seoFiles.js";
 import shopData from "./src/_data/shop.js";
 
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
@@ -102,16 +115,10 @@ export default function (eleventyConfig) {
     for (const p of allPages) {
       if (!p.url) continue;
       urls.add(p.url);
-      const item = p.data?.item;
-      const langCode = item?.lang?.code;
-      const key = item?.article?.id != null ? `article:${item.article.id}`
-        : item?.page?.id != null ? `page:${item.page.id}`
-        : item?.product?.id != null ? `product:${item.product.id}`
-        : item?.category?.id != null ? `category:${item.category.id}`
-        : null;
-      if (!key || !langCode) continue;
-      keyByUrl.set(p.url, key);
-      urlByKey.set(`${key}|${langCode}`, p.url);
+      const keyed = pageKey(p);
+      if (!keyed) continue;
+      keyByUrl.set(p.url, keyed.key);
+      urlByKey.set(`${keyed.key}|${keyed.lang}`, p.url);
     }
     return { urls, keyByUrl, urlByKey };
   }
@@ -174,16 +181,37 @@ export default function (eleventyConfig) {
   // Usage: {{ _productCtx | productBuyData | jsonScript | safe }}
   eleventyConfig.addFilter("productBuyData", productBuyData);
   eleventyConfig.addFilter("shopStrings", shopStrings);
+  eleventyConfig.addFilter("staffNames", staffNames);
+  eleventyConfig.addFilter("bookingUrls", bookingUrls);
   eleventyConfig.addFilter("moneyFormat", moneyFormat);
   eleventyConfig.addFilter("regionNames", regionNames);
+  // The booking block: {{ _productCtx | bookingData | jsonScript | safe }}
+  eleventyConfig.addFilter("bookingData", bookingData);
+  eleventyConfig.addFilter("calendarNames", calendarNames);
+  // {{ blocks | hasBlockType("booking") }}: a visible block of that type anywhere
+  eleventyConfig.addFilter("hasBlockType", hasBlockType);
   eleventyConfig.addFilter("navItems", navItems);
+  eleventyConfig.addFilter("subnavTextStyle", subnavTextStyle);
+  eleventyConfig.addFilter("subnavGap", subnavGap);
+  // {{ b.config | buttonHref(_productCtx, lang) }} and
+  // {{ minutes | durationText(i18n[lang].booking_duration) }} (lib/productLinks.js)
+  eleventyConfig.addFilter("buttonHref", buttonHref);
+  eleventyConfig.addFilter("durationText", durationText);
   eleventyConfig.addFilter("jsonScript", jsonScript);
   eleventyConfig.addFilter("searchIndex", searchIndex);
   eleventyConfig.addFilter("searchStrings", searchStrings);
   // The import map of base.njk: module scripts import these plain URLs.
   eleventyConfig.addFilter("siteImportMap", (selling) => {
     const files = ["/site-assets/search-core.js"];
-    if (selling) files.push("/site-assets/shop-core.js");
+    // booking.js imports shop.js by its plain URL: mapping it to the hashed
+    // URL base.njk loads keeps one shop.js instance (one cart, one drawer).
+    if (selling) {
+      files.push(
+        "/site-assets/shop-core.js",
+        "/site-assets/shop.js",
+        "/site-assets/booking-core.js",
+      );
+    }
     return { imports: Object.fromEntries(files.map((f) => [f, assetUrl(f, assetsDir)])) };
   });
   // The search page's card template product (fields are __f<name>__ tokens).
@@ -195,7 +223,7 @@ export default function (eleventyConfig) {
   eleventyConfig.on("eleventy.after", async ({ directories }) => {
     const shop = await shopData();
     if (shop.selling) return;
-    for (const f of ["shop.js", "shop-core.js"]) {
+    for (const f of ["shop.js", "shop-core.js", "booking.js", "booking-core.js"]) {
       fs.rmSync(path.join(directories.output, "site-assets", f), { force: true });
     }
   });
@@ -403,7 +431,7 @@ export default function (eleventyConfig) {
       includes: "_includes",
       data: "_data",
     },
-    templateFormats: ["njk", "html"],
+    templateFormats: ["njk", "html", "11ty.js"],
     htmlTemplateEngine: "njk",
     markdownTemplateEngine: "njk",
   };

@@ -35,6 +35,25 @@ type CatalogVariant struct {
 type CatalogProduct struct {
 	ProductID int64            `json:"product_id"`
 	Variants  []CatalogVariant `json:"variants"`
+	// Booking is set for bookable (appointment) products.
+	Booking *CatalogBooking `json:"booking,omitempty"`
+}
+
+// CatalogBookingCalendar links a bookable product to a commerce calendar.
+// Active is false while the calendar's staff profile is inactive.
+type CatalogBookingCalendar struct {
+	CalendarID int64 `json:"calendar_id"`
+	FeeMinor   int64 `json:"fee_minor"`
+	Active     bool  `json:"active"`
+}
+
+// CatalogBooking is a product's booking settings; Calendars keep display order.
+type CatalogBooking struct {
+	DurationMin    int                      `json:"duration_min"`
+	IntervalMin    int                      `json:"interval_min"`
+	BufferAfterMin int                      `json:"buffer_after_min"`
+	ChoosePerson   bool                     `json:"choose_person"`
+	Calendars      []CatalogBookingCalendar `json:"calendars"`
 }
 
 // Client calls commerce's /internal/* API with the shared bearer secret.
@@ -65,6 +84,11 @@ func normalize(p CatalogProduct) CatalogProduct {
 		vs[i] = v
 	}
 	p.Variants = vs
+	if p.Booking != nil && p.Booking.Calendars == nil {
+		b := *p.Booking
+		b.Calendars = []CatalogBookingCalendar{}
+		p.Booking = &b
+	}
 	return p
 }
 

@@ -23,6 +23,7 @@
       >
         {{ b.config.button_label | default("Subscribe") }}
       </button>
+      {% include "partials/honeypot.njk" %}
     </form>
     {% include "partials/turnstile.njk" %}
 

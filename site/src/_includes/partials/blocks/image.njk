@@ -30,6 +30,11 @@
 {%- if cc.eager -%}{%- set _loadAttrs = ' fetchpriority="high"' -%}
 {%- else -%}{%- set _loadAttrs = ' loading="lazy" decoding="async"' -%}{%- endif -%}
 
+{#- A linked image is a normal link named by its alt text. Only callers that put
+    the same link right next to it (product/article cards, where the title links
+    too) set linkDecorative to keep it out of the tab order and the a11y tree. -#}
+{%- set _linkAttrs = ' tabindex="-1" aria-hidden="true"' if cc.linkDecorative else '' -%}
+
 {# Wrapper classes — width + height + spacing #}
 {%- set _wCls = [_widthCls, _heightCls] -%}
 {%- set _wCls = (_wCls.push("pt-" + (cc.paddingTop if cc.paddingTop else 0)), _wCls) -%}
@@ -52,7 +57,7 @@
 <div class="{{ _wCls | join(' ') }}{%- if cc.animation and cc.animation !== 'none' %} anim-child animate-{{ cc.animation }}{%- endif %}"{% if cc.animation and cc.animation !== 'none' %} data-anim-trigger="{{ cc.animTrigger if cc.animTrigger else 'scroll' }}" data-anim-once="{{ 'false' if cc.animOnce === false else 'true' }}" style="--anim-duration:{{ cc.animDuration if cc.animDuration else 600 }}ms;--anim-easing:{{ cc.animEasing if cc.animEasing else 'ease-out' }};--anim-delay:{{ cc.animDelay if cc.animDelay else 0 }}ms;"{% endif %}>
   {%- if cc.aspectRatio -%}
   <div style="aspect-ratio:{{ cc.aspectRatio }};overflow:hidden;border-radius:{{ _br }}px;">
-    {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}" tabindex="-1" aria-hidden="true">{%- endif -%}
+    {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}"{{ _linkAttrs | safe }}>{%- endif -%}
     <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
          src="{{ cc.src }}"
          alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{{ _loadAttrs | safe }}
@@ -60,7 +65,7 @@
     {%- if cc.linkUrl -%}</a>{%- endif -%}
   </div>
   {%- else -%}
-  {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}" tabindex="-1" aria-hidden="true">{%- endif -%}
+  {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}"{{ _linkAttrs | safe }}>{%- endif -%}
   <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
        src="{{ cc.src }}"
        alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{% if cc.eager or cc.srcset %}{{ _loadAttrs | safe }}{% endif %}

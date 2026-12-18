@@ -59,9 +59,11 @@ export const BLOCK_LABELS: Record<BlockType, string> = {
   "product-excerpt": "Product Excerpt",
   "product-category": "Product Category",
   "product-sku": "Product SKU",
+  "product-duration": "Product Duration",
   "product-gallery": "Product Gallery",
   "product-description": "Product Description",
   "product-buy": "Buy Box",
+  booking: "Booking",
   "cart-icon": "Cart Icon",
   search: "Search",
 };
@@ -267,7 +269,14 @@ export function applySubnavLinksDefaults(
   config.parent_key = "";
   config.layout = "vertical"; // "vertical" | "horizontal" | "grid"
   config.link_color = null;
-  config.children = "hide"; // "hide" | "show" | "expand"
+  config.children = "hide"; // "hide" | "show" | "expand" | "dropdown"
+  config.open_current = true; // expand: the current section starts open
+  // Top-level link text; null keeps the defaults (text-sm, gap-4).
+  config.font_size = null; // px
+  config.text_transform = "none"; // "none" | "uppercase" | "capitalize"
+  config.letter_spacing = null; // em
+  config.font_weight = null; // 400 | 500 | 600 | 700
+  config.gap = null; // Tailwind gap step
   config.elementId = "";
   config.customClass = "";
 }
@@ -545,10 +554,24 @@ export function applyProductSkuDefaults(
   config.color = "var(--color-muted)";
 }
 
+/** product-duration: the session length of a bookable product (booking_duration). */
+export function applyProductDurationDefaults(
+  config: Record<string, unknown>,
+): void {
+  applyProductTextDefaults(config, "p");
+  config.color = "var(--color-muted)";
+}
+
 /** product-buy: options, quantity and "Add to cart" (shop.js wires it). */
 export function applyProductBuyDefaults(config: Record<string, unknown>): void {
   config.buttonStyle = "primary"; // "primary" | "outline"
   config.showQuantity = true;
+  config.elementId = "";
+  config.customClass = "";
+}
+
+/** booking: person, date, time and "Book" for a bookable product (booking.js). */
+export function applyBookingDefaults(config: Record<string, unknown>): void {
   config.elementId = "";
   config.customClass = "";
 }

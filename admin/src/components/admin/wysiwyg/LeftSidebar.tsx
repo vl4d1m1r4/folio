@@ -40,6 +40,8 @@ interface LeftSidebarProps {
   catalogEnabled?: boolean;
   /** Shows the Shop palette group (cart icon); commerce needs the catalog */
   commerceEnabled?: boolean;
+  /** Block types this builder never offers (palette and saved patterns) */
+  excludeTypes?: readonly string[];
   collapsedIds: Set<string>;
   onToggleCollapsed: (id: string) => void;
   /** Saved block patterns (all of them; the Add tab filters to the usable ones) */
@@ -185,9 +187,11 @@ const PALETTE: {
       "product-excerpt",
       "product-category",
       "product-sku",
+      "product-duration",
       "product-gallery",
       "product-description",
       "product-buy",
+      "booking",
     ] as BlockType[],
     icons: {
       "product-image": <ArticleImageIcon />,
@@ -196,9 +200,11 @@ const PALETTE: {
       "product-excerpt": <ArticleExcerptIcon />,
       "product-category": <ArticleTagIcon />,
       "product-sku": <ProductSkuIcon />,
+      "product-duration": <ClockIcon />,
       "product-gallery": <GalleryIcon />,
       "product-description": <ArticleBodyIcon />,
       "product-buy": <CartIcon />,
+      booking: <CalendarIcon />,
     },
     productOnly: true,
   },
@@ -208,6 +214,7 @@ type PaletteCtx = {
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
   commerceEnabled: boolean;
+  excludeTypes?: readonly string[];
 };
 
 function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
@@ -229,8 +236,12 @@ function groupVisible(g: (typeof PALETTE)[number], ctx: PaletteCtx): boolean {
  */
 export function allowedAtTop(type: string, ctx: PaletteCtx): boolean {
   if (type.startsWith("preset-")) return false;
-  // The buy box needs a running shop, like the Shop group.
-  if (type === "product-buy" && !(ctx.catalogEnabled && ctx.commerceEnabled))
+  if (ctx.excludeTypes?.includes(type)) return false;
+  // The buy box and booking need a running shop, like the Shop group.
+  if (
+    (type === "product-buy" || type === "booking") &&
+    !(ctx.catalogEnabled && ctx.commerceEnabled)
+  )
     return false;
   const groups = PALETTE.filter((g) => (g.types as string[]).includes(type));
   if (groups.length === 0) return true;
@@ -265,6 +276,7 @@ export function LeftSidebar({
   pageSettingsNode,
   catalogEnabled = false,
   commerceEnabled = false,
+  excludeTypes,
   collapsedIds,
   onToggleCollapsed,
   patterns,
@@ -348,6 +360,7 @@ export function LeftSidebar({
             mode={mode}
             catalogEnabled={catalogEnabled}
             commerceEnabled={commerceEnabled}
+            excludeTypes={excludeTypes}
             onStartDrag={onStartDrag}
             onEndDrag={onEndDrag}
             onAddBlock={onAddBlock}
@@ -393,6 +406,7 @@ function AddTab({
   mode,
   catalogEnabled,
   commerceEnabled,
+  excludeTypes,
   onStartDrag,
   onEndDrag,
   onAddBlock,
@@ -408,6 +422,7 @@ function AddTab({
   mode: "home" | "page" | "article" | "product";
   catalogEnabled: boolean;
   commerceEnabled: boolean;
+  excludeTypes?: readonly string[];
   onStartDrag: (type: BlockType) => void;
   onEndDrag: () => void;
   onAddBlock: (type: BlockType) => void;
@@ -416,7 +431,7 @@ function AddTab({
   onRenamePattern: (id: string, name: string) => Promise<void>;
   onDeletePattern: (id: string) => Promise<void>;
 }) {
-  const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled };
+  const ctx: PaletteCtx = { mode, catalogEnabled, commerceEnabled, excludeTypes };
   // The hover preview: opens 250ms after hover or focus, at once when another
   // tile's preview is already showing; one at a time.
   const [preview, setPreview] = useState<{
@@ -489,9 +504,11 @@ function AddTab({
           <div className="grid grid-cols-2 gap-2">
             {group.types
               .filter(
-                // The buy box needs a running shop, like the Shop group.
+                // The buy box and booking need a running shop, like the Shop group.
                 (type) =>
-                  type !== "product-buy" || (catalogEnabled && commerceEnabled),
+                  !excludeTypes?.includes(type) &&
+                  ((type !== "product-buy" && type !== "booking") ||
+                    (catalogEnabled && commerceEnabled)),
               )
               .map((type) => (
               <PaletteItem
@@ -1196,6 +1213,8 @@ function BlockTypeIcon({
       return <ArticleTagIcon size={size} />;
     case "product-sku":
       return <ProductSkuIcon size={size} />;
+    case "product-duration":
+      return <ClockIcon size={size} />;
     case "product-gallery":
       return <GalleryIcon size={size} />;
     case "product-description":
@@ -1205,12 +1224,33 @@ function BlockTypeIcon({
       return <CartIcon size={size} />;
     case "search":
       return <SearchIcon size={size} />;
+    case "booking":
+      return <CalendarIcon size={size} />;
     default:
       return <ArticlesIcon size={size} />;
   }
 }
 
 // ── SVG Icons ─────────────────────────────────────────────────────────────────
+
+function CalendarIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </svg>
+  );
+}
 
 function SearchIcon({ size = 18 }: { size?: number }) {
   return (
@@ -1869,6 +1909,22 @@ function ProductPriceIcon({ size = 16 }: { size?: number }) {
     >
       <path d="M8.5 1.5H14.5V7.5L7.5 14.5L1.5 8.5Z" />
       <circle cx="11.5" cy="4.5" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+function ClockIcon({ size = 16 }: { size?: number }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
     </svg>
   );
 }

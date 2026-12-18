@@ -11,6 +11,7 @@
 {%- set b = b | merge({config: b.config | merge({
   src: _pi.src, imgWidth: _pi.width, imgHeight: _pi.height, eager: true,
   alt: _productCtx.title,
+  linkDecorative: true,
   linkUrl: "/" + lang + "/products/" + _productCtx.slug + ".html",
   aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "1/1"
 })}) -%}
@@ -20,10 +21,14 @@
   sizes: "(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw",
   imgWidth: _pi.thumbWidth, imgHeight: _pi.thumbHeight, eager: false,
   alt: _productCtx.title,
+  linkDecorative: true,
   linkUrl: "/" + lang + "/products/" + _productCtx.slug + ".html",
   aspectRatio: b.config.aspectRatio if b.config.aspectRatio else "1/1"
 })}) -%}
 {%- endif -%}
+{#- linkDecorative: the title block links to the same page right beside the image
+    (and the hero links to its own page), so the image link stays out of the tab
+    order and the accessibility tree. -#}
 {%- include "partials/blocks/image.njk" -%}
 {%- if _cardTemplate %}</div>{% endif -%}
 {%- endif -%}

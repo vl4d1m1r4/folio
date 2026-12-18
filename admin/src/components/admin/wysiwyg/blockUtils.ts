@@ -36,9 +36,11 @@ import {
   applyProductExcerptDefaults,
   applyProductCategoryDefaults,
   applyProductSkuDefaults,
+  applyProductDurationDefaults,
   applyProductGalleryDefaults,
   applyProductDescriptionDefaults,
   applyProductBuyDefaults,
+  applyBookingDefaults,
   applyCartIconDefaults,
   applySearchDefaults,
 } from "../blockShared";
@@ -245,9 +247,11 @@ function baseConfig(type: BlockType): Record<string, unknown> {
   if (type === "product-excerpt") applyProductExcerptDefaults(config);
   if (type === "product-category") applyProductCategoryDefaults(config);
   if (type === "product-sku") applyProductSkuDefaults(config);
+  if (type === "product-duration") applyProductDurationDefaults(config);
   if (type === "product-gallery") applyProductGalleryDefaults(config);
   if (type === "product-description") applyProductDescriptionDefaults(config);
   if (type === "product-buy") applyProductBuyDefaults(config);
+  if (type === "booking") applyBookingDefaults(config);
   if (type === "cart-icon") applyCartIconDefaults(config);
   if (type === "search") applySearchDefaults(config);
   return config;

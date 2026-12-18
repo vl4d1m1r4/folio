@@ -40,8 +40,10 @@ func deleteSyncFailedMessage(err error) string {
 // buildCatalogProduct turns a product into the commerce catalog payload. A
 // variant title is the product title in each language (falling back to the
 // default language), followed by " — " and the option value labels joined by
-// " / " in option order, each label falling back the same way.
-func buildCatalogProduct(p models.Product, langs []string, defaultLang string) commerce.CatalogProduct {
+// " / " in option order, each label falling back the same way. staff (keyed
+// by calendar id) decides each booking calendar's active flag: a calendar
+// with no staff profile counts as active.
+func buildCatalogProduct(p models.Product, langs []string, defaultLang string, staff map[int64]models.Staff) commerce.CatalogProduct {
 	titles := map[string]string{}
 	for _, t := range p.Translations {
 		titles[t.LangCode] = t.Title
@@ -101,6 +103,28 @@ func buildCatalogProduct(p models.Product, langs []string, defaultLang string) c
 			PublishedAt:    publishedAt,
 		})
 	}
+	if b := p.Booking; b != nil {
+		cb := &commerce.CatalogBooking{
+			DurationMin:    b.DurationMin,
+			IntervalMin:    b.IntervalMin,
+			BufferAfterMin: b.BufferAfterMin,
+			ChoosePerson:   b.PersonStep(),
+			Calendars:      make([]commerce.CatalogBookingCalendar, 0, len(b.Calendars)),
+		}
+		for _, c := range b.Calendars {
+			// A profile decides; without one, only a product with no person
+			// step may offer the calendar (the buyer never sees who it is).
+			s, ok := staff[c.CalendarID]
+			active := !cb.ChoosePerson
+			if ok {
+				active = s.Active
+			}
+			cb.Calendars = append(cb.Calendars, commerce.CatalogBookingCalendar{
+				CalendarID: c.CalendarID, FeeMinor: c.FeeMinor, Active: active,
+			})
+		}
+		out.Booking = cb
+	}
 	return out
 }
 
@@ -145,7 +169,11 @@ func (h *ProductsHandler) syncProduct(ctx context.Context, id int64) error {
 		return h.syncer.DeleteProduct(ctx, id)
 	}
 	langs, def := h.languages(ctx)
-	return h.syncer.PutProduct(ctx, buildCatalogProduct(*p, langs, def))
+	staff, err := h.repo.StaffByCalendar(ctx)
+	if err != nil {
+		return err
+	}
+	return h.syncer.PutProduct(ctx, buildCatalogProduct(*p, langs, def, staff))
 }
 
 // resyncCatalog replaces commerce's whole catalog with every product, drafts
@@ -163,6 +191,10 @@ func (h *ProductsHandler) resyncCatalog(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	staff, err := h.repo.StaffByCalendar(ctx)
+	if err != nil {
+		return 0, err
+	}
 	products := make([]commerce.CatalogProduct, 0, len(ids))
 	for _, id := range ids {
 		p, err := h.repo.GetProductByID(ctx, id)
@@ -170,7 +202,7 @@ func (h *ProductsHandler) resyncCatalog(ctx context.Context) (int, error) {
 			return 0, err
 		}
 		if p != nil {
-			products = append(products, buildCatalogProduct(*p, langs, def))
+			products = append(products, buildCatalogProduct(*p, langs, def, staff))
 		}
 	}
 	if err := h.syncer.PutCatalog(ctx, h.loadShop(ctx).Currency, products); err != nil {

@@ -56,8 +56,34 @@ function canReceive(targetType: string, type: BlockType): boolean {
     (targetType === "product-card" &&
       type !== "product-description" &&
       type !== "product-gallery" &&
-      type !== "product-buy") ||
+      type !== "product-buy" &&
+      type !== "booking") ||
     (targetType === "product-grid" && type === "product-card")
+  );
+}
+
+/** Block types that only work on the product page itself, never in a card. */
+const PRODUCT_PAGE_ONLY = new Set<string>(["booking"]);
+
+/** Whether `id` is a product card or grid, or sits inside one. */
+function inProductCard(blocks: AnyBlock[], id: string): boolean {
+  const walk = (list: AnyBlock[], inCard: boolean): boolean | null => {
+    for (const b of list) {
+      const here = inCard || b.type === "product-card" || b.type === "product-grid";
+      if (b.id === id) return here;
+      const found = walk((b.children ?? []) as AnyBlock[], here);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  return walk(blocks, false) ?? false;
+}
+
+/** Whether a tree holds a block that must stay out of product cards. */
+function hasPageOnly(block: AnyBlock): boolean {
+  return (
+    PRODUCT_PAGE_ONLY.has(block.type) ||
+    ((block.children ?? []) as AnyBlock[]).some(hasPageOnly)
   );
 }
 
@@ -105,6 +131,8 @@ export interface WysiwygShellProps {
   catalogEnabled?: boolean;
   /** Shop currency for the mock product prices in the canvas */
   shopCurrency?: string;
+  /** Block types this builder never offers (e.g. booking in the card builder) */
+  excludeTypes?: readonly string[];
 }
 
 export function WysiwygShell({
@@ -134,6 +162,7 @@ export function WysiwygShell({
   productCtx,
   catalogEnabled = false,
   shopCurrency,
+  excludeTypes,
 }: WysiwygShellProps) {
   // Category names for the product-grid badge (fetched here, never in the iframe)
   const { data: productCategories } = useQuery({
@@ -344,7 +373,11 @@ export function WysiwygShell({
   function insertPattern(pattern: BlockPattern, targetId: string | null) {
     const root = preparePattern(pattern);
     const target = targetId ? findBlock(anyBlocks(), targetId) : null;
-    if (target && canReceive(target.type, root.type as BlockType)) {
+    if (
+      target &&
+      canReceive(target.type, root.type as BlockType) &&
+      !(hasPageOnly(root) && inProductCard(anyBlocks(), target.id))
+    ) {
       const kids = target.children ?? [];
       root.order = kids.length;
       commit(
@@ -360,6 +393,7 @@ export function WysiwygShell({
   }
 
   function addBlock(type: BlockType, targetId: string | null) {
+    if (excludeTypes?.includes(type)) return;
     // Preset types expand into a complete block tree
     if (type === "preset-nav" || type === "preset-footer") {
       const presetBlocks =
@@ -384,7 +418,11 @@ export function WysiwygShell({
     if (targetId) {
       // Try to add as child of the target container
       const target = findBlock(anyBlocks(), targetId);
-      if (target && canReceive(target.type, type)) {
+      if (
+        target &&
+        canReceive(target.type, type) &&
+        !(PRODUCT_PAGE_ONLY.has(type) && inProductCard(anyBlocks(), target.id))
+      ) {
         const childCount = target.children?.length ?? 0;
         const child =
           usesTranslations(mode)
@@ -748,6 +786,7 @@ export function WysiwygShell({
             pageSettingsNode={pageSettingsNode}
             catalogEnabled={catalogEnabled}
             commerceEnabled={commerceEnabled}
+            excludeTypes={excludeTypes}
             collapsedIds={collapsedIds}
             onToggleCollapsed={toggleCollapsed}
           />

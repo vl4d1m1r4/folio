@@ -22,6 +22,14 @@ const ProductCategoriesPage = lazy(
 );
 const OrdersPage = lazy(() => import("./pages/admin/OrdersPage"));
 const OrderDetailPage = lazy(() => import("./pages/admin/OrderDetailPage"));
+const AppointmentsPage = lazy(() => import("./pages/admin/AppointmentsPage"));
+const AppointmentDetailPage = lazy(
+  () => import("./pages/admin/AppointmentDetailPage"),
+);
+const CalendarsPage = lazy(() => import("./pages/admin/CalendarsPage"));
+const CalendarEditPage = lazy(() => import("./pages/admin/CalendarEditPage"));
+const StaffPage = lazy(() => import("./pages/admin/StaffPage"));
+const StaffEditPage = lazy(() => import("./pages/admin/StaffEditPage"));
 const ShopSettingsPage = lazy(() => import("./pages/admin/ShopSettingsPage"));
 const MediaPage = lazy(() => import("./pages/admin/MediaPage"));
 const ContactsPage = lazy(() => import("./pages/admin/ContactsPage"));
@@ -29,6 +37,7 @@ const NewsletterPage = lazy(() => import("./pages/admin/NewsletterPage"));
 const PagesPage = lazy(() => import("./pages/admin/PagesPage"));
 const PageEditPage = lazy(() => import("./pages/admin/PageEditPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
+const AccountPage = lazy(() => import("./pages/admin/AccountPage"));
 const HomeBuilderPage = lazy(() => import("./pages/admin/HomeBuilderPage"));
 const HeaderBuilderPage = lazy(() => import("./pages/admin/HeaderBuilderPage"));
 const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
@@ -154,6 +163,54 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: "appointments",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <AppointmentsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "appointments/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <AppointmentDetailPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "calendars",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <CalendarsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "calendars/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <CalendarEditPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "staff",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <StaffPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "staff/:id",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <StaffEditPage />
+          </Suspense>
+        ),
+      },
+      {
         path: "shop-settings",
         element: (
           <Suspense fallback={<Loading />}>
@@ -206,6 +263,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <SettingsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "account",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <AccountPage />
           </Suspense>
         ),
       },

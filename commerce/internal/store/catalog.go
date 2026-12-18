@@ -60,6 +60,8 @@ func ValidPublishedAt(s *string) bool {
 type CatalogProduct struct {
 	ProductID int64            `json:"product_id"`
 	Variants  []CatalogVariant `json:"variants"`
+	// Booking is set for bookable (appointment) products.
+	Booking *CatalogBooking `json:"booking,omitempty"`
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -104,13 +106,27 @@ func (s *Store) PutProduct(ctx context.Context, p CatalogProduct) error {
 	if err := insertVariants(ctx, tx, p, now()); err != nil {
 		return err
 	}
+	if err := replaceBooking(ctx, tx, p); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
-// DeleteProduct removes the product's variants from the catalog.
+// DeleteProduct removes the product's variants and booking settings from the
+// catalog.
 func (s *Store) DeleteProduct(ctx context.Context, productID int64) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM catalog_variants WHERE product_id = ?`, productID)
-	return err
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_variants WHERE product_id = ?`, productID); err != nil {
+		return err
+	}
+	if err := deleteBooking(ctx, tx, productID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // PutCatalog replaces the whole catalog and stores the currency.
@@ -123,9 +139,18 @@ func (s *Store) PutCatalog(ctx context.Context, currency string, products []Cata
 	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_variants`); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_booking_calendars`); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_booking`); err != nil {
+		return err
+	}
 	at := now()
 	for _, p := range products {
 		if err := insertVariants(ctx, tx, p, at); err != nil {
+			return err
+		}
+		if err := replaceBooking(ctx, tx, p); err != nil {
 			return err
 		}
 	}

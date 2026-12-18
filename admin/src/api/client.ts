@@ -1,3 +1,4 @@
+import type { CardPayments } from "./payments";
 import type {
   Article,
   Language,
@@ -19,6 +20,17 @@ import type {
   CommerceSettings,
   ShippingZone,
   StockRow,
+  BookingCalendar,
+  Staff,
+  BookingSettings,
+  CalendarRule,
+  AppointmentDetail,
+  AppointmentFilters,
+  BookingDay,
+  NewAppointmentInput,
+  PaginatedAppointments,
+  Account,
+  TwoFactorSetup,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -85,6 +97,19 @@ async function productWrite(p: Promise<Product>): Promise<Product> {
   }
 }
 
+/** A staff write answers 502 {error, staff} when the profile was saved but the shop sync failed. */
+async function staffWrite(p: Promise<Staff>): Promise<Staff> {
+  try {
+    return await p;
+  } catch (e) {
+    const body = e instanceof ApiError ? (e.body as { staff?: Staff }) : null;
+    if (e instanceof ApiError && e.status === 502 && body?.staff) {
+      return { ...body.staff, shop_warning: e.message };
+    }
+    throw e;
+  }
+}
+
 const shopPath = (p: string) => `/admin/shop/${p}`;
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -92,15 +117,23 @@ const shopPath = (p: string) => `/admin/shop/${p}`;
 export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
+  getRobotsConfig: () =>
+    request<{ content: string; is_default: boolean; default: string }>("/config/robots"),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────
 
 export const adminApi = {
   login: (username: string, password: string) =>
-    request<{ expires_at: string }>("/auth/login", {
+    request<{ expires_at?: string; mfa_required?: boolean }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  /** Second login step: an authenticator code or a recovery code. */
+  loginTwoFactor: (code: string) =>
+    request<{ expires_at: string }>("/auth/login/2fa", {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   refresh: () =>
     request<{ expires_at: string }>("/auth/refresh", {
@@ -223,6 +256,28 @@ export const adminApi = {
       auth: true,
     }),
 
+  // Staff profiles (folio; linked to booking calendars)
+  listStaff: () => request<Staff[]>("/admin/staff", { auth: true }),
+  getStaff: (id: number) => request<Staff>(`/admin/staff/${id}`, { auth: true }),
+  createStaff: (data: Omit<Staff, "id" | "shop_warning">) =>
+    staffWrite(
+      request<Staff>("/admin/staff", {
+        method: "POST",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  updateStaff: (id: number, data: Omit<Staff, "id" | "shop_warning">) =>
+    staffWrite(
+      request<Staff>(`/admin/staff/${id}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+        auth: true,
+      }),
+    ),
+  deleteStaff: (id: number) =>
+    request<void>(`/admin/staff/${id}`, { method: "DELETE", auth: true }),
+
   getTags: () => request<string[]>("/admin/tags", { auth: true }),
 
   // Media
@@ -288,18 +343,61 @@ export const adminApi = {
       auth: true,
     }),
 
+  // Booking calendars and settings (commerce, through the shop proxy).
+  listCalendars: () =>
+    request<BookingCalendar[]>(shopPath("booking/calendars"), { auth: true }),
+  createCalendar: (b: { name: string; time_zone: string }) =>
+    request<BookingCalendar>(shopPath("booking/calendars"), {
+      method: "POST",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
+  updateCalendar: (id: number, b: { name: string; time_zone: string }) =>
+    request<BookingCalendar>(shopPath(`booking/calendars/${id}`), {
+      method: "PUT",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
+  deleteCalendar: (id: number) =>
+    request<void>(shopPath(`booking/calendars/${id}`), {
+      method: "DELETE",
+      auth: true,
+    }),
+  getCalendarRules: async (id: number) =>
+    (
+      await request<{ rules: CalendarRule[] }>(
+        shopPath(`booking/calendars/${id}/rules`),
+        { auth: true },
+      )
+    ).rules,
+  putCalendarRules: (id: number, rules: CalendarRule[]) =>
+    request<{ rules: CalendarRule[]; flagged: number[] }>(
+      shopPath(`booking/calendars/${id}/rules`),
+      { method: "PUT", body: JSON.stringify({ rules }), auth: true },
+    ),
+  getBookingSettings: () =>
+    request<BookingSettings>(shopPath("booking/settings"), { auth: true }),
+  putBookingSettings: (b: BookingSettings) =>
+    request<BookingSettings>(shopPath("booking/settings"), {
+      method: "PUT",
+      body: JSON.stringify(b),
+      auth: true,
+    }),
   // Shop (commerce): everything but resync is proxied to the shop service.
   shop: {
     listOrders: ({
       status,
       q,
       page = 1,
+      awaitingPayment,
     }: {
       status?: OrderStatus | "";
       q?: string;
       page?: number;
+      awaitingPayment?: boolean;
     }) => {
       const qs = new URLSearchParams({ page: String(page) });
+      if (awaitingPayment) qs.set("awaiting_payment", "1");
       if (status) qs.set("status", status);
       if (q?.trim()) qs.set("q", q.trim());
       return request<PaginatedOrders>(shopPath(`orders?${qs}`), { auth: true });
@@ -312,15 +410,36 @@ export const adminApi = {
         body: JSON.stringify({ status, note }),
         auth: true,
       }),
+    markOrderPaid: (id: number) =>
+      request<Order>(shopPath(`orders/${id}/paid`), {
+        method: "POST",
+        auth: true,
+      }),
+    checkOrderPayment: (id: number) =>
+      request<Order>(shopPath(`orders/${id}/check-payment`), {
+        method: "POST",
+        auth: true,
+      }),
     setOrderNote: (id: number, note: string) =>
       request<Order>(shopPath(`orders/${id}/note`), {
         method: "PUT",
         body: JSON.stringify({ internal_note: note }),
         auth: true,
       }),
+    getPayments: () =>
+      request<CardPayments>(shopPath("payments"), { auth: true }),
+    putPayments: (body: unknown) =>
+      request<CardPayments>(shopPath("payments"), {
+        method: "PUT",
+        body: JSON.stringify(body),
+        auth: true,
+      }),
     getSettings: () =>
       request<CommerceSettings>(shopPath("settings"), { auth: true }),
-    putSettings: (s: Pick<CommerceSettings, "shipping_vat_rate_bp" | "cod_enabled">) =>
+    putSettings: (s: Pick<
+        CommerceSettings,
+        "shipping_vat_rate_bp" | "cod_enabled" | "bank_transfer_enabled"
+      >) =>
       request<CommerceSettings>(shopPath("settings"), {
         method: "PUT",
         body: JSON.stringify(s),
@@ -359,6 +478,77 @@ export const adminApi = {
         body: JSON.stringify(s),
         auth: true,
       }),
+    listAppointments: (f: AppointmentFilters) => {
+      const qs = new URLSearchParams({ page: String(f.page ?? 1) });
+      if (f.from) qs.set("from", f.from);
+      if (f.to) qs.set("to", f.to);
+      if (f.product_id) qs.set("product_id", String(f.product_id));
+      if (f.calendar_id) qs.set("calendar_id", String(f.calendar_id));
+      if (f.status) qs.set("status", f.status);
+      if (f.review) qs.set("review", "1");
+      if (f.sort) qs.set("sort", f.sort);
+      return request<PaginatedAppointments>(
+        shopPath(`booking/appointments?${qs}`),
+        { auth: true },
+      );
+    },
+    getAppointment: (id: number) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}`), {
+        auth: true,
+      }),
+    createAppointment: (b: NewAppointmentInput) =>
+      request<AppointmentDetail>(shopPath("booking/appointments"), {
+        method: "POST",
+        body: JSON.stringify(b),
+        auth: true,
+      }),
+    moveAppointment: (id: number, startUtc: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/move`), {
+        method: "POST",
+        body: JSON.stringify({ start_utc: startUtc }),
+        auth: true,
+      }),
+    cancelAppointment: (id: number, note: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/cancel`), {
+        method: "POST",
+        body: JSON.stringify({ note }),
+        auth: true,
+      }),
+    completeAppointment: (id: number) =>
+      request<AppointmentDetail>(
+        shopPath(`booking/appointments/${id}/complete`),
+        { method: "POST", auth: true },
+      ),
+    setAppointmentNote: (id: number, note: string) =>
+      request<AppointmentDetail>(shopPath(`booking/appointments/${id}/note`), {
+        method: "PUT",
+        body: JSON.stringify({ note }),
+        auth: true,
+      }),
+    clearAppointmentReview: (id: number) =>
+      request<AppointmentDetail>(
+        shopPath(`booking/appointments/${id}/review/clear`),
+        { method: "POST", auth: true },
+      ),
+    /** One date's free starts under the admin policy; exclude: the appointment being moved. */
+    adminAvailability: (q: {
+      product: number;
+      calendar: number;
+      date: string;
+      tz: string;
+      exclude?: number;
+    }) => {
+      const qs = new URLSearchParams({
+        product: String(q.product),
+        calendar: String(q.calendar),
+        date: q.date,
+        tz: q.tz,
+      });
+      if (q.exclude) qs.set("exclude", String(q.exclude));
+      return request<BookingDay>(shopPath(`booking/availability?${qs}`), {
+        auth: true,
+      });
+    },
     /** Pushes the whole catalog to the shop service (Folio endpoint). */
     resync: () =>
       request<{ products: number }>("/admin/shop-resync", {
@@ -371,6 +561,42 @@ export const adminApi = {
     request<{ message: string }>("/admin/settings/test-email", {
       method: "POST",
       body: JSON.stringify({ to }),
+      auth: true,
+    }),
+
+  // Account. A wrong password or code answers 400, never 401, so a typo here
+  // doesn't sign the admin out.
+  getAccount: () => request<Account>("/admin/account", { auth: true }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/admin/account/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password, new_password }),
+      auth: true,
+    }),
+  setupTwoFactor: () =>
+    request<TwoFactorSetup>("/admin/account/2fa/setup", {
+      method: "POST",
+      auth: true,
+    }),
+  /** Needs the current password; also sets a new session cookie and signs out other sessions. */
+  enableTwoFactor: (current_password: string, code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ current_password, code }),
+      auth: true,
+    }),
+  regenerateRecoveryCodes: (password: string, code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/recovery-codes", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
+      auth: true,
+    }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  disableTwoFactor: (password: string, code: string) =>
+    request<void>("/admin/account/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
       auth: true,
     }),
 };

@@ -53,7 +53,30 @@ type Product struct {
 	CategoryIDs  []int64              `json:"category_ids"`
 	Options      []ProductOption      `json:"options"`
 	Variants     []ProductVariant     `json:"variants"`
+	// Booking makes the product an appointment service; nil = ordinary product.
+	Booking *ProductBooking `json:"booking"`
 }
+
+// ProductCalendar links a bookable product to a commerce calendar, with the
+// fee added to the price when the buyer books that calendar.
+type ProductCalendar struct {
+	CalendarID int64 `json:"calendar_id"`
+	FeeMinor   int64 `json:"fee_minor"`
+}
+
+// ProductBooking is a bookable product's appointment settings.
+type ProductBooking struct {
+	DurationMin    int  `json:"duration_min"`
+	IntervalMin    int  `json:"interval_min"`
+	BufferAfterMin int  `json:"buffer_after_min"`
+	ChoosePerson   bool `json:"choose_person"`
+	// Calendars are in display order.
+	Calendars []ProductCalendar `json:"calendars"`
+}
+
+// PersonStep reports whether the buyer picks a person: always with two or
+// more calendars, otherwise as stored.
+func (b ProductBooking) PersonStep() bool { return b.ChoosePerson || len(b.Calendars) >= 2 }
 
 type PaginatedProducts struct {
 	Items []Product `json:"items"`
@@ -128,6 +151,33 @@ type PublicProduct struct {
 	PriceMaxMinor   int64 `json:"price_max_minor"`
 	RegularMinMinor int64 `json:"regular_min_minor"` // min regular price over enabled variants
 	OnSale          bool  `json:"on_sale"`           // any enabled variant has a sale price
+
+	// Booking is set for a bookable product. Its price summary then includes
+	// the lowest and highest fee among the people shown.
+	Booking *PublicBooking `json:"booking"`
+}
+
+// PublicBookingPerson is an active staff member a bookable product can be
+// booked with.
+type PublicBookingPerson struct {
+	CalendarID  int64       `json:"calendar_id"`
+	StaffID     int64       `json:"staff_id"`
+	Name        string      `json:"name"`
+	Description string      `json:"description"`
+	Image       *CoverImage `json:"image"`
+	FeeMinor    int64       `json:"fee_minor"`
+}
+
+// PublicBooking is the public part of a product's booking settings.
+type PublicBooking struct {
+	DurationMin  int  `json:"duration_min"`
+	ChoosePerson bool `json:"choose_person"`
+	// CalendarID is the single calendar when ChoosePerson is false.
+	CalendarID int64 `json:"calendar_id,omitempty"`
+	// People are the active staff of the linked calendars, in link order.
+	People []PublicBookingPerson `json:"people"`
+
+	fee int64 // the single calendar's fee when ChoosePerson is false
 }
 
 type PaginatedPublicProducts struct {

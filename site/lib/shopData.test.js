@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { jsonScript, productBuyData, regionNames, shopStrings } from "./shopData.js";
+import { bookingUrls, jsonScript, productBuyData, regionNames, shopStrings, staffNames } from "./shopData.js";
 
 test("shopStrings keeps only the shop keys", () => {
   assert.deepEqual(
@@ -12,6 +12,7 @@ test("shopStrings keeps only the shop keys", () => {
       product_sold_out: "Sold out",
       product_choose_options: "Choose",
       product_back: "Back",
+      booking_book: "Book",
       contact_title: "Contact",
     }),
     {
@@ -21,6 +22,7 @@ test("shopStrings keeps only the shop keys", () => {
       shop_error_generic: "Oops",
       product_sold_out: "Sold out",
       product_choose_options: "Choose",
+      booking_book: "Book",
     },
   );
   assert.deepEqual(shopStrings(undefined), {});
@@ -54,4 +56,31 @@ test("regionNames: country names by code in the build's language", () => {
   assert.ok(Object.keys(mk).length > 200);
   assert.ok(!("ZZ" in mk) && !("AA" in mk));
   assert.deepEqual(regionNames("not a locale!"), {});
+});
+
+test("staffNames maps calendar ids to public names", () => {
+  assert.deepEqual(
+    staffNames([
+      { id: 1, calendar_id: 4, name: "Ana" },
+      { id: 2, calendar_id: null, name: "No calendar" },
+      { id: 3, calendar_id: 5, name: "" },
+    ]),
+    { 4: "Ana" },
+  );
+  assert.deepEqual(staffNames(undefined), {});
+});
+
+test("bookingUrls maps bookable product ids to their pages", () => {
+  assert.deepEqual(
+    bookingUrls(
+      [
+        { id: 3, slug: "session", booking: { duration_min: 50 } },
+        { id: 4, slug: "shirt", booking: null },
+        { id: 5, slug: "short", booking: { duration_min: 30 } },
+      ],
+      "mk",
+    ),
+    { 3: "/mk/products/session.html", 5: "/mk/products/short.html" },
+  );
+  assert.deepEqual(bookingUrls(undefined, "en"), {});
 });

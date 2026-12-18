@@ -45,6 +45,9 @@
     {% if shop.catalog %}<script type="importmap">{{ shop.selling | siteImportMap | jsonScript | safe }}</script>
     {% include "partials/search-config.njk" %}{% endif %}
     {% if shop.selling %}{% include "partials/shop-strings.njk" %}{% endif %}
+    {#- The booking block's script, on the product page of a bookable product
+        (product.njk sets `product`); it imports shop.js through the map. -#}
+    {% if shop.selling and product and product.booking %}<script type="module" src="{{ "/site-assets/booking.js" | assetUrl }}"></script>{% endif %}
     {# Settings → Custom Code: site-only HTML, global JS, then one folio:render #}
     {% if customCode.site_html %}{{ customCode.site_html | safe }}{% endif %}
     {% if customCode.js %}<script id="folio-custom-js">{{ customCode.js | safe }}</script>{% endif %}

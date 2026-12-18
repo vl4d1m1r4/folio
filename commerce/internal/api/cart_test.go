@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 )
 
 type cartLine struct {
+	LineID    int64  `json:"line_id"`
 	VariantID int64  `json:"variant_id"`
 	ProductID int64  `json:"product_id"`
 	SKU       string `json:"sku"`
@@ -399,5 +401,89 @@ func TestCart_GetRenewsCartAge(t *testing.T) {
 	}
 	if n, err := st.DeleteStaleCarts(t.Context(), clock.Add(20*24*time.Hour)); err != nil || n != 0 {
 		t.Fatalf("swept %d carts (%v) 20 days after the last view, want 0", n, err)
+	}
+}
+
+func TestCartItems_BookingRequired422(t *testing.T) {
+	e, _ := bookingApp(t)
+	seedBooking(t, e)
+	rec := shop(t, e, http.MethodPost, "/shop/api/cart/items", map[string]any{"variant_id": 70, "qty": 1}, nil)
+	if rec.Code != http.StatusUnprocessableEntity || !bytes.Contains(rec.Body.Bytes(), []byte(`"code":"booking_required"`)) ||
+		cartCookie(rec) != nil {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body)
+	}
+	// PATCH and DELETE by variant never reach a booking line.
+	rec = shop(t, e, http.MethodPost, "/shop/api/booking/hold", map[string]any{"product": 7, "calendar": 1,
+		"start_utc": "2026-12-16T16:00:00Z", "tz": "Europe/Skopje", "client_key": "cart-items-key"}, nil)
+	ck := cartCookie(rec)
+	if rec.Code != 201 || ck == nil {
+		t.Fatalf("hold: %d %s", rec.Code, rec.Body)
+	}
+	if rec := shop(t, e, http.MethodPatch, "/shop/api/cart/items/70", map[string]any{"qty": 2}, ck); rec.Code != 404 {
+		t.Fatalf("patch: %d %s", rec.Code, rec.Body)
+	}
+	rec = shop(t, e, http.MethodDelete, "/shop/api/cart/items/70", nil, ck)
+	if r := decodeCart(t, rec); rec.Code != 200 || len(r.Items) != 1 || r.Items[0].Qty != 1 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestCartResponse_BookingLineShape(t *testing.T) {
+	e, _ := bookingApp(t)
+	seedBooking(t, e)
+	rec := shop(t, e, http.MethodPost, "/shop/api/booking/hold", map[string]any{"product": 7, "calendar": 1,
+		"start_utc": "2026-12-16T16:00:00Z", "tz": "Europe/Belgrade", "client_key": "shape-test-key"}, nil)
+	ck := cartCookie(rec)
+	if rec.Code != 201 || ck == nil {
+		t.Fatalf("hold: %d %s", rec.Code, rec.Body)
+	}
+	rec = shop(t, e, http.MethodGet, "/shop/api/cart?lang=mk", nil, ck)
+	var r struct {
+		Count         int   `json:"count"`
+		Subtotal      int64 `json:"subtotal_minor"`
+		NeedsShipping bool  `json:"needs_shipping"`
+		HasBooking    bool  `json:"has_booking"`
+		Items         []struct {
+			LineID    int64           `json:"line_id"`
+			VariantID int64           `json:"variant_id"`
+			Title     string          `json:"title"`
+			Qty       int             `json:"qty"`
+			Unit      int64           `json:"unit_price_minor"`
+			LineTotal int64           `json:"line_total_minor"`
+			Available bool            `json:"available"`
+			Booking   json.RawMessage `json:"booking"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.NeedsShipping || !r.HasBooking || r.Count != 1 || r.Subtotal != 150000 || len(r.Items) != 1 {
+		t.Fatalf("cart = %s", rec.Body)
+	}
+	l := r.Items[0]
+	if l.LineID == 0 || l.VariantID != 70 || l.Title != "Кратко советување" || l.Qty != 1 || l.Unit != 150000 ||
+		l.LineTotal != 150000 || !l.Available {
+		t.Fatalf("line = %s", rec.Body)
+	}
+	var b map[string]any
+	if err := json.Unmarshal(l.Booking, &b); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"appointment_id": float64(1), "calendar_id": float64(1),
+		"start_utc": "2026-12-16T16:00:00Z", "end_utc": "2026-12-16T16:30:00Z",
+		"calendar_tz": "Europe/Skopje", "buyer_tz": "Europe/Belgrade", "duration_min": float64(30),
+		"fee_minor": float64(30000), "expires_at": "2026-12-01T09:10:00Z", "live": true}
+	if !reflect.DeepEqual(b, want) {
+		t.Fatalf("booking = %v", b)
+	}
+
+	// An ordinary line makes the cart need shipping; it has a null booking.
+	putProduct(t, e, variant(40, "M"))
+	rec = shop(t, e, http.MethodPost, "/shop/api/cart/items", map[string]any{"variant_id": 40, "qty": 1}, ck)
+	if err := json.Unmarshal(rec.Body.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if !r.NeedsShipping || !r.HasBooking || len(r.Items) != 2 || string(r.Items[1].Booking) != "null" {
+		t.Fatalf("mixed cart = %s", rec.Body)
 	}
 }

@@ -4,9 +4,10 @@ pagination:
   size: 1
   alias: lang
   addAllPagesToCollections: true
+sitemap: false
 ---
 {#- The checkout page. The form is server-rendered; shop.js fills the country
-    list and the order summary, and submits the order (cash on delivery).
+    list and the order summary, and submits the order (cash on delivery or bank transfer).
     Emitted only while the shop is selling (checkout.11tydata.js). -#}
 {% extends "layouts/base.njk" %}
 
@@ -36,7 +37,9 @@ pagination:
         {{ field("email", s.checkout_email, "email", "email") }}
         {{ field("phone", s.checkout_phone, "tel", "tel") }}
       </fieldset>
-      <fieldset>
+      {#- Shown only while the cart has a line that ships (shop.js hides it,
+          and its fields stop being required, for a cart of bookings). -#}
+      <fieldset data-checkout-address>
         <legend>{{ s.checkout_address }}</legend>
         {{ field("line1", s.checkout_line1, "text", "address-line1") }}
         {{ field("line2", s.checkout_line2, "text", "address-line2", false) }}
@@ -48,23 +51,37 @@ pagination:
           <label for="checkout-country">{{ s.checkout_country }} <span aria-hidden="true" style="color: var(--color-accent);">*</span></label>
           <select id="checkout-country" name="country" autocomplete="country" required data-checkout-country></select>
         </div>
+      </fieldset>
+      <fieldset>
         <div class="folio-field">
           <label for="checkout-note">{{ s.checkout_note }}</label>
           <textarea id="checkout-note" name="note" rows="3" maxlength="1000"></textarea>
         </div>
       </fieldset>
-      <fieldset>
+      {#- shop.js shows the methods checkout/options offers (never cash on
+          delivery with a booking) and checks the first one. -#}
+      <fieldset class="folio-payment-methods">
         <legend>{{ s.checkout_payment }}</legend>
-        <label class="folio-radio">
+        <label class="folio-radio" data-payment-method="cod">
           <input type="radio" name="payment_method" value="cod" checked />
           <span>{{ s.checkout_cod }}</span>
         </label>
+        <label class="folio-radio" data-payment-method="bank_transfer" hidden>
+          <input type="radio" name="payment_method" value="bank_transfer" />
+          <span>{{ s.checkout_bank_transfer }}</span>
+        </label>
+        <label class="folio-radio" data-payment-method="card" hidden>
+          <input type="radio" name="payment_method" value="card" />
+          <span>{{ s.checkout_pay_card }}</span>
+        </label>
+        <p class="folio-payment-note" data-payment-note="bank_transfer" hidden>{{ s.checkout_bank_transfer_instructions }}</p>
       </fieldset>
     </div>
     <aside class="folio-checkout-side">
       <div data-checkout-summary class="folio-checkout-summary" aria-live="polite">
         <div class="folio-cart-loading" aria-hidden="true"></div>
       </div>
+      {% include "partials/honeypot.njk" %}
       {% include "partials/turnstile.njk" %}
       <p class="folio-cart-notice" id="checkout-msg" data-checkout-msg role="alert" hidden></p>
       <button type="submit" class="folio-btn folio-btn-primary folio-checkout-submit" data-checkout-submit disabled>{{ s.checkout_place_order }}</button>

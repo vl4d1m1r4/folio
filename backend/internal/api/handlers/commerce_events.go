@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -142,7 +143,22 @@ func (h *CommerceEventsHandler) Receive(c echo.Context) error {
 		if sent {
 			continue
 		}
-		subject, html, err := emails.Render(m.kind, ev.Order, emails.Strings(h.emailLang(ctx, m.kind, ev.Order), h.defaultLang(ctx), storedUIStrings(ctx, h.repo)))
+		lang := h.emailLang(ctx, m.kind, ev.Order)
+		var people map[int64]string
+		if ev.Order.HasAppointment() || ev.Appointment != nil {
+			if people, err = h.staffNames(ctx, lang); err != nil {
+				log.Printf("[commerce] event %s: load staff: %v", ev.ID, err)
+				fail(http.StatusInternalServerError, "could not read staff")
+				continue
+			}
+		}
+		texts := emails.Strings(lang, h.defaultLang(ctx), storedUIStrings(ctx, h.repo))
+		var subject, html string
+		if m.kind == emails.KindAppointmentMoved || m.kind == emails.KindAppointmentCancelled {
+			subject, html, err = emails.RenderAppointment(m.kind, ev.Order, *ev.Appointment, texts, people)
+		} else {
+			subject, html, err = emails.Render(m.kind, ev.Order, texts, people)
+		}
 		if err != nil {
 			log.Printf("[commerce] event %s (%s): %v", ev.ID, ev.Type, err)
 			fail(http.StatusInternalServerError, "could not render email")
@@ -187,7 +203,7 @@ func (h *CommerceEventsHandler) recordEvent(ctx context.Context, ev commerce.Eve
 // emailLang is the language of one email: the buyer's order language, or
 // the shop's default language for the owner's notification.
 func (h *CommerceEventsHandler) emailLang(ctx context.Context, kind string, o commerce.Order) string {
-	if kind == emails.KindOwner {
+	if emails.ForOwner(kind) {
 		return h.defaultLang(ctx)
 	}
 	return o.Lang
@@ -198,28 +214,82 @@ func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
 }
 
 // emailsFor lists the emails an event sends:
-//   - order.created (cash on delivery) and order.paid: owner notification
-//     and buyer confirmation;
+//   - order.created: owner notification (every payment method), then the
+//     buyer's confirmation for cash on delivery and card (paid right after,
+//     so order.paid sends nothing for card; "booking confirmed" for a card
+//     order with an appointment) or "received" (with the
+//     transfer instructions) for bank transfer;
+//   - order.paid: for bank transfer only, buyer "booking confirmed" when the
+//     order has an appointment, else the buyer confirmation (cash on
+//     delivery and others get nothing: they were confirmed at order.created);
 //   - order.status_changed to shipped: buyer "shipped";
-//   - order.cancelled: buyer "cancelled" (the order.status_changed to
+//   - order.cancelled: buyer "not paid" when commerce cancelled it for
+//     non-payment (nothing for a card order, nor for reason "replaced"),
+//     else buyer "cancelled" (the order.status_changed to
 //     cancelled that comes with it sends nothing);
+//   - order.payment_review: owner "late payment";
+//   - appointment.moved / appointment.cancelled: buyer "appointment moved"
+//     (its new time) / "appointment cancelled", when the event carries the
+//     appointment;
 //   - anything else: nothing.
 func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event) []outgoingEmail {
 	buyer := ev.Order.Buyer.Email
 	var out []outgoingEmail
-	switch {
-	case ev.Type == commerce.EventOrderCreated && ev.Order.PaymentMethod == commerce.PaymentCOD,
-		ev.Type == commerce.EventOrderPaid:
-		// The owner's notification goes first, so it never waits on the
-		// buyer's address.
-		if owner := h.ownerEmail(ctx); owner != "" {
-			out = append(out, outgoingEmail{emails.KindOwner, owner})
+	// The owner's notification goes first, so it never waits on the buyer's
+	// address.
+	owner := func(kind string) {
+		if to := h.ownerEmail(ctx); to != "" {
+			out = append(out, outgoingEmail{kind, to})
 		}
-		out = append(out, outgoingEmail{emails.KindConfirmation, buyer})
-	case ev.Type == commerce.EventOrderStatusChanged && ev.Order.Status == commerce.StatusShipped:
-		out = append(out, outgoingEmail{emails.KindShipped, buyer})
-	case ev.Type == commerce.EventOrderCancelled:
-		out = append(out, outgoingEmail{emails.KindCancelled, buyer})
+	}
+	switch ev.Type {
+	case commerce.EventOrderCreated:
+		owner(emails.KindOwner)
+		switch ev.Order.PaymentMethod {
+		case commerce.PaymentCOD:
+			out = append(out, outgoingEmail{emails.KindConfirmation, buyer})
+		case commerce.PaymentCard:
+			kind := emails.KindConfirmation
+			if ev.Order.HasAppointment() {
+				kind = emails.KindBookingConfirmed
+			}
+			out = append(out, outgoingEmail{kind, buyer})
+		case commerce.PaymentBankTransfer:
+			out = append(out, outgoingEmail{emails.KindReceived, buyer})
+		}
+	case commerce.EventOrderPaid:
+		if ev.Order.PaymentMethod == commerce.PaymentBankTransfer {
+			kind := emails.KindConfirmation
+			if ev.Order.HasAppointment() {
+				kind = emails.KindBookingConfirmed
+			}
+			out = append(out, outgoingEmail{kind, buyer})
+		}
+	case commerce.EventOrderStatusChanged:
+		if ev.Order.Status == commerce.StatusShipped {
+			out = append(out, outgoingEmail{emails.KindShipped, buyer})
+		}
+	case commerce.EventOrderCancelled:
+		switch {
+		case ev.Reason == commerce.ReasonReplaced:
+			// The buyer started a new checkout; nothing to tell them.
+		case ev.Reason == commerce.ReasonUnpaid && ev.Order.PaymentMethod == commerce.PaymentCard:
+			// A card order the buyer never paid: they left the bank page.
+		case ev.Reason == commerce.ReasonUnpaid:
+			out = append(out, outgoingEmail{emails.KindUnpaid, buyer})
+		default:
+			out = append(out, outgoingEmail{emails.KindCancelled, buyer})
+		}
+	case commerce.EventOrderPaymentReview:
+		owner(emails.KindPaymentReview)
+	case commerce.EventAppointmentMoved, commerce.EventAppointmentCancelled:
+		if ev.Appointment != nil {
+			kind := emails.KindAppointmentMoved
+			if ev.Type == commerce.EventAppointmentCancelled {
+				kind = emails.KindAppointmentCancelled
+			}
+			out = append(out, outgoingEmail{kind, buyer})
+		}
 	}
 	// Commerce validates the buyer address at checkout; skip one that is
 	// somehow missing rather than retrying forever.
@@ -242,4 +312,28 @@ func (h *CommerceEventsHandler) ownerEmail(ctx context.Context) string {
 		return s.ContactEmail
 	}
 	return h.contactEmail
+}
+
+// staffNames maps each calendar id to its person's name in lang; a blank
+// name falls back to the default language, then to English.
+func (h *CommerceEventsHandler) staffNames(ctx context.Context, lang string) (map[int64]string, error) {
+	staff, err := h.repo.StaffByCalendar(ctx)
+	if err != nil {
+		return nil, err
+	}
+	order := []string{lang, h.defaultLang(ctx), "en"}
+	out := make(map[int64]string, len(staff))
+	for cal, s := range staff {
+		byLang := make(map[string]string, len(s.Translations))
+		for _, t := range s.Translations {
+			byLang[t.LangCode] = strings.TrimSpace(t.Name)
+		}
+		for _, l := range order {
+			if n := byLang[l]; n != "" {
+				out[cal] = n
+				break
+			}
+		}
+	}
+	return out, nil
 }

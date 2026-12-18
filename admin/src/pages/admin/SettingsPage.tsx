@@ -5,7 +5,7 @@ import {
   WarningNotice,
   useShopConfig,
 } from "../../components/admin/shopShared";
-import { adminApi } from "../../api/client";
+import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
@@ -309,6 +309,7 @@ const TABS = [
   "Translations",
   "Email",
   "Custom Code",
+  "Search Engines",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -348,6 +349,7 @@ export default function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["languages"] });
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
       qc.invalidateQueries({ queryKey: ["shopConfig"] });
+      qc.invalidateQueries({ queryKey: ["robots"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -377,6 +379,9 @@ export default function SettingsPage() {
   const [customCode, setCustomCode] = useState<CustomCode>(
     normalizeCustomCode(settings?.custom_code),
   );
+  const [robotsTxt, setRobotsTxt] = useState<string>(
+    settings?.robots_txt ?? "",
+  );
 
   // Sync once loaded
   useEffect(() => {
@@ -391,6 +396,7 @@ export default function SettingsPage() {
     if (settings.shop) setShop(settings.shop);
     if (settings.custom_code)
       setCustomCode(normalizeCustomCode(settings.custom_code));
+    setRobotsTxt(settings.robots_txt ?? "");
   }, [settings]);
 
   // Apply theme CSS variables and load Google Fonts as soon as theme is available,
@@ -418,6 +424,7 @@ export default function SettingsPage() {
       languages: langs,
       ui_strings: uiStrings,
       custom_code: customCode,
+      robots_txt: robotsTxt,
       shop,
       settings_updated_at: settings?.settings_updated_at,
     } as Partial<AllSettings>);
@@ -530,6 +537,9 @@ export default function SettingsPage() {
       )}
       {activeTab === "Custom Code" && (
         <CustomCodeTab value={customCode} onChange={setCustomCode} />
+      )}
+      {activeTab === "Search Engines" && (
+        <SearchEnginesTab value={robotsTxt} onChange={setRobotsTxt} />
       )}
     </div>
   );
@@ -1875,6 +1885,10 @@ const UI_STRING_GROUPS: {
   keys: { key: string; label: string }[];
 }[] = [
   {
+    label: "Navigation",
+    keys: [{ key: "nav_menu", label: "Sub-navigation menu button (phones)" }],
+  },
+  {
     label: "Contact page",
     keys: [
       { key: "contact_title", label: "Page title" },
@@ -1966,6 +1980,26 @@ const UI_STRING_GROUPS: {
       { key: "email_vat_included", label: "VAT included row" },
       { key: "email_shipping_address", label: "Shipping address heading" },
       { key: "email_payment_cod", label: "Cash on delivery note" },
+      { key: "email_payment_bank_transfer", label: "Bank transfer note" },
+      {
+        key: "email_order_received_subject",
+        label: "Bank transfer order received: subject ({number})",
+      },
+      {
+        key: "email_order_received_intro",
+        label: "Bank transfer order received: intro ({pay_by} = pay-by time)",
+      },
+      { key: "email_booking_confirmed_subject", label: "Booking paid and confirmed: subject ({number})" },
+      { key: "email_order_unpaid_subject", label: "Cancelled for non-payment: subject ({number})" },
+      { key: "email_order_unpaid_intro", label: "Cancelled for non-payment: intro" },
+      {
+        key: "email_owner_payment_review_subject",
+        label: "Owner: late payment on a cancelled order, subject ({number})",
+      },
+      { key: "email_appointment", label: "Appointment row label" },
+      { key: "email_appointment_with", label: "Appointment with person ({name})" },
+      { key: "email_appointment_moved_subject", label: "Appointment moved: subject" },
+      { key: "email_appointment_cancelled_subject", label: "Appointment cancelled: subject" },
     ],
   },
   {
@@ -2029,6 +2063,33 @@ const UI_STRING_GROUPS: {
     ],
   },
   {
+    label: "Booking",
+    keys: [
+      { key: "booking_instruction", label: "Booking instruction" },
+      { key: "booking_person", label: "Person label" },
+      { key: "booking_person_placeholder", label: "Person placeholder" },
+      { key: "booking_date", label: "Date label" },
+      { key: "booking_time", label: "Time label" },
+      { key: "booking_time_zone", label: "Time zone label" },
+      { key: "booking_morning", label: "Morning group" },
+      { key: "booking_afternoon", label: "Afternoon group" },
+      { key: "booking_evening", label: "Evening group" },
+      { key: "booking_price", label: "Price label" },
+      { key: "booking_book", label: "Book (button)" },
+      { key: "booking_prev_month", label: "Previous month (button)" },
+      { key: "booking_next_month", label: "Next month (button)" },
+      { key: "booking_no_times", label: "No free times" },
+      { key: "booking_no_days", label: "No free days" },
+      { key: "booking_loading", label: "Loading" },
+      { key: "booking_slot_taken", label: "Slot taken" },
+      { key: "booking_hold_expires", label: "Reservation expiry ({time})" },
+      { key: "booking_hold_expired", label: "Reservation expired" },
+      { key: "booking_error", label: "Booking error" },
+      { key: "booking_duration", label: "Duration ({minutes})" },
+      { key: "booking_with", label: "With person ({name})" },
+    ],
+  },
+  {
     label: "Checkout",
     keys: [
       { key: "checkout_title", label: "Page title" },
@@ -2049,6 +2110,12 @@ const UI_STRING_GROUPS: {
       { key: "checkout_total", label: "Total row" },
       { key: "checkout_payment", label: "Payment heading" },
       { key: "checkout_cod", label: "Cash on delivery option" },
+      { key: "checkout_bank_transfer", label: "Bank transfer option" },
+      {
+        key: "checkout_bank_transfer_instructions",
+        label: "Bank transfer instructions (account details; also in the order received email)",
+      },
+      { key: "checkout_pay_card", label: "Card option" },
       { key: "checkout_place_order", label: "Place order (button)" },
     ],
   },
@@ -2061,6 +2128,11 @@ const UI_STRING_GROUPS: {
         label: "Thank-you message ({number} = order number)",
       },
       { key: "order_not_found", label: "Order not found" },
+      { key: "order_awaiting_payment", label: "Awaiting payment (unpaid card order)" },
+      { key: "order_pay_now", label: "Pay now (button)" },
+      { key: "order_payment_failed", label: "Card payment failed" },
+      { key: "order_payment_pending", label: "Card payment being confirmed" },
+      { key: "order_pay_by", label: "Pay-by time of an unpaid bank transfer ({time}: date, time and zone)" },
       {
         key: "order_status_awaiting_fulfillment",
         label: "Status: awaiting fulfillment",
@@ -2401,6 +2473,82 @@ function CustomCodeTab({
           runs in the editor.
         </p>
         <p className={warn}>{CUSTOM_CODE_WARNING}</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Search Engines tab ────────────────────────────────────────────────────────
+
+/** `value` is the stored override; "" means "use the built-in default". */
+function SearchEnginesTab({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { data: robots } = useQuery({
+    queryKey: ["robots"],
+    queryFn: api.getRobotsConfig,
+  });
+  const defaultText = robots?.default;
+  // Displayed text, kept locally so clearing the box stays empty. null until
+  // the default has loaded.
+  const [text, setText] = useState<string | null>(null);
+
+  // The stored value: "" means "use the built-in default".
+  function normalize(t: string): string {
+    return t.trim() === "" || t === defaultText ? "" : t;
+  }
+
+  // Initialise once the default is known, and re-initialise when the parent
+  // value changes from outside (e.g. re-sync after save).
+  useEffect(() => {
+    if (defaultText === undefined) return;
+    if (text === null || normalize(text) !== value) {
+      setText(value || defaultText);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, defaultText]);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-(--color-muted)">
+        Search engines like Google and Bing may index the site; AI crawlers and
+        SEO scrapers are asked to stay out. A Sitemap line is added
+        automatically. Changes take effect after saving and rebuilding.
+      </p>
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label htmlFor="robots-txt" className="block text-sm font-medium">
+            robots.txt
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              if (defaultText === undefined) return;
+              setText(defaultText);
+              onChange("");
+            }}
+            disabled={text === null || text === defaultText}
+            className="text-sm text-(--color-accent) disabled:opacity-50"
+          >
+            Reset to default
+          </button>
+        </div>
+        <textarea
+          id="robots-txt"
+          rows={20}
+          spellCheck={false}
+          disabled={text === null}
+          value={text ?? ""}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(normalize(e.target.value));
+          }}
+          className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent) resize-y"
+        />
       </div>
     </div>
   );

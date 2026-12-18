@@ -28,15 +28,23 @@ func registerAdmin(g *echo.Group, st *store.Store, cfg Config) {
 	g.GET("/admin/orders", h.listOrders)
 	g.GET("/admin/orders/:id", h.getOrder)
 	g.POST("/admin/orders/:id/status", h.setStatus)
+	g.POST("/admin/orders/:id/paid", h.markPaid)
+	g.POST("/admin/orders/:id/check-payment", h.checkPayment)
 	g.PUT("/admin/orders/:id/note", h.setNote)
 
 	g.GET("/admin/settings", h.getSettings)
 	g.PUT("/admin/settings", h.putSettings)
 
+	g.GET("/admin/payments", h.getPayments)
+	g.PUT("/admin/payments", h.putPayments)
+
 	g.GET("/admin/zones", h.listZones)
 	g.POST("/admin/zones", h.createZone)
 	g.PUT("/admin/zones/:id", h.updateZone)
 	g.DELETE("/admin/zones/:id", h.deleteZone)
+
+	registerAdminBooking(g, h)
+	registerAdminAppointments(g, h)
 }
 
 // maxStockProducts caps product_ids on one stock read (a page of products).
@@ -131,7 +139,8 @@ func (h adminHandler) listOrders(c echo.Context) error {
 	page := queryInt(c, "page", 1)
 	limit := min(queryInt(c, "limit", defaultPageSize), maxPageSize)
 	items, total, err := h.st.ListOrders(c.Request().Context(), store.OrderFilter{
-		Status: status, Q: c.QueryParam("q"), Page: page, Limit: limit})
+		Status: status, Q: c.QueryParam("q"), Page: page, Limit: limit,
+		IncludeAwaitingPayment: c.QueryParam("awaiting_payment") == "1"})
 	if err != nil {
 		return internalError(c, "failed to list orders", err)
 	}
@@ -141,7 +150,8 @@ func (h adminHandler) listOrders(c echo.Context) error {
 // adminOrder is the admin order (store.Order's JSON) plus its status history.
 type adminOrder struct {
 	store.Order
-	Events []store.OrderEvent `json:"events"`
+	Events   []store.OrderEvent `json:"events"`
+	Attempts []store.Attempt    `json:"attempts"`
 }
 
 // respondOrder answers 200 with the admin order and its events.
@@ -150,7 +160,11 @@ func (h adminHandler) respondOrder(c echo.Context, o store.Order) error {
 	if err != nil {
 		return internalError(c, "failed to load order", err)
 	}
-	return c.JSON(http.StatusOK, adminOrder{o, evs})
+	atts, err := h.st.Attempts(c.Request().Context(), o.ID)
+	if err != nil {
+		return internalError(c, "failed to load order", err)
+	}
+	return c.JSON(http.StatusOK, adminOrder{o, evs, atts})
 }
 
 // getOrder — GET /internal/admin/orders/:id
@@ -193,8 +207,52 @@ func (h adminHandler) setStatus(c echo.Context) error {
 		return respondError(c, http.StatusNotFound, "order not found", "not_found")
 	case errors.As(err, &te):
 		return respondError(c, http.StatusUnprocessableEntity, te.Error(), "invalid_transition")
+	case errors.Is(err, store.ErrPaymentRequired):
+		return respondError(c, http.StatusConflict, err.Error(), "payment_required")
 	case err != nil:
 		return internalError(c, "failed to change the status", err)
+	}
+	return h.respondOrder(c, o)
+}
+
+// markPaid — POST /internal/admin/orders/:id/paid records the payment of an
+// order (offline payment). A repeat returns the order unchanged; a payment
+// after the order was cancelled is flagged for review (payment_review).
+func (h adminHandler) markPaid(c echo.Context) error {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return respondError(c, http.StatusBadRequest, "invalid order id", "invalid_id")
+	}
+	o, err := h.st.MarkPaid(c.Request().Context(), id, clock(h.cfg))
+	if errors.Is(err, store.ErrNotFound) {
+		return respondError(c, http.StatusNotFound, "order not found", "not_found")
+	}
+	if err != nil {
+		return internalError(c, "failed to mark the order paid", err)
+	}
+	return h.respondOrder(c, o)
+}
+
+// checkPayment — POST /internal/admin/orders/:id/check-payment asks the bank
+// about the order's card payment attempts and records the answers. 409
+// not_supported when the provider cannot query (or has no API
+// credentials), 502 query_failed when the bank did not answer.
+func (h adminHandler) checkPayment(c echo.Context) error {
+	id, ok := pathID(c, "id")
+	if !ok {
+		return respondError(c, http.StatusBadRequest, "invalid order id", "invalid_id")
+	}
+	o, err := h.st.CheckPayment(c.Request().Context(), id, clock(h.cfg))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return respondError(c, http.StatusNotFound, "order not found", "not_found")
+	case errors.Is(err, store.ErrQueryUnsupported):
+		return respondError(c, http.StatusConflict, err.Error(), "not_supported")
+	case errors.Is(err, store.ErrQueryFailed):
+		c.Logger().Warnf("check payment of order %d: %v", id, err)
+		return respondError(c, http.StatusBadGateway, store.ErrQueryFailed.Error(), "query_failed")
+	case err != nil:
+		return internalError(c, "failed to check the payment", err)
 	}
 	return h.respondOrder(c, o)
 }
@@ -229,11 +287,12 @@ func (h adminHandler) setNote(c echo.Context) error {
 type adminSettings struct {
 	ShippingVATRateBP int    `json:"shipping_vat_rate_bp"`
 	CODEnabled        bool   `json:"cod_enabled"`
+	BankTransfer      bool   `json:"bank_transfer_enabled"`
 	Currency          string `json:"currency"`
 }
 
 func toAdminSettings(s store.ShopSettings) adminSettings {
-	return adminSettings{s.ShippingVATRateBP, s.CODEnabled, s.Currency}
+	return adminSettings{s.ShippingVATRateBP, s.CODEnabled, s.BankTransferEnabled, s.Currency}
 }
 
 // getSettings — GET /internal/admin/settings
@@ -245,13 +304,15 @@ func (h adminHandler) getSettings(c echo.Context) error {
 	return c.JSON(http.StatusOK, toAdminSettings(s))
 }
 
-// putSettings — PUT /internal/admin/settings {"shipping_vat_rate_bp","cod_enabled"}.
-// currency is read-only (it comes from the catalog) and ignored; a missing
-// cod_enabled keeps the current value.
+// putSettings — PUT /internal/admin/settings {"shipping_vat_rate_bp","cod_enabled",
+// "bank_transfer_enabled"}. currency is read-only (it comes from the catalog)
+// and ignored; a missing cod_enabled or bank_transfer_enabled keeps the
+// current value.
 func (h adminHandler) putSettings(c echo.Context) error {
 	var body struct {
 		ShippingVATRateBP *int  `json:"shipping_vat_rate_bp"`
 		CODEnabled        *bool `json:"cod_enabled"`
+		BankTransfer      *bool `json:"bank_transfer_enabled"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON", "invalid_json")
@@ -269,7 +330,11 @@ func (h adminHandler) putSettings(c echo.Context) error {
 	if body.CODEnabled != nil {
 		cod = *body.CODEnabled
 	}
-	s, err := h.st.UpdateSettings(ctx, *body.ShippingVATRateBP, cod)
+	bank := cur.BankTransferEnabled
+	if body.BankTransfer != nil {
+		bank = *body.BankTransfer
+	}
+	s, err := h.st.UpdateSettings(ctx, *body.ShippingVATRateBP, cod, bank)
 	if err != nil {
 		return internalError(c, "failed to save settings", err)
 	}
