@@ -541,7 +541,13 @@ function checkoutHoneypot(form) {
   const hp = globalThis.folioForms?.honeypotFor?.(form);
   if (hp) return hp;
   const start = Date.now();
-  return { header: () => `${Math.max(0, Date.now() - start)}:0` };
+  return {
+    async ready() {
+      const wait = 2000 - (Date.now() - start);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    },
+    header: () => `${Math.max(0, Date.now() - start)}:0`,
+  };
 }
 
 async function initCheckout(form) {
@@ -775,6 +781,9 @@ async function onCheckoutSubmit(e) {
   const ts = globalThis.folioForms?.turnstileFor(form) ?? null;
   let placed = false;
   try {
+    // A fast (autofilled) submit waits out the minimum fill time; the
+    // button stays disabled meanwhile (checkout.submitting).
+    await checkout.hp.ready();
     const headers = { "X-Folio-Form": checkout.hp.header() };
     if (ts) {
       const token = await ts.waitToken();

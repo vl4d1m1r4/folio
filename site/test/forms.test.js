@@ -86,6 +86,8 @@ test("contact forms submit and report status within their own block", async () =
   vm.runInNewContext(source, {
     document,
     FormData: FakeFormData,
+    // The honeypot's minimum fill wait: no real delay in tests.
+    setTimeout: (fn) => fn(),
     fetch: async () => {
       requestCount += 1;
       return requestCount === 1
@@ -155,6 +157,7 @@ async function loadForms({ contact = [], newsletter = [] }) {
   let ready;
   let clock = 1000;
   const calls = [];
+  const timers = [];
   const document = {
     addEventListener(event, handler) {
       if (event === "DOMContentLoaded") ready = handler;
@@ -186,6 +189,12 @@ async function loadForms({ contact = [], newsletter = [] }) {
     document,
     FormData: FakeFormData,
     performance: { now: () => clock },
+    // A timer fires at once and moves the clock past its delay.
+    setTimeout: (fn, ms = 0) => {
+      timers.push(ms);
+      clock += ms;
+      fn();
+    },
     fetch: async (url, init) => {
       calls.push({ url, init });
       return { ok: true };
@@ -195,6 +204,7 @@ async function loadForms({ contact = [], newsletter = [] }) {
   ready();
   return {
     calls,
+    timers,
     context,
     advance: (ms) => {
       clock += ms;
@@ -278,4 +288,25 @@ test("honeypotFor is exposed for shop.js", async () => {
   assert.equal(hp.header(), "4200:0");
   trap.value = "spam";
   assert.equal(hp.header(), "4200:1");
+});
+
+test("a fast submit waits for the minimum fill time", async () => {
+  const fx = contactWithTrap("first");
+  const { calls, timers, advance } = await loadForms({ contact: [fx] });
+  advance(500);
+  await fx.handlers.submit(submitEvent);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(timers, [1500]);
+  const header = folioHeader(calls[0]);
+  assert.match(header, /^\d+:0$/);
+  assert.ok(Number(header.split(":")[0]) >= 2000, header);
+});
+
+test("a slow submit does not wait", async () => {
+  const fx = newsletterFixture();
+  const { calls, timers, advance } = await loadForms({ newsletter: [fx] });
+  advance(2500);
+  await fx.handlers.submit(submitEvent);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(timers, []);
 });

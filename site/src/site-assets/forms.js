@@ -64,10 +64,19 @@ function turnstileFor(wrapper) {
 // honeypot.njk) that people never fill. Each post sends X-Folio-Form:
 // "<ms since the form was bound>:<0 empty | 1 filled>"; the backend drops
 // posts that are missing it, fill the trap or come too fast.
+// The backend's minimum fill time (honeypotMinFill in main.go).
+const HONEYPOT_MIN_FILL_MS = 2000;
+
 function honeypotFor(form) {
   const now = () => globalThis.performance?.now?.() ?? Date.now();
   const start = now();
   return {
+    // Resolves once the form has been open for the minimum fill time, so a
+    // fast autofill submit waits instead of being dropped as a bot.
+    async ready() {
+      const wait = HONEYPOT_MIN_FILL_MS - (now() - start);
+      if (wait > 0) await new Promise((r) => setTimeout(r, Math.ceil(wait)));
+    },
     header() {
       const elapsed = Math.max(0, Math.round(now() - start));
       const trap = form?.querySelector("[data-folio-hp]")?.value;
@@ -82,6 +91,7 @@ globalThis.folioForms = { turnstileFor, honeypotFor };
 // Request headers for a form post, or null when no Turnstile token arrived
 // in time (the visitor must solve a challenge, or the script is blocked).
 async function formHeaders(ts, hp) {
+  await hp.ready();
   const headers = {
     "Content-Type": "application/json",
     "X-Folio-Form": hp.header(),
