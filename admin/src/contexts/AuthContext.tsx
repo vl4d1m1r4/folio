@@ -5,6 +5,7 @@ import {
   useEffect,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../api/client";
 
 /** "checking" until GET /auth/me answers on load. */
@@ -32,6 +33,14 @@ const LEGACY_TOKEN_KEY = "blog_admin_token";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("checking");
+  const queryClient = useQueryClient();
+
+  // A 401 on an admin query leaves it pending forever (client.ts), and the
+  // QueryClient outlives a sign-out. Drop all admin data when signed out so
+  // the next login starts clean instead of waiting on those queries.
+  useEffect(() => {
+    if (status === "out") queryClient.removeQueries({ queryKey: ["admin"] });
+  }, [status, queryClient]);
 
   // The session cookie is HttpOnly, so ask the server whether it is valid.
   useEffect(() => {

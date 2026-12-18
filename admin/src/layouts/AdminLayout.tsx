@@ -76,9 +76,14 @@ const shopSettingsLink: NavItem = {
  *  Appointments stay while the shop service has any order or appointment, so
  *  existing ones can still be managed. */
 function useNavLinks(): readonly NavItem[] {
+  // The layout renders while GET /auth/me is still answering. A logged-out
+  // 401 on an admin query never settles (client.ts), which would leave the
+  // query stuck for every page that reads it after login.
+  const signedIn = useAuth().status === "in";
   const { data: settings } = useQuery({
     queryKey: ["admin", "settings"],
     queryFn: adminApi.getSettings,
+    enabled: signedIn,
   });
   const { data: shopConfig } = useShopConfig();
   const selling = !!shopConfig?.selling;
@@ -86,14 +91,14 @@ function useNavLinks(): readonly NavItem[] {
     queryKey: ["admin", "shop", "has-orders"],
     queryFn: () => adminApi.shop.listOrders({ page: 1 }),
     select: (d) => d.total > 0,
-    enabled: !!shopConfig?.commerce && !selling,
+    enabled: signedIn && !!shopConfig?.commerce && !selling,
     retry: false,
   });
   const { data: hasAppointments = false } = useQuery({
     queryKey: ["admin", "shop", "has-appointments"],
     queryFn: () => adminApi.shop.listAppointments({ page: 1 }),
     select: (d) => d.total > 0,
-    enabled: !!shopConfig?.commerce && !selling,
+    enabled: signedIn && !!shopConfig?.commerce && !selling,
     retry: false,
   });
   const commerce = !!shopConfig?.commerce;
