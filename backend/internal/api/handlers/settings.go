@@ -52,6 +52,7 @@ var settingsKeys = []string{
 	"shop",
 	"product_sections",
 	"product_card",
+	"robots_txt",
 }
 
 // GetSettings — GET /api/v1/admin/settings
