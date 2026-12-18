@@ -308,8 +308,8 @@ func main() {
 	// SameOrigin: reject cross-site writes (backs up the SameSite=Strict cookie).
 	sameOrigin := jwtMiddleware.SameOrigin()
 	api.POST("/auth/login", authH.Login, loginLimit, sameOrigin)
-	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
-	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
+	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 	api.POST("/auth/logout", authH.Logout, sameOrigin)
 
 	// Public config
@@ -359,7 +359,7 @@ func main() {
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
-	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
+	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 
 	admin.GET("/articles", adminH.ListArticles)
 	admin.POST("/articles", adminH.CreateArticle)

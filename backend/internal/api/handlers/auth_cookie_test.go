@@ -37,7 +37,7 @@ func newAuthTestServer(t *testing.T) *echo.Echo {
 	h := NewAuthHandler(models.NewRepository(database), testJWTSecret)
 	e := echo.New()
 	api := e.Group("/api/v1")
-	jwtMW := middleware.JWTMiddleware(testJWTSecret)
+	jwtMW := middleware.JWTMiddleware(testJWTSecret, nil)
 	api.POST("/auth/login", h.Login)
 	api.POST("/auth/refresh", h.Refresh, jwtMW)
 	api.GET("/auth/me", h.Me, jwtMW)
