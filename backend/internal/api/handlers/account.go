@@ -19,13 +19,14 @@ import (
 // redirects to the login page.
 
 const (
-	msgWrongPassword  = "current password is incorrect"
-	msgInvalidCode    = "invalid code"
-	msg2FAAlreadyOn   = "2fa is already on"
-	msg2FAOff         = "2fa is off"
-	msgNo2FAPending   = "no 2fa setup in progress"
-	minPasswordLength = 10
-	maxPasswordBytes  = 72 // bcrypt rejects longer input
+	msgWrongPassword   = "current password is incorrect"
+	msgInvalidCode     = "invalid code"
+	msg2FAAlreadyOn    = "2fa is already on"
+	msg2FAOff          = "2fa is off"
+	msgNo2FAPending    = "no 2fa setup in progress"
+	msg2FASetupChanged = "2fa setup changed, start again"
+	minPasswordLength  = 10
+	maxPasswordBytes   = 72 // bcrypt rejects longer input
 )
 
 // currentAdmin loads the admin named in the session claims. On a nil user the
@@ -45,14 +46,22 @@ func (h *AuthHandler) currentAdmin(c echo.Context) (*models.AdminUser, error) {
 	return u, nil
 }
 
-// reissueSession sets a fresh folio_session (iat >= the cutoff just stored)
-// and answers 204, so the acting browser stays signed in.
-func (h *AuthHandler) reissueSession(c echo.Context, username string) error {
+// setFreshSession sets a new folio_session (iat >= the cutoff just stored),
+// so the acting browser stays signed in.
+func (h *AuthHandler) setFreshSession(c echo.Context, username string) error {
 	signed, _, err := h.generateToken(username)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "could not generate token")
+		return err
 	}
 	c.SetCookie(sessionCookie(c, signed, int(h.tokenTTL.Seconds())))
+	return nil
+}
+
+// reissueSession sets a fresh session and answers 204.
+func (h *AuthHandler) reissueSession(c echo.Context, username string) error {
+	if err := h.setFreshSession(c, username); err != nil {
+		return respondError(c, http.StatusInternalServerError, "could not generate token")
+	}
 	return c.NoContent(http.StatusNoContent)
 }
 
@@ -159,9 +168,15 @@ type recoveryCodesResponse struct {
 	RecoveryCodes []string `json:"recovery_codes"`
 }
 
+type enableTwoFactorRequest struct {
+	CurrentPassword string `json:"current_password"`
+	Code            string `json:"code"`
+}
+
 // EnableTwoFactor — POST /api/v1/admin/account/2fa/enable
-// Confirms the pending secret with a current code and returns the recovery
-// codes, shown once.
+// Confirms the pending secret with the current password and a current code,
+// cuts every other session (the acting browser gets a new cookie) and returns
+// the recovery codes, shown once.
 func (h *AuthHandler) EnableTwoFactor(c echo.Context) error {
 	u, err := h.currentAdmin(c)
 	if u == nil {
@@ -173,9 +188,13 @@ func (h *AuthHandler) EnableTwoFactor(c echo.Context) error {
 	if u.TOTPSecret == "" {
 		return respondError(c, http.StatusConflict, msgNo2FAPending)
 	}
-	var req twoFactorRequest
+	var req enableTwoFactorRequest
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
+	}
+	// A leftover or stolen session must not enroll its own authenticator.
+	if !passwordMatches(u, req.CurrentPassword) {
+		return respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
 	step, ok := totp.Verify(u.TOTPSecret, req.Code, time.Now())
 	if !ok {
@@ -185,13 +204,18 @@ func (h *AuthHandler) EnableTwoFactor(c echo.Context) error {
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
-	ctx := c.Request().Context()
-	if err := h.repo.EnableAdminTOTP(ctx, u.ID, hashes); err != nil {
+	// One transaction: turn on only if the secret just checked is still the
+	// pending one, and burn the setup code's step so it can't be replayed.
+	now := time.Now().UTC().Truncate(time.Second)
+	ok, err = h.repo.EnableAdminTOTP(c.Request().Context(), u.ID, u.TOTPSecret, step, hashes, now)
+	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
-	// Burn the setup code's step so it can't be replayed at login.
-	if _, err := h.repo.AdvanceTOTPStep(ctx, u.ID, step); err != nil {
-		return respondError(c, http.StatusInternalServerError, "internal error")
+	if !ok {
+		return respondError(c, http.StatusConflict, msg2FASetupChanged)
+	}
+	if err := h.setFreshSession(c, u.Username); err != nil {
+		return respondError(c, http.StatusInternalServerError, "could not generate token")
 	}
 	return c.JSON(http.StatusOK, recoveryCodesResponse{RecoveryCodes: display})
 }

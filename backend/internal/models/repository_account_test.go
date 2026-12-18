@@ -33,12 +33,23 @@ func TestAdvanceTOTPStep(t *testing.T) {
 	}
 }
 
+// enable sets a pending secret and confirms it with cutoff long ago.
+func enable(t *testing.T, repo *models.Repository, id int64, hashes []string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := repo.SetAdminTOTPPending(ctx, id, "SECRET"); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := repo.EnableAdminTOTP(ctx, id, "SECRET", 7, hashes, time.Unix(0, 0))
+	if err != nil || !ok {
+		t.Fatalf("enable: %v %v", ok, err)
+	}
+}
+
 func TestRecoveryCodesSingleUse(t *testing.T) {
 	repo, id := newAccountRepo(t)
 	ctx := context.Background()
-	if err := repo.EnableAdminTOTP(ctx, id, []string{"a", "b"}); err != nil {
-		t.Fatal(err)
-	}
+	enable(t, repo, id, []string{"a", "b"})
 	if ok, err := repo.UseRecoveryCode(ctx, id, "a"); err != nil || !ok {
 		t.Fatalf("first use: %v %v", ok, err)
 	}
@@ -60,9 +71,7 @@ func TestDisableAdminTOTPClears(t *testing.T) {
 	if u.TOTPSecret != "SECRET" || u.TOTPEnabled {
 		t.Fatalf("pending state wrong: %+v", u)
 	}
-	if err := repo.EnableAdminTOTP(ctx, id, []string{"a"}); err != nil {
-		t.Fatal(err)
-	}
+	enable(t, repo, id, []string{"a"})
 	cutoff := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err := repo.DisableAdminTOTP(ctx, id, cutoff); err != nil {
 		t.Fatal(err)
@@ -113,14 +122,57 @@ func TestAdminSessionCutoffUnknownUser(t *testing.T) {
 func TestEnableReplacesOldCodes(t *testing.T) {
 	repo, id := newAccountRepo(t)
 	ctx := context.Background()
-	_ = repo.EnableAdminTOTP(ctx, id, []string{"a", "b"})
-	if err := repo.EnableAdminTOTP(ctx, id, []string{"c"}); err != nil {
+	enable(t, repo, id, []string{"a", "b"})
+	if err := repo.DisableAdminTOTP(ctx, id, time.Unix(0, 0)); err != nil {
 		t.Fatal(err)
 	}
+	enable(t, repo, id, []string{"c"})
 	if ok, _ := repo.UseRecoveryCode(ctx, id, "a"); ok {
 		t.Fatal("old code still valid")
 	}
 	if ok, _ := repo.UseRecoveryCode(ctx, id, "c"); !ok {
 		t.Fatal("new code invalid")
+	}
+}
+
+func TestEnableAdminTOTPAtomic(t *testing.T) {
+	repo, id := newAccountRepo(t)
+	ctx := context.Background()
+	cutoff := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
+	// Nothing pending: no row matches.
+	if ok, err := repo.EnableAdminTOTP(ctx, id, "SECRET", 5, []string{"a"}, cutoff); err != nil || ok {
+		t.Fatalf("enable without setup: %v %v", ok, err)
+	}
+	if err := repo.SetAdminTOTPPending(ctx, id, "NEWER"); err != nil {
+		t.Fatal(err)
+	}
+	// The secret was replaced by another setup: refused, nothing written.
+	if ok, err := repo.EnableAdminTOTP(ctx, id, "SECRET", 5, []string{"a"}, cutoff); err != nil || ok {
+		t.Fatalf("enable with stale secret: %v %v", ok, err)
+	}
+	if n, _ := repo.CountRecoveryCodes(ctx, id); n != 0 {
+		t.Fatalf("stale enable wrote %d codes", n)
+	}
+	if ok, err := repo.EnableAdminTOTP(ctx, id, "NEWER", 5, []string{"a", "b"}, cutoff); err != nil || !ok {
+		t.Fatalf("enable: %v %v", ok, err)
+	}
+	u, _ := repo.GetAdminByID(ctx, id)
+	if !u.TOTPEnabled || u.TOTPLastStep != 5 || u.SessionsValidAfter == nil || !u.SessionsValidAfter.Equal(cutoff) {
+		t.Fatalf("after enable: %+v", u)
+	}
+	if n, _ := repo.CountRecoveryCodes(ctx, id); n != 2 {
+		t.Fatalf("codes %d", n)
+	}
+	// The setup step is burnt.
+	if ok, _ := repo.AdvanceTOTPStep(ctx, id, 5); ok {
+		t.Fatal("setup step reusable")
+	}
+	// Already on: a second enable changes nothing.
+	if ok, err := repo.EnableAdminTOTP(ctx, id, "NEWER", 9, []string{"c"}, cutoff); err != nil || ok {
+		t.Fatalf("enable while on: %v %v", ok, err)
+	}
+	if ok, _ := repo.UseRecoveryCode(ctx, id, "a"); !ok {
+		t.Fatal("codes replaced by a refused enable")
 	}
 }

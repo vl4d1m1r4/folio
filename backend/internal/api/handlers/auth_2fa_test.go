@@ -36,8 +36,9 @@ func enable2FA(t *testing.T, repo *models.Repository) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.EnableAdminTOTP(ctx, u.ID, hashes); err != nil {
-		t.Fatal(err)
+	// Cutoff long ago, so sessions signed by the tests stay valid.
+	if ok, err := repo.EnableAdminTOTP(ctx, u.ID, test2FASecret, 0, hashes, time.Unix(0, 0)); err != nil || !ok {
+		t.Fatalf("enable: %v %v", ok, err)
 	}
 	return display
 }
@@ -282,5 +283,17 @@ func TestLoginTwoFactor_SpacedCode(t *testing.T) {
 	rec := postCode(e, mfaLogin(t, e), " "+code[:3]+" "+code[3:]+" ")
 	if rec.Code != http.StatusOK || respSessionCookie(rec) == nil {
 		t.Fatalf("spaced code: status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+func TestLogin_PendingSetupStaysSingleStep(t *testing.T) {
+	e, repo := newAuthTestEnv(t)
+	u, _ := repo.GetAdminByUsername(context.Background(), "admin")
+	if err := repo.SetAdminTOTPPending(context.Background(), u.ID, test2FASecret); err != nil {
+		t.Fatal(err)
+	}
+	rec := login(t, e, nil)
+	if rec.Code != http.StatusOK || respSessionCookie(rec) == nil || respCookie(rec, middleware.MFACookie) != nil {
+		t.Fatalf("status %d, body %s: want a session and no mfa cookie", rec.Code, rec.Body)
 	}
 }

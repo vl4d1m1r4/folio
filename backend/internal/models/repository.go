@@ -139,20 +139,30 @@ func insertRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64, hashes []str
 	return nil
 }
 
-func (r *Repository) EnableAdminTOTP(ctx context.Context, id int64, codeHashes []string) error {
+// EnableAdminTOTP confirms the pending secret in one transaction: turns 2FA
+// on, burns the setup code's step, sets the session cutoff and replaces the
+// recovery codes. False (nothing written) when 2FA is already on or the
+// pending secret is no longer the given one.
+func (r *Repository) EnableAdminTOTP(ctx context.Context, id int64, secret string, step int64, codeHashes []string, cutoff time.Time) (bool, error) {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE admin_users SET totp_enabled = 1, totp_last_step = 0 WHERE id = ?`, id); err != nil {
-		return err
+	res, err := tx.ExecContext(ctx,
+		`UPDATE admin_users SET totp_enabled = 1, totp_last_step = ?, sessions_valid_after = ?
+		 WHERE id = ? AND totp_enabled = 0 AND totp_secret = ? AND totp_secret != ''`,
+		step, cutoffStr(cutoff), id, secret)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
 	}
 	if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	return true, tx.Commit()
 }
 
 func (r *Repository) DisableAdminTOTP(ctx context.Context, id int64, cutoff time.Time) error {

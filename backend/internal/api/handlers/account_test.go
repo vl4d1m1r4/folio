@@ -129,8 +129,15 @@ func TestAccount_ChangePasswordSuccess(t *testing.T) {
 	}
 }
 
-// setupAndEnable runs setup + enable and returns the secret and recovery codes.
-func setupAndEnable(t *testing.T, e *echo.Echo, session string) (string, []string) {
+type enabled struct {
+	secret  string
+	code    string // the code that confirmed the setup
+	codes   []string
+	session string // the re-issued session cookie
+}
+
+// setupAndEnable runs setup + enable with the right password and code.
+func setupAndEnable(t *testing.T, e *echo.Echo, session string) enabled {
 	t.Helper()
 	rec := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/setup", "", withCookie(session))
 	if rec.Code != http.StatusOK {
@@ -154,12 +161,12 @@ func setupAndEnable(t *testing.T, e *echo.Echo, session string) (string, []strin
 	if wrong == code {
 		wrong = "111111"
 	}
-	bad := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/enable", jsonBody(map[string]string{"code": wrong}), withCookie(session))
+	bad := enableReq(e, session, "secret-pass", wrong)
 	if bad.Code != http.StatusBadRequest || errorBody(bad) != "invalid code" {
 		t.Fatalf("enable with wrong code: status %d, body %s", bad.Code, bad.Body)
 	}
 
-	rec = doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/enable", jsonBody(map[string]string{"code": code}), withCookie(session))
+	rec = enableReq(e, session, "secret-pass", code)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("enable: status %d, body %s", rec.Code, rec.Body)
 	}
@@ -170,7 +177,16 @@ func setupAndEnable(t *testing.T, e *echo.Echo, session string) (string, []strin
 	if len(out.RecoveryCodes) != 10 {
 		t.Fatalf("recovery codes = %v", out.RecoveryCodes)
 	}
-	return setup.Secret, out.RecoveryCodes
+	fresh := respSessionCookie(rec)
+	if fresh == nil || fresh.Value == "" || fresh.Path != "/api" || !fresh.HttpOnly {
+		t.Fatalf("enable must re-issue the session, got %+v", fresh)
+	}
+	return enabled{secret: setup.Secret, code: code, codes: out.RecoveryCodes, session: fresh.Value}
+}
+
+func enableReq(e *echo.Echo, session, password, code string) *httptest.ResponseRecorder {
+	return doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/enable",
+		jsonBody(map[string]string{"current_password": password, "code": code}), withCookie(session))
 }
 
 func TestAccount_SetupAndEnable(t *testing.T) {
@@ -178,17 +194,21 @@ func TestAccount_SetupAndEnable(t *testing.T) {
 	if err := repo.SetSetting(context.Background(), "site", `{"name":"My Blog"}`); err != nil {
 		t.Fatal(err)
 	}
-	s := oldSession(t)
-	secret, _ := setupAndEnable(t, e, s)
+	old := oldSession(t)
+	en := setupAndEnable(t, e, old)
 
+	// Enabling signs out every other session; the acting browser keeps its new one.
+	if r, _ := account(e, old); r.Code != http.StatusUnauthorized {
+		t.Errorf("old session after enable: status %d, want 401", r.Code)
+	}
+	s := en.session
 	rec, body := account(e, s)
 	if rec.Code != http.StatusOK || body["totp_enabled"] != true || body["recovery_codes_left"] != float64(10) {
 		t.Fatalf("account after enable: status %d, body %s", rec.Code, rec.Body)
 	}
 
 	// The code used to enable can't be replayed at login.
-	code, _ := ptotp.GenerateCode(secret, time.Now())
-	if r := postCode(e, mfaLogin(t, e), code); r.Code != http.StatusUnauthorized {
+	if r := postCode(e, mfaLogin(t, e), en.code); r.Code != http.StatusUnauthorized {
 		t.Errorf("setup code replayed at login: status %d", r.Code)
 	}
 
@@ -196,8 +216,49 @@ func TestAccount_SetupAndEnable(t *testing.T) {
 	if r := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/setup", "", withCookie(s)); r.Code != http.StatusConflict || errorBody(r) != "2fa is already on" {
 		t.Errorf("setup while on: status %d, body %s", r.Code, r.Body)
 	}
-	if r := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/enable", jsonBody(map[string]string{"code": code}), withCookie(s)); r.Code != http.StatusConflict {
+	if r := enableReq(e, s, "secret-pass", en.code); r.Code != http.StatusConflict {
 		t.Errorf("enable while on: status %d, body %s", r.Code, r.Body)
+	}
+}
+
+func TestAccount_EnableNeedsPassword(t *testing.T) {
+	e, repo := newAccountTestEnv(t)
+	s := oldSession(t)
+	if r := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/setup", "", withCookie(s)); r.Code != http.StatusOK {
+		t.Fatalf("setup: status %d", r.Code)
+	}
+	u, _ := repo.GetAdminByUsername(context.Background(), "admin")
+	code, _ := ptotp.GenerateCode(u.TOTPSecret, time.Now())
+	for _, pw := range []string{"", "wrong-pass"} {
+		r := enableReq(e, s, pw, code)
+		if r.Code != http.StatusBadRequest || errorBody(r) != "current password is incorrect" {
+			t.Errorf("password %q: status %d, body %s", pw, r.Code, r.Body)
+		}
+		if respSessionCookie(r) != nil {
+			t.Errorf("password %q: no session on failure", pw)
+		}
+	}
+	if u, _ := repo.GetAdminByUsername(context.Background(), "admin"); u.TOTPEnabled {
+		t.Fatal("2fa turned on without the password")
+	}
+	// The code was not burnt by the refused attempts.
+	if r := enableReq(e, s, "secret-pass", code); r.Code != http.StatusOK {
+		t.Fatalf("enable with password: status %d, body %s", r.Code, r.Body)
+	}
+}
+
+func TestAccount_ChangePasswordWith2FAOn(t *testing.T) {
+	e, repo := newAccountTestEnv(t)
+	enable2FA(t, repo)
+	rec := changePassword(e, oldSession(t), "secret-pass", "brand-new-pass")
+	if rec.Code != http.StatusNoContent || respSessionCookie(rec) == nil {
+		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
+	}
+	if u, _ := repo.GetAdminByUsername(context.Background(), "admin"); !u.TOTPEnabled {
+		t.Fatal("password change turned 2fa off")
+	}
+	if r := loginWith(e, "brand-new-pass"); r.Code != http.StatusOK || respCookie(r, middleware.MFACookie) == nil {
+		t.Errorf("login with the new password should still ask for a code: status %d, body %s", r.Code, r.Body)
 	}
 }
 
@@ -223,7 +284,7 @@ func TestAccount_SetupUsesSiteName(t *testing.T) {
 
 func TestAccount_EnableWithoutSetup(t *testing.T) {
 	e, _ := newAccountTestEnv(t)
-	rec := doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/enable", jsonBody(map[string]string{"code": "123456"}), withCookie(oldSession(t)))
+	rec := enableReq(e, oldSession(t), "secret-pass", "123456")
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
 	}
