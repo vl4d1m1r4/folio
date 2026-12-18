@@ -5,7 +5,7 @@ import {
   WarningNotice,
   useShopConfig,
 } from "../../components/admin/shopShared";
-import { adminApi } from "../../api/client";
+import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
@@ -309,6 +309,7 @@ const TABS = [
   "Translations",
   "Email",
   "Custom Code",
+  "Search Engines",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -348,6 +349,7 @@ export default function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["languages"] });
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
       qc.invalidateQueries({ queryKey: ["shopConfig"] });
+      qc.invalidateQueries({ queryKey: ["robots"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -377,6 +379,9 @@ export default function SettingsPage() {
   const [customCode, setCustomCode] = useState<CustomCode>(
     normalizeCustomCode(settings?.custom_code),
   );
+  const [robotsTxt, setRobotsTxt] = useState<string>(
+    settings?.robots_txt ?? "",
+  );
 
   // Sync once loaded
   useEffect(() => {
@@ -391,6 +396,7 @@ export default function SettingsPage() {
     if (settings.shop) setShop(settings.shop);
     if (settings.custom_code)
       setCustomCode(normalizeCustomCode(settings.custom_code));
+    setRobotsTxt(settings.robots_txt ?? "");
   }, [settings]);
 
   // Apply theme CSS variables and load Google Fonts as soon as theme is available,
@@ -418,6 +424,7 @@ export default function SettingsPage() {
       languages: langs,
       ui_strings: uiStrings,
       custom_code: customCode,
+      robots_txt: robotsTxt,
       shop,
       settings_updated_at: settings?.settings_updated_at,
     } as Partial<AllSettings>);
@@ -530,6 +537,9 @@ export default function SettingsPage() {
       )}
       {activeTab === "Custom Code" && (
         <CustomCodeTab value={customCode} onChange={setCustomCode} />
+      )}
+      {activeTab === "Search Engines" && (
+        <SearchEnginesTab value={robotsTxt} onChange={setRobotsTxt} />
       )}
     </div>
   );
@@ -2463,6 +2473,60 @@ function CustomCodeTab({
           runs in the editor.
         </p>
         <p className={warn}>{CUSTOM_CODE_WARNING}</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Search Engines tab ────────────────────────────────────────────────────────
+
+/** `value` is the stored override; "" means "use the built-in default". */
+function SearchEnginesTab({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { data: robots } = useQuery({
+    queryKey: ["robots"],
+    queryFn: api.getRobotsConfig,
+  });
+  // The default text is only known while no override is stored, so remember it
+  // once seen (Reset needs it after an override was saved earlier).
+  const knownDefault = useRef<string | null>(null);
+  if (robots?.is_default) knownDefault.current = robots.content;
+  const defaultText = knownDefault.current;
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-(--color-muted)">
+        Search engines like Google and Bing may index the site; AI crawlers and
+        SEO scrapers are asked to stay out. A Sitemap line is added
+        automatically. Changes take effect after saving and rebuilding.
+      </p>
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label className="block text-sm font-medium">robots.txt</label>
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            disabled={value === ""}
+            className="text-sm text-(--color-accent) disabled:opacity-50"
+          >
+            Reset to default
+          </button>
+        </div>
+        <textarea
+          rows={20}
+          spellCheck={false}
+          value={value || defaultText || ""}
+          onChange={(e) =>
+            onChange(e.target.value === defaultText ? "" : e.target.value)
+          }
+          placeholder="Empty: the built-in default is used."
+          className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent) resize-y"
+        />
       </div>
     </div>
   );

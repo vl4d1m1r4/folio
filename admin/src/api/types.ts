@@ -311,6 +311,8 @@ export interface AllSettings {
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
+  /** robots.txt override. Empty/absent = built-in default. */
+  robots_txt?: string | null;
   email_status: { provider: string; configured: boolean } | null;
   /** Saved block patterns. Writes never move settings_updated_at. */
   block_patterns?: BlockPattern[] | null;

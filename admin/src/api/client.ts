@@ -115,6 +115,8 @@ const shopPath = (p: string) => `/admin/shop/${p}`;
 export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
+  getRobotsConfig: () =>
+    request<{ content: string; is_default: boolean }>("/config/robots"),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────
