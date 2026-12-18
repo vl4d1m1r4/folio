@@ -29,7 +29,7 @@ Backend (run from `backend/`):
 go vet ./...
 go test ./...
 go test ./internal/models -run TestName      # single test
-go run ./cmd/create-admin/main.go            # create an admin user
+go run ./cmd/create-admin -db ./blog.db      # create/reset an admin user
 ```
 
 Commerce: `cd commerce && go vet ./... && go test -race ./...` (a separate Go module; it must not import `folio/...`, and `backend/` must not import it).
@@ -100,7 +100,7 @@ The admin preview iframe (`Canvas.tsx`) is sandboxed with `sandbox="allow-script
 ## Admin conventions
 
 - Call the API through `adminApi.*` in `src/api/client.ts`; it redirects on a 401. The session is an HttpOnly `folio_session` cookie (`Path=/api`, `SameSite=Strict`) set by `POST /auth/login`, so JS never sees the token and the `Authorization` header is ignored. `AuthContext` learns the state from `GET /auth/me` on load, and logout calls `POST /auth/logout`. Writes to `/auth/*` and `/admin/*` must be same-origin (`SameOrigin` middleware).
-- Login is two-step when 2FA is on: `POST /auth/login` (password) sets a short-lived `folio_mfa` cookie (`Path=/api/v1/auth`), then `POST /auth/login/2fa` takes a TOTP or recovery code. `JWTMiddleware` rejects tokens issued before the user's `sessions_valid_after` (password change, 2FA disable and `create-admin` all bump it). A locked-out user is rescued with `create-admin -db <path> -user <name> -disable-2fa`, which clears 2FA and recovery codes and leaves the password alone.
+- Login is two-step when 2FA is on: `POST /auth/login` (password) sets a short-lived `folio_mfa` cookie (`Path=/api/v1/auth`), then `POST /auth/login/2fa` takes a TOTP or recovery code (whitespace inside a code is ignored); after 10 wrong codes for a username within 15 minutes it answers 429 without checking the code (in-memory `FailureLimiter`). Turning 2FA on (`/admin/account/2fa/enable`) needs `current_password` plus a code and confirms the pending secret in one transaction (409 if it changed meanwhile). `JWTMiddleware` rejects tokens issued before the user's `sessions_valid_after` (password change, 2FA enable and disable, and `create-admin` all bump it; the account endpoints re-issue the acting browser's cookie). A locked-out user is rescued with `create-admin -user <name> -disable-2fa`, which clears 2FA and recovery codes and leaves the password alone (it can't be combined with `-pass`). `create-admin` uses `-db`, else `$DB_PATH`, else `./blog.db`, prints the path, and refuses to run when that file is missing; only an explicit `-db` (without `-disable-2fa`) may create a new database (`make setup` relies on this).
 - TanStack Query keys start with `["admin", ...]` for authenticated data. Public data has no prefix, e.g. `["languages"]`.
 - Vite `base` is `/admin/` to match the production mount path.
 

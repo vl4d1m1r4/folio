@@ -92,7 +92,7 @@ languages:
 make setup
 ```
 
-This runs `go mod tidy`, `npm install`, database migrations, and prompts you to create an admin account.
+This runs `go mod tidy` and `npm install`, then creates the database at `DB_PATH` (from `.env`, default `backend/blog.db`) with an `admin` user and prints its generated password.
 
 ### 4. Start development servers
 
@@ -246,7 +246,12 @@ SSH into the server and run:
 docker exec -it <container-name> ./create-admin
 ```
 
-The container name is shown in the ONCE dashboard.
+The container name is shown in the ONCE dashboard. This creates the user
+`admin` and prints a generated password; add `-user <name>` and
+`-pass <password>` to choose them, or run it again to reset a password.
+`create-admin` works on the database at the container's `DB_PATH` (it prints
+the path) and refuses to run if that file doesn't exist, so start the app once
+before running it.
 
 If an admin loses their authenticator and recovery codes, turn 2FA off for
 that user (the password is unchanged, and existing sessions are signed out):
