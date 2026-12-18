@@ -297,3 +297,49 @@ func TestLogin_PendingSetupStaysSingleStep(t *testing.T) {
 		t.Fatalf("status %d, body %s: want a session and no mfa cookie", rec.Code, rec.Body)
 	}
 }
+
+func TestLoginTwoFactor_AttemptLimit(t *testing.T) {
+	e, repo := newAuthTestEnv(t)
+	enable2FA(t, repo)
+	wrong := "000000"
+	if wrong == currentCode(t) {
+		wrong = "111111"
+	}
+	// Fresh pending logins don't reset the count: it is kept per username.
+	for i := 0; i < 10; i++ {
+		rec := postCode(e, mfaLogin(t, e), wrong)
+		if rec.Code != http.StatusUnauthorized || errorBody(rec) != "invalid code" {
+			t.Fatalf("attempt %d: status %d, body %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	// The 11th attempt is refused before the code is checked, right or not.
+	rec := postCode(e, mfaLogin(t, e), currentCode(t))
+	if rec.Code != http.StatusTooManyRequests || rec.Body.String() != "{\"error\":\"too many attempts, try again later\"}\n" {
+		t.Fatalf("over the limit: status %d, body %q", rec.Code, rec.Body)
+	}
+	if respSessionCookie(rec) != nil {
+		t.Fatal("no session over the limit")
+	}
+	// The right code was not consumed by the refused attempt.
+	u, _ := repo.GetAdminByUsername(context.Background(), "admin")
+	if u.TOTPLastStep != 0 {
+		t.Fatalf("code checked while limited: last step %d", u.TOTPLastStep)
+	}
+}
+
+func TestLoginTwoFactor_SuccessResetsAttempts(t *testing.T) {
+	e, repo := newAuthTestEnv(t)
+	codes := enable2FA(t, repo)
+	for i := 0; i < 9; i++ {
+		postCode(e, mfaLogin(t, e), "NOPE-NOPE1")
+	}
+	if rec := postCode(e, mfaLogin(t, e), codes[0]); rec.Code != http.StatusOK {
+		t.Fatalf("recovery code: status %d, body %s", rec.Code, rec.Body)
+	}
+	for i := 0; i < 9; i++ {
+		postCode(e, mfaLogin(t, e), "NOPE-NOPE1")
+	}
+	if rec := postCode(e, mfaLogin(t, e), codes[1]); rec.Code != http.StatusOK {
+		t.Fatalf("after reset: status %d, body %s", rec.Code, rec.Body)
+	}
+}

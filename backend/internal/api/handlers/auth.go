@@ -18,6 +18,8 @@ type AuthHandler struct {
 	repo      *models.Repository
 	jwtSecret string
 	tokenTTL  time.Duration
+	// mfaFails counts wrong second-factor codes per username at login.
+	mfaFails *middleware.FailureLimiter
 }
 
 // mfaTTL bounds the gap between the password step and the second factor.
@@ -25,8 +27,20 @@ const mfaTTL = 5 * time.Minute
 
 const msgLoginExpired = "login expired, sign in again"
 
+// At most mfaMaxFails wrong codes per username within mfaFailWindow at the
+// second login step; the IP rate limit alone would let a botnet guess on.
+const (
+	mfaMaxFails   = 10
+	mfaFailWindow = 15 * time.Minute
+)
+
 func NewAuthHandler(repo *models.Repository, jwtSecret string) *AuthHandler {
-	return &AuthHandler{repo: repo, jwtSecret: jwtSecret, tokenTTL: 24 * time.Hour}
+	return &AuthHandler{
+		repo:      repo,
+		jwtSecret: jwtSecret,
+		tokenTTL:  24 * time.Hour,
+		mfaFails:  middleware.NewFailureLimiter(mfaMaxFails, mfaFailWindow),
+	}
 }
 
 func (h *AuthHandler) generateToken(username string) (string, time.Time, error) {
@@ -146,8 +160,11 @@ func (h *AuthHandler) pendingMFAUser(c echo.Context) (*models.AdminUser, error) 
 		return nil, nil
 	}
 	u, err := h.repo.GetAdminByUsername(c.Request().Context(), claims.Username)
-	if err != nil || u == nil {
+	if err != nil {
 		return nil, err
+	}
+	if u == nil {
+		return nil, nil
 	}
 	if !u.TOTPEnabled {
 		return nil, nil
@@ -187,6 +204,10 @@ func (h *AuthHandler) LoginTwoFactor(c echo.Context) error {
 	if u == nil {
 		return respondError(c, http.StatusUnauthorized, msgLoginExpired)
 	}
+	// Checked before the code, so a blocked guess can't burn a valid one.
+	if h.mfaFails.Blocked(u.Username) {
+		return respondError(c, http.StatusTooManyRequests, "too many attempts, try again later")
+	}
 	var req twoFactorRequest
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
@@ -196,8 +217,10 @@ func (h *AuthHandler) LoginTwoFactor(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
 	if !ok {
+		h.mfaFails.Fail(u.Username)
 		return respondError(c, http.StatusUnauthorized, "invalid code")
 	}
+	h.mfaFails.Reset(u.Username)
 	c.SetCookie(mfaCookie(c, "", -1))
 	return h.issueSession(c, u.Username)
 }
