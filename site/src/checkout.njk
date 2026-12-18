@@ -4,6 +4,7 @@ pagination:
   size: 1
   alias: lang
   addAllPagesToCollections: true
+sitemap: false
 ---
 {#- The checkout page. The form is server-rendered; shop.js fills the country
     list and the order summary, and submits the order (cash on delivery or bank transfer).
@@ -69,6 +70,10 @@ pagination:
           <input type="radio" name="payment_method" value="bank_transfer" />
           <span>{{ s.checkout_bank_transfer }}</span>
         </label>
+        <label class="folio-radio" data-payment-method="card" hidden>
+          <input type="radio" name="payment_method" value="card" />
+          <span>{{ s.checkout_pay_card }}</span>
+        </label>
         <p class="folio-payment-note" data-payment-note="bank_transfer" hidden>{{ s.checkout_bank_transfer_instructions }}</p>
       </fieldset>
     </div>
@@ -76,6 +81,7 @@ pagination:
       <div data-checkout-summary class="folio-checkout-summary" aria-live="polite">
         <div class="folio-cart-loading" aria-hidden="true"></div>
       </div>
+      {% include "partials/honeypot.njk" %}
       {% include "partials/turnstile.njk" %}
       <p class="folio-cart-notice" id="checkout-msg" data-checkout-msg role="alert" hidden></p>
       <button type="submit" class="folio-btn folio-btn-primary folio-checkout-submit" data-checkout-submit disabled>{{ s.checkout_place_order }}</button>

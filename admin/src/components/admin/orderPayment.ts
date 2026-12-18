@@ -38,6 +38,13 @@ export function canRecordLatePayment(o: PaymentFields): boolean {
   );
 }
 
+/** "Check with bank" is offered for an unpaid card order with an attempt. */
+export function canCheckWithBank(
+  o: PaymentFields & { attempts?: unknown[] | null },
+): boolean {
+  return o.payment_method === "card" && !o.paid_at && (o.attempts?.length ?? 0) > 0;
+}
+
 export const LATE_PAYMENT_CONFIRM =
   "Record a late payment? The order stays cancelled; it will be flagged for review and you will get an email.";
 
@@ -70,6 +77,7 @@ export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
 export function paymentLabel(method: string): string {
   if (method === "cod") return "Cash on delivery";
   if (method === "bank_transfer") return "Bank transfer";
+  if (method === "card") return "Card";
   return method;
 }
 

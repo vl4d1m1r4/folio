@@ -3,6 +3,7 @@ package api
 
 import (
 	"net/http"
+	"net/netip"
 	"time"
 
 	"folio-commerce/internal/store"
@@ -13,6 +14,12 @@ import (
 type Config struct {
 	Secret        string
 	SecureCookies bool
+	// CPayPushCIDRs are the networks cPay's server-to-server callback may
+	// come from (COMMERCE_CPAY_PUSH_CIDRS); empty means no push is accepted.
+	CPayPushCIDRs []netip.Prefix
+	// PublicURL is the shop's public base URL (COMMERCE_PUBLIC_URL, else
+	// FOLIO_URL); the card gateways return the buyer to it.
+	PublicURL string
 	// Now is the clock; nil means time.Now. Tests inject one to control
 	// scheduled publishing.
 	Now func() time.Time
@@ -39,6 +46,7 @@ func New(st *store.Store, cfg Config) *echo.Echo {
 	registerCart(shop, st, cfg)
 	registerCheckout(shop, st, cfg)
 	registerBooking(shop, st, cfg)
+	registerPay(e, st, cfg)
 
 	internal := e.Group("/internal", RequireInternal(cfg.Secret))
 	registerCatalog(internal, st)

@@ -6,7 +6,9 @@
  * API through Folio's same-origin /shop/api proxy.
  */
 import {
+  awaitsCard,
   awaitsTransfer,
+  buildPayForm,
   bookingSummary,
   checkoutFields,
   checkoutTotals,
@@ -20,6 +22,7 @@ import {
   regionName,
   replaceNumber,
   unitPrice,
+  zonedDateTime,
   zoneFor,
 } from "/site-assets/shop-core.js";
 
@@ -52,6 +55,27 @@ function readConfig() {
 }
 
 const t = (key) => (cfg && cfg.strings && cfg.strings[key]) || "";
+
+/**
+ * Sends the buyer to the card gateway: a hidden form built with DOM APIs
+ * (values set as properties, never markup), posted to the gateway's url.
+ */
+function submitPayForm(payment) {
+  const { action, fields } = buildPayForm(payment);
+  const form = document.createElement("form");
+  form.method = "post";
+  form.action = action;
+  form.hidden = true;
+  for (const [name, value] of fields) {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+}
 
 function errorText(code) {
   return t(`shop_error_${code}`) || t("shop_error_generic");
@@ -508,6 +532,24 @@ function renderCartPage() {
 /** Checkout field names (commerce's invalid_field values) that have an input. */
 const CHECKOUT_FIELDS = ["name", "email", "phone", "line1", "line2", "city", "postal_code", "country", "note"];
 
+/**
+ * forms.js's honeypot for the checkout form. Without forms.js (a load-order
+ * or blocking problem) a plain timer stands in, so a real buyer is never
+ * rejected for it.
+ */
+function checkoutHoneypot(form) {
+  const hp = globalThis.folioForms?.honeypotFor?.(form);
+  if (hp) return hp;
+  const start = Date.now();
+  return {
+    async ready() {
+      const wait = 2000 - (Date.now() - start);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait + 50));
+    },
+    header: () => `${Math.max(0, Date.now() - start)}:0`,
+  };
+}
+
 async function initCheckout(form) {
   checkout = {
     form,
@@ -520,6 +562,8 @@ async function initCheckout(form) {
     submitting: false,
     /** The booking line whose time was taken (409 slot_taken), or null. */
     takenLine: null,
+    /** The X-Folio-Form honeypot header; its fill timer starts here. */
+    hp: checkoutHoneypot(form),
   };
   form.addEventListener("submit", onCheckoutSubmit);
   form.addEventListener("input", (e) => {
@@ -737,7 +781,10 @@ async function onCheckoutSubmit(e) {
   const ts = globalThis.folioForms?.turnstileFor(form) ?? null;
   let placed = false;
   try {
-    const headers = {};
+    // A fast (autofilled) submit waits out the minimum fill time; the
+    // button stays disabled meanwhile (checkout.submitting).
+    await checkout.hp.ready();
+    const headers = { "X-Folio-Form": checkout.hp.header() };
     if (ts) {
       const token = await ts.waitToken();
       if (!token) {
@@ -790,6 +837,12 @@ async function onCheckoutSubmit(e) {
       throw err;
     }
     cartSeq.end(ticket, true, true);
+    // A card order goes to the bank; its cart stays until the payment lands.
+    if (res.payment) {
+      submitPayForm(res.payment);
+      placed = true;
+      return;
+    }
     placed = true;
     location.assign(`${cfg.urls.order}?t=${encodeURIComponent(res.order.token)}`);
   } catch (err) {
@@ -815,8 +868,9 @@ function showCheckoutError(err, ts) {
     }
     return;
   }
-  if (err.status === 403 && ts) {
-    checkoutMessage(ts.errorText);
+  if (err.status === 403) {
+    // Without Turnstile, a 403 is the honeypot check.
+    checkoutMessage(ts ? ts.errorText : t("shop_error_generic"));
     return;
   }
   if (err.code === "slot_taken") {
@@ -903,14 +957,61 @@ async function initOrder(root) {
         : null,
     );
   }
+  // A card order: the payment result the bank sent the buyer back with, and
+  // Pay now while the order can still be paid.
+  const payResult = new URLSearchParams(location.search).get("pay");
+  let cardPayment = null;
+  if (order.payment_method === "card" && !order.paid_at) {
+    const msg = el("p", { class: "folio-cart-notice", role: "alert", hidden: true });
+    const say = (text) => {
+      msg.textContent = text;
+      msg.hidden = !text;
+    };
+    const parts = [];
+    if (payResult === "failed") parts.push(el("p", { class: "folio-order-payment-failed", text: t("order_payment_failed") }));
+    else if (payResult === "pending") parts.push(el("p", { class: "folio-order-payment-pending", text: t("order_payment_pending") }));
+    if (awaitsCard(order)) {
+      const button = el("button", { type: "button", class: "folio-btn folio-btn-primary", text: t("order_pay_now") });
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        say("");
+        try {
+          const res = await api("POST", `/orders/${encodeURIComponent(token)}/pay`);
+          submitPayForm(res.payment);
+        } catch (err) {
+          if (err.code === "already_paid" || err.code === "pay_expired") {
+            location.assign(`${location.pathname}?t=${encodeURIComponent(token)}`);
+            return;
+          }
+          button.disabled = false;
+          say(errorText(err.code));
+        }
+      });
+      const by = order.pay_by ? zonedDateTime(order.pay_by, Intl.DateTimeFormat().resolvedOptions().timeZone) : null;
+      parts.unshift(el("p", { class: "folio-order-payment-awaiting", text: t("order_awaiting_payment") }));
+      if (by) {
+        parts.push(
+          el("p", {
+            class: "folio-order-pay-by",
+            text: t("order_pay_by").split("{time}").join(`${by.date} ${by.time}`),
+          }),
+        );
+      }
+      parts.push(button, msg);
+    }
+    if (parts.length) cardPayment = el("div", { class: "folio-order-payment" }, ...parts);
+  }
   root.replaceChildren(
     el("p", { class: "folio-order-thanks", text: replaceNumber(t("order_thanks"), order.number) }),
-    el("p", {
-      class: "folio-order-status",
-      "data-order-status": order.status,
-      text: t(`order_status_${order.status}`) || order.status,
-    }),
-    ...[payment, appointments].filter(Boolean),
+    // An unpaid card order says "awaiting payment" below instead.
+    cardPayment && awaitsCard(order)
+      ? null
+      : el("p", {
+          class: "folio-order-status",
+          "data-order-status": order.status,
+          text: t(`order_status_${order.status}`) || order.status,
+        }),
+    ...[payment, cardPayment, appointments].filter(Boolean),
     lines,
     el(
       "div",
@@ -925,8 +1026,12 @@ async function initOrder(root) {
           ),
       summaryRow("folio-summary-row folio-summary-total", t("checkout_total"), m(order.total_minor)),
       summaryRow("folio-summary-row folio-summary-vat", t("checkout_vat_included"), m(order.vat_total_minor)),
-      order.payment_method === "cod" || order.payment_method === "bank_transfer"
-        ? summaryRow("folio-summary-row", t("checkout_payment"), t(`checkout_${order.payment_method}`))
+      order.payment_method === "cod" || order.payment_method === "bank_transfer" || order.payment_method === "card"
+        ? summaryRow(
+            "folio-summary-row",
+            t("checkout_payment"),
+            t(order.payment_method === "card" ? "checkout_pay_card" : `checkout_${order.payment_method}`),
+          )
         : null,
     ),
   );
@@ -1127,6 +1232,8 @@ window.addEventListener("pageshow", (e) => {
   // Back from the order page: the placed checkout must not stay locked.
   if (checkout && checkout.submitting) {
     checkout.submitting = false;
+    // The Turnstile token went with the placed order: get a fresh one.
+    globalThis.folioForms?.turnstileFor(checkout.form)?.reset();
     renderCheckoutSummary();
   }
   loadCart();

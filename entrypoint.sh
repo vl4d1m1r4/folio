@@ -40,7 +40,9 @@ if [ -z "$(ls -A /storage/site-dist 2>/dev/null)" ]; then
 fi
 
 # Commerce (opt-in): run it in the background, restarting it if it exits.
-# It reads COMMERCE_SECRET, COMMERCE_PORT and COMMERCE_DB_PATH from the env.
+# It reads COMMERCE_SECRET, COMMERCE_PORT and COMMERCE_DB_PATH from the env,
+# and the card payment settings COMMERCE_PAYMENT_MOCK, COMMERCE_CPAY_PUSH_CIDRS
+# and COMMERCE_PUBLIC_URL, which it inherits when set.
 # FOLIO_URL (where it sends order events) defaults to this server's own port.
 if [ "$COMMERCE_ENABLED" = "true" ]; then
     export FOLIO_URL="${FOLIO_URL:-http://127.0.0.1:${PORT:-8080}}"

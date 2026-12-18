@@ -14,6 +14,7 @@ import {
   LATE_PAYMENT_CONFIRM,
   appointmentWhen,
   canRecordLatePayment,
+  canCheckWithBank,
   markPaidConfirm,
   nextStatuses,
   paymentRequired,
@@ -111,6 +112,21 @@ function OrderView({ order }: { order: Order }) {
     onMutate: () => setActionError(null),
     onSuccess: (o) => {
       adopt(o);
+      qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
+    },
+    onError: (e: Error) => setActionError(e.message),
+  });
+
+  const [checkNote, setCheckNote] = useState<string | null>(null);
+  const checkMutation = useMutation({
+    mutationFn: () => adminApi.shop.checkOrderPayment(order.id),
+    onMutate: () => {
+      setActionError(null);
+      setCheckNote(null);
+    },
+    onSuccess: (o) => {
+      adopt(o);
+      setCheckNote(o.paid_at ? "The bank confirmed the payment." : "The bank has no payment for this order yet.");
       qc.invalidateQueries({ queryKey: ["admin", "shop", "appointments"] });
     },
     onError: (e: Error) => setActionError(e.message),
@@ -344,6 +360,35 @@ function OrderView({ order }: { order: Order }) {
                 </li>
               ))}
             </ol>
+            {order.attempts?.length > 0 && (
+              <>
+                <h3 className="text-sm font-semibold pt-2">Payment attempts</h3>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-(--color-muted)">
+                      <th className="pr-3 font-medium">Time</th>
+                      <th className="pr-3 font-medium">Provider</th>
+                      <th className="pr-3 font-medium">Mode</th>
+                      <th className="pr-3 font-medium">Status</th>
+                      <th className="font-medium">Bank ref</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {order.attempts.map((a) => (
+                      <tr key={a.id}>
+                        <td className="pr-3 whitespace-nowrap">
+                          {new Date(a.created_at).toLocaleString()}
+                        </td>
+                        <td className="pr-3">{a.provider}</td>
+                        <td className="pr-3">{a.mode}</td>
+                        <td className="pr-3">{a.status}</td>
+                        <td className="font-mono">{a.bank_ref || "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </section>
         </div>
 
@@ -376,6 +421,23 @@ function OrderView({ order }: { order: Order }) {
             <div>
               <h2 className="font-semibold mb-1">Payment</h2>
               <p>{paymentLabel(order.payment_method)}</p>
+              {canCheckWithBank(order) && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => checkMutation.mutate()}
+                    disabled={checkMutation.isPending}
+                    className="px-3 py-1 rounded text-xs border border-(--color-border) hover:bg-(--color-bg) disabled:opacity-50"
+                  >
+                    {checkMutation.isPending ? "Checking…" : "Check with bank"}
+                  </button>
+                  {checkNote && (
+                    <p role="status" className="text-xs text-(--color-muted) mt-1">
+                      {checkNote}
+                    </p>
+                  )}
+                </div>
+              )}
               {order.paid_at ? (
                 <p className="text-(--color-muted)">
                   Paid {new Date(order.paid_at).toLocaleString()}

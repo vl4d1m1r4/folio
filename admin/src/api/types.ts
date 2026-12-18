@@ -1,3 +1,5 @@
+import type { PaymentAttempt } from "./payments";
+
 // ── Article ───────────────────────────────────────────────────────────────────
 
 export interface ArticleTranslation {
@@ -309,6 +311,8 @@ export interface AllSettings {
   languages: Language[] | null;
   ui_strings: Record<string, Record<string, string>> | null;
   custom_code: CustomCode | null;
+  /** robots.txt override. Empty/absent = built-in default. */
+  robots_txt?: string | null;
   email_status: { provider: string; configured: boolean } | null;
   /** Saved block patterns. Writes never move settings_updated_at. */
   block_patterns?: BlockPattern[] | null;
@@ -438,6 +442,8 @@ export interface OrderSummary {
   created_at: string;
   paid_at: string | null;
   payment_review: boolean;
+  /** A card order the gateway has not confirmed yet. */
+  awaiting_payment: boolean;
 }
 export interface PaginatedOrders {
   items: OrderSummary[];
@@ -509,6 +515,7 @@ export interface Order {
   /** False for orders of bookings only: they go to completed, not shipped. */
   needs_shipping: boolean;
   events: OrderEvent[];
+  attempts: PaymentAttempt[];
 }
 export interface CommerceSettings {
   shipping_vat_rate_bp: number;
@@ -656,4 +663,17 @@ export interface BookingSlot {
 export interface BookingDay {
   date: string;
   slots: BookingSlot[];
+}
+
+/** GET /admin/account */
+export interface Account {
+  username: string;
+  totp_enabled: boolean;
+  recovery_codes_left: number;
+}
+/** POST /admin/account/2fa/setup */
+export interface TwoFactorSetup {
+  secret: string;
+  otpauth_url: string;
+  qr_png_base64: string;
 }

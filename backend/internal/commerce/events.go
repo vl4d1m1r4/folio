@@ -36,11 +36,16 @@ const (
 // ReasonUnpaid is the Reason of a cancellation for non-payment.
 const ReasonUnpaid = "unpaid"
 
+// ReasonReplaced is the Reason of a cancellation because the buyer started a
+// new checkout (a card order replaced by another).
+const ReasonReplaced = "replaced"
+
 // Order statuses and payment methods used by Folio.
 const (
 	StatusShipped       = "shipped"
 	PaymentCOD          = "cod"
 	PaymentBankTransfer = "bank_transfer"
+	PaymentCard         = "card"
 )
 
 type Buyer struct {

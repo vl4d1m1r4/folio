@@ -1,3 +1,4 @@
+import type { CardPayments } from "./payments";
 import type {
   Article,
   Language,
@@ -28,6 +29,8 @@ import type {
   BookingDay,
   NewAppointmentInput,
   PaginatedAppointments,
+  Account,
+  TwoFactorSetup,
 } from "./types";
 
 const BASE_URL = "/api/v1";
@@ -114,15 +117,23 @@ const shopPath = (p: string) => `/admin/shop/${p}`;
 export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
+  getRobotsConfig: () =>
+    request<{ content: string; is_default: boolean; default: string }>("/config/robots"),
 };
 
 // ── Admin API ─────────────────────────────────────────────────────────────────
 
 export const adminApi = {
   login: (username: string, password: string) =>
-    request<{ expires_at: string }>("/auth/login", {
+    request<{ expires_at?: string; mfa_required?: boolean }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  /** Second login step: an authenticator code or a recovery code. */
+  loginTwoFactor: (code: string) =>
+    request<{ expires_at: string }>("/auth/login/2fa", {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   refresh: () =>
     request<{ expires_at: string }>("/auth/refresh", {
@@ -378,12 +389,15 @@ export const adminApi = {
       status,
       q,
       page = 1,
+      awaitingPayment,
     }: {
       status?: OrderStatus | "";
       q?: string;
       page?: number;
+      awaitingPayment?: boolean;
     }) => {
       const qs = new URLSearchParams({ page: String(page) });
+      if (awaitingPayment) qs.set("awaiting_payment", "1");
       if (status) qs.set("status", status);
       if (q?.trim()) qs.set("q", q.trim());
       return request<PaginatedOrders>(shopPath(`orders?${qs}`), { auth: true });
@@ -401,10 +415,23 @@ export const adminApi = {
         method: "POST",
         auth: true,
       }),
+    checkOrderPayment: (id: number) =>
+      request<Order>(shopPath(`orders/${id}/check-payment`), {
+        method: "POST",
+        auth: true,
+      }),
     setOrderNote: (id: number, note: string) =>
       request<Order>(shopPath(`orders/${id}/note`), {
         method: "PUT",
         body: JSON.stringify({ internal_note: note }),
+        auth: true,
+      }),
+    getPayments: () =>
+      request<CardPayments>(shopPath("payments"), { auth: true }),
+    putPayments: (body: unknown) =>
+      request<CardPayments>(shopPath("payments"), {
+        method: "PUT",
+        body: JSON.stringify(body),
         auth: true,
       }),
     getSettings: () =>
@@ -534,6 +561,42 @@ export const adminApi = {
     request<{ message: string }>("/admin/settings/test-email", {
       method: "POST",
       body: JSON.stringify({ to }),
+      auth: true,
+    }),
+
+  // Account. A wrong password or code answers 400, never 401, so a typo here
+  // doesn't sign the admin out.
+  getAccount: () => request<Account>("/admin/account", { auth: true }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  changePassword: (current_password: string, new_password: string) =>
+    request<void>("/admin/account/password", {
+      method: "PUT",
+      body: JSON.stringify({ current_password, new_password }),
+      auth: true,
+    }),
+  setupTwoFactor: () =>
+    request<TwoFactorSetup>("/admin/account/2fa/setup", {
+      method: "POST",
+      auth: true,
+    }),
+  /** Needs the current password; also sets a new session cookie and signs out other sessions. */
+  enableTwoFactor: (current_password: string, code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ current_password, code }),
+      auth: true,
+    }),
+  regenerateRecoveryCodes: (password: string, code: string) =>
+    request<{ recovery_codes: string[] }>("/admin/account/2fa/recovery-codes", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
+      auth: true,
+    }),
+  /** 204; the server sets a new session cookie and signs out other sessions. */
+  disableTwoFactor: (password: string, code: string) =>
+    request<void>("/admin/account/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ password, code }),
       auth: true,
     }),
 };

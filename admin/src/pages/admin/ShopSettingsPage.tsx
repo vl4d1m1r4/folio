@@ -10,6 +10,7 @@ import {
   VAT_OPTIONS,
 } from "../../utils/price";
 import { timeZones } from "../../components/admin/booking/timeZones";
+import CardPaymentSettings from "../../components/admin/CardPaymentSettings";
 import {
   EmailNotConfiguredBanner,
   WarningNotice,
@@ -64,6 +65,10 @@ export default function ShopSettingsPage() {
       )}
       <OwnerEmailSection />
       <CheckoutSection />
+      <section className={sectionCls}>
+        <h2 className="font-semibold">Card payments</h2>
+        <CardPaymentSettings />
+      </section>
       <BookingSection />
       <ZonesSection currency={currency} />
       <ResyncSection />

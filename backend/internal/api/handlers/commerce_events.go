@@ -215,14 +215,17 @@ func (h *CommerceEventsHandler) defaultLang(ctx context.Context) string {
 
 // emailsFor lists the emails an event sends:
 //   - order.created: owner notification (every payment method), then the
-//     buyer's confirmation for cash on delivery or "received" (with the
+//     buyer's confirmation for cash on delivery and card (paid right after,
+//     so order.paid sends nothing for card; "booking confirmed" for a card
+//     order with an appointment) or "received" (with the
 //     transfer instructions) for bank transfer;
 //   - order.paid: for bank transfer only, buyer "booking confirmed" when the
 //     order has an appointment, else the buyer confirmation (cash on
 //     delivery and others get nothing: they were confirmed at order.created);
 //   - order.status_changed to shipped: buyer "shipped";
 //   - order.cancelled: buyer "not paid" when commerce cancelled it for
-//     non-payment, else buyer "cancelled" (the order.status_changed to
+//     non-payment (nothing for a card order, nor for reason "replaced"),
+//     else buyer "cancelled" (the order.status_changed to
 //     cancelled that comes with it sends nothing);
 //   - order.payment_review: owner "late payment";
 //   - appointment.moved / appointment.cancelled: buyer "appointment moved"
@@ -245,6 +248,12 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 		switch ev.Order.PaymentMethod {
 		case commerce.PaymentCOD:
 			out = append(out, outgoingEmail{emails.KindConfirmation, buyer})
+		case commerce.PaymentCard:
+			kind := emails.KindConfirmation
+			if ev.Order.HasAppointment() {
+				kind = emails.KindBookingConfirmed
+			}
+			out = append(out, outgoingEmail{kind, buyer})
 		case commerce.PaymentBankTransfer:
 			out = append(out, outgoingEmail{emails.KindReceived, buyer})
 		}
@@ -261,9 +270,14 @@ func (h *CommerceEventsHandler) emailsFor(ctx context.Context, ev commerce.Event
 			out = append(out, outgoingEmail{emails.KindShipped, buyer})
 		}
 	case commerce.EventOrderCancelled:
-		if ev.Reason == commerce.ReasonUnpaid {
+		switch {
+		case ev.Reason == commerce.ReasonReplaced:
+			// The buyer started a new checkout; nothing to tell them.
+		case ev.Reason == commerce.ReasonUnpaid && ev.Order.PaymentMethod == commerce.PaymentCard:
+			// A card order the buyer never paid: they left the bank page.
+		case ev.Reason == commerce.ReasonUnpaid:
 			out = append(out, outgoingEmail{emails.KindUnpaid, buyer})
-		} else {
+		default:
 			out = append(out, outgoingEmail{emails.KindCancelled, buyer})
 		}
 	case commerce.EventOrderPaymentReview:

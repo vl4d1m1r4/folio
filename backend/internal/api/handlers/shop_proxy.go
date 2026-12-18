@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
+	echomw "github.com/labstack/echo/v4/middleware"
 )
 
 // CommerceConfig describes the commerce service Folio proxies to. It is read
@@ -57,6 +58,11 @@ func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
 	e.POST("/shop/api/cart/items", shop, with(cartLimit)...)
 	e.POST("/shop/api/booking/hold", shop, with(cartLimit)...)
 	e.POST("/shop/api/checkout", shop, with(checkoutGuards...)...)
+	// Bank callbacks (and the mock gateway's page) arrive cross-origin, so
+	// /shop/pay/* has no sameOrigin, and no open check either: a verified
+	// callback for money already taken must still be recorded. Commerce
+	// verifies every callback itself.
+	e.Any("/shop/pay/*", shop, echomw.BodyLimit("64K"))
 	e.Any("/shop/*", shop, base...)
 	admin.Any("/shop/*", AdminShopProxy(cfg))
 }
@@ -129,9 +135,13 @@ func AdminShopProxy(cfg CommerceConfig) echo.HandlerFunc {
 // outPathKey carries the rewritten upstream path from the handler to Rewrite.
 type outPathKey struct{}
 
+// clientIPKey carries the client address as Folio sees it (c.RealIP()).
+type clientIPKey struct{}
+
 func serveProxy(c echo.Context, proxy *httputil.ReverseProxy, outPath string) error {
 	req := c.Request()
 	ctx := context.WithValue(req.Context(), outPathKey{}, outPath)
+	ctx = context.WithValue(ctx, clientIPKey{}, c.RealIP())
 	proxy.ServeHTTP(c.Response(), req.WithContext(ctx))
 	return nil
 }
@@ -144,6 +154,14 @@ func newCommerceProxy(cfg CommerceConfig, headers func(*httputil.ProxyRequest)) 
 			pr.Out.URL.RawPath = ""
 			pr.SetURL(cfg.URL)
 			headers(pr)
+			// Commerce takes the last X-Forwarded-For entry as the client
+			// address (from loopback only). Send exactly one, overwriting
+			// anything the client supplied.
+			if ip, _ := pr.In.Context().Value(clientIPKey{}).(string); ip != "" {
+				pr.Out.Header.Set("X-Forwarded-For", ip)
+			} else {
+				pr.Out.Header.Del("X-Forwarded-For")
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("[commerce proxy] %s %s: %v", r.Method, r.URL.Path, err)

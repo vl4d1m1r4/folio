@@ -284,3 +284,26 @@ export function orderPayBy(order) {
   const zone = first.buyer_tz || first.calendar_tz || "UTC";
   return { ...zonedDateTime(first.pay_by, zone), zone };
 }
+
+/**
+ * The gateway form of a card payment ({url, fields} from commerce): the
+ * action and the fields as [name, value] string pairs, for the caller to
+ * build with DOM APIs (never innerHTML). Throws on a missing or non-http(s)
+ * and non-root-relative url.
+ */
+export function buildPayForm(payment) {
+  const url = payment && typeof payment.url === "string" ? payment.url : "";
+  if (!/^(https?:\/\/|\/(?![/\\]))/i.test(url)) throw new Error("invalid payment url");
+  const fields = Object.entries((payment && payment.fields) || {}).map(([k, v]) => [String(k), String(v ?? "")]);
+  return { action: url, fields };
+}
+
+/**
+ * An unpaid card order the buyer can still pay: not paid, not cancelled and
+ * before its pay_by time (now: ms, injectable for tests).
+ */
+export function awaitsCard(order, now = Date.now()) {
+  if (!order || order.payment_method !== "card" || order.paid_at || order.status === "cancelled") return false;
+  const by = order.pay_by ? Date.parse(order.pay_by) : NaN;
+  return Number.isFinite(by) && by > now;
+}

@@ -13,14 +13,17 @@ export type AuthStatus = "checking" | "in" | "out";
 interface AuthContextValue {
   status: AuthStatus;
   isAuthenticated: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  /** "mfa" means the password was right and a 2FA code is still needed. */
+  login: (username: string, password: string) => Promise<"ok" | "mfa">;
+  completeTwoFactor: (code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   status: "checking",
   isAuthenticated: false,
-  login: async () => {},
+  login: async () => "ok",
+  completeTwoFactor: async () => {},
   logout: async () => {},
 });
 
@@ -43,8 +46,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function login(username: string, password: string) {
-    await adminApi.login(username, password);
+  async function login(
+    username: string,
+    password: string,
+  ): Promise<"ok" | "mfa"> {
+    const res = await adminApi.login(username, password);
+    if (res.mfa_required) return "mfa";
+    setStatus("in");
+    return "ok";
+  }
+
+  async function completeTwoFactor(code: string) {
+    await adminApi.loginTwoFactor(code);
     setStatus("in");
   }
 
@@ -68,7 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ status, isAuthenticated: status === "in", login, logout }}
+      value={{ status, isAuthenticated: status === "in", login, completeTwoFactor, logout }}
     >
       {children}
     </AuthContext.Provider>

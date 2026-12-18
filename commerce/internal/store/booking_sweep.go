@@ -53,6 +53,15 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 			errs = append(errs, ctx.Err())
 			break
 		}
+		// A card payment the buyer never came back from is asked of the
+		// bank first (outside the write transaction).
+		if ok, err := s.reconcileBeforeExpiry(ctx, id, now); err != nil || !ok {
+			if err != nil {
+				log.Printf("booking: reconcile order %d: %v", id, err)
+				errs = append(errs, fmt.Errorf("order %d: %w", id, err))
+			}
+			continue
+		}
 		done, err := s.expireUnpaidOrder(ctx, id, now)
 		if err != nil {
 			log.Printf("booking: expire order %d: %v", id, err)
@@ -68,10 +77,12 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 
 // dueUnpaidOrders lists the orders ExpireBooking cancels at ts.
 func dueUnpaidOrders(ctx context.Context, q rowsQueryer, ts string) ([]int64, error) {
-	rows, err := q.QueryContext(ctx, `SELECT DISTINCT o.id FROM orders o
-		JOIN appointments a ON a.order_id = o.id
-		WHERE o.paid_at IS NULL AND o.status = ? AND a.order_line_id IS NOT NULL AND a.status = 'pending' AND a.pay_by <= ?
-		ORDER BY o.id`, StatusAwaitingFulfillment, ts)
+	rows, err := q.QueryContext(ctx, `SELECT o.id FROM orders o
+		WHERE o.paid_at IS NULL AND o.status = ? AND (
+			(o.payment_method = ? AND o.pay_by IS NOT NULL AND o.pay_by <= ?)
+			OR EXISTS (SELECT 1 FROM appointments a WHERE a.order_id = o.id AND a.order_line_id IS NOT NULL
+				AND a.status = 'pending' AND a.pay_by <= ?))
+		ORDER BY o.id`, StatusAwaitingFulfillment, PaymentMethodCard, ts, ts)
 	if err != nil {
 		return nil, err
 	}
@@ -108,56 +119,82 @@ func (s *Store) expireUnpaidOrder(ctx context.Context, id int64, now time.Time) 
 }
 
 // unpaidDue reports whether order o is cancelled for non-payment at now: it
-// is unpaid, awaiting fulfillment and has a pending appointment whose pay_by
-// is at or before now.
-func unpaidDue(o Order, now time.Time) bool {
+// is unpaid, awaiting fulfillment and either is a card order whose pay_by is
+// at or before now or has a pending appointment whose pay_by is.
+func unpaidDue(ctx context.Context, q rowsQueryer, o Order, now time.Time) (bool, error) {
 	if o.PaidAt != nil || o.Status != StatusAwaitingFulfillment {
-		return false
+		return false, nil
 	}
 	ts := utcString(now)
-	for _, l := range o.Lines {
-		if a := l.Appointment; a != nil && a.Status == "pending" && a.PayBy != nil && *a.PayBy <= ts {
-			return true
+	if o.PaymentMethod == PaymentMethodCard {
+		var payBy sql.NullString
+		if err := q.QueryRowContext(ctx, `SELECT pay_by FROM orders WHERE id = ?`, o.ID).Scan(&payBy); err != nil {
+			return false, err
+		}
+		if payBy.Valid && payBy.String <= ts {
+			return true, nil
 		}
 	}
-	return false
+	for _, l := range o.Lines {
+		if a := l.Appointment; a != nil && a.Status == "pending" && a.PayBy != nil && *a.PayBy <= ts {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // cancelIfUnpaid cancels *o for non-payment inside tx when unpaidDue says so,
 // and reloads *o. It releases the reserved stock, expires the appointments,
 // writes the order_events row (note "unpaid") and enqueues
-// order.status_changed and order.cancelled, both with Reason "unpaid".
+// order.status_changed and order.cancelled, both with Reason "unpaid". The
+// order's pending card attempts are superseded.
 func cancelIfUnpaid(ctx context.Context, tx *sql.Tx, o *Order, now time.Time) (bool, error) {
-	if !unpaidDue(*o, now) {
-		return false, nil
+	due, err := unpaidDue(ctx, tx, *o, now)
+	if err != nil || !due {
+		return false, err
 	}
+	if err := cancelOrder(ctx, tx, o, "expired", unpaidReason, now); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE payment_attempts SET status = 'superseded', updated_at = ?
+		WHERE order_id = ? AND status = 'pending'`, utcString(now), o.ID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// cancelOrder cancels *o inside tx for a system reason and reloads *o: it
+// releases the reserved stock, moves the appointments bought on it to
+// apptStatus, writes the order_events row (note reason) and enqueues
+// order.status_changed and order.cancelled, both with Reason reason.
+func cancelOrder(ctx context.Context, tx *sql.Tx, o *Order, apptStatus, reason string, now time.Time) error {
 	ts := utcString(now)
 	from := o.Status
 	if err := moveStock(ctx, tx, *o, StatusCancelled); err != nil {
-		return false, err
+		return err
 	}
-	if err := endAppointments(ctx, tx, o.ID, "expired", ts); err != nil {
-		return false, err
+	if err := endAppointments(ctx, tx, o.ID, apptStatus, ts); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE orders SET status = ?, updated_at = ? WHERE id = ?`,
 		StatusCancelled, ts, o.ID); err != nil {
-		return false, err
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO order_events (order_id, from_status, to_status, note, created_at)
-		VALUES (?, ?, ?, ?, ?)`, o.ID, from, StatusCancelled, unpaidReason, ts); err != nil {
-		return false, err
+		VALUES (?, ?, ?, ?, ?)`, o.ID, from, StatusCancelled, reason, ts); err != nil {
+		return err
 	}
 	reloaded, err := loadOrder(ctx, tx, `id = ?`, o.ID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	*o = reloaded
 	for _, typ := range []string{"order.status_changed", "order.cancelled"} {
-		if err := enqueueEventReason(ctx, tx, typ, *o, from, unpaidReason, now); err != nil {
-			return false, err
+		if err := enqueueEventReason(ctx, tx, typ, *o, from, reason, now); err != nil {
+			return err
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // BookingSweeper expires run-out holds and unpaid orders once at start and
@@ -169,7 +206,13 @@ type BookingSweeper struct {
 	Interval time.Duration
 	// After, if set, is called after each sweep (tests).
 	After func()
+
+	lastReconcile time.Time
 }
+
+// reconcileInterval is how often the sweeper asks the bank about the
+// unresolved card payments.
+const reconcileInterval = 10 * time.Minute
 
 // Run sweeps until ctx is cancelled.
 func (w *BookingSweeper) Run(ctx context.Context) {
@@ -201,6 +244,14 @@ func (w *BookingSweeper) RunOnce(ctx context.Context) {
 	}
 	if holds > 0 || orders > 0 {
 		log.Printf("booking: expired %d holds, cancelled %d unpaid orders", holds, orders)
+	}
+	if w.lastReconcile.IsZero() || now.Sub(w.lastReconcile) >= reconcileInterval {
+		w.lastReconcile = now
+		if n, err := w.Store.ReconcileUnresolved(ctx, now); err != nil && ctx.Err() == nil {
+			log.Printf("payments: reconcile: %v", err)
+		} else if n > 0 {
+			log.Printf("payments: resolved %d card payments with the bank", n)
+		}
 	}
 	if w.After != nil {
 		w.After()

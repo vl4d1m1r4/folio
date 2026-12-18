@@ -426,3 +426,38 @@ func TestShopProxy_HoldIsRateLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestShopProxy_PayCallbackCrossOrigin(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := echo.New()
+	e.IPExtractor = echo.ExtractIPDirect()
+	admin := e.Group("/api/v1/admin")
+	sameOrigin := func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			return c.JSON(http.StatusForbidden, map[string]string{"error": "cross-origin"})
+		}
+	}
+	RegisterShopRoutes(e, admin, f.config(t), nil, sameOrigin, nil)
+
+	req := httptest.NewRequest(http.MethodPost, "/shop/pay/cpay/ok", strings.NewReader("a=1"))
+	req.Header.Set("Origin", "https://bank.example")
+	req.Header.Set("X-Forwarded-For", "6.6.6.6, 7.7.7.7")
+	req.RemoteAddr = "203.0.113.9:4000"
+	if rec := serve(e, req); rec.Code != http.StatusOK {
+		t.Fatalf("pay callback: status = %d, want 200", rec.Code)
+	}
+	reqs := f.requests()
+	if len(reqs) != 1 || reqs[0].Path != "/shop/pay/cpay/ok" || reqs[0].Body != "a=1" {
+		t.Fatalf("upstream saw %+v", reqs)
+	}
+	if got := reqs[0].Header.Values("X-Forwarded-For"); len(got) != 1 || got[0] != "203.0.113.9" {
+		t.Errorf("X-Forwarded-For = %v, want the connecting address only", got)
+	}
+	// Other shop writes still need same origin; non-canonical pay paths 404.
+	if rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/api/cart/items", nil)); rec.Code != http.StatusForbidden {
+		t.Errorf("cart items: status = %d, want 403", rec.Code)
+	}
+	if rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/pay/cpay/ok/", nil)); rec.Code != http.StatusNotFound {
+		t.Errorf("trailing slash: status = %d, want 404", rec.Code)
+	}
+}

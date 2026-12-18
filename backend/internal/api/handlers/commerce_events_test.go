@@ -387,7 +387,11 @@ func TestCommerceEvents_EmailsPerEvent(t *testing.T) {
 		order     string
 		want      []string
 	}{
-		{"created card", "order.created", nil, orderJSON("en", "card"), []string{"owner@example.com|New order #1002"}},
+		{"created card", "order.created", nil, orderJSON("en", "card"), []string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}},
+		{"paid card", "order.paid", &awaiting, orderJSON("en", "card"), nil},
+		{"created card booking", "order.created", nil,
+			strings.Replace(bookingOrderJSON("en"), `"bank_transfer"`, `"card"`, 1),
+			[]string{"owner@example.com|New order #1003", "ana@example.com|Booking #1003 confirmed"}},
 		{"paid cod", "order.paid", &awaiting, orderJSON("en", "cod"), nil},
 		{"paid bank transfer", "order.paid", &awaiting, orderJSON("en", "bank_transfer"),
 			[]string{"ana@example.com|Order #1002 confirmed"}},
@@ -726,5 +730,33 @@ func TestCommerceEvents_AppointmentCancelled(t *testing.T) {
 	noAppt := eventJSON("evt_cx2", "appointment.cancelled", nil, bookingOrderJSON("en"))
 	if rec := deliver(t, h, noAppt, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK || len(fs.sent) != 1 {
 		t.Fatalf("no appointment: %d, sent %v", rec.Code, fs.subjects())
+	}
+}
+
+func TestCommerceEvents_CardEmails(t *testing.T) {
+	cases := []struct {
+		name string
+		body []byte
+		want []string
+	}{
+		{"created", eventJSON("evt_c", "order.created", nil, orderJSON("en", "card")),
+			[]string{"owner@example.com|New order #1002", "ana@example.com|Order #1002 confirmed"}},
+		{"paid", eventReasonJSON("evt_p", "order.paid", "awaiting_fulfillment", "", orderJSON("en", "card")), nil},
+		{"replaced", eventReasonJSON("evt_r", "order.cancelled", "awaiting_fulfillment", "replaced", withStatus(orderJSON("en", "card"), "cancelled")), nil},
+		{"card unpaid", eventReasonJSON("evt_u", "order.cancelled", "awaiting_fulfillment", "unpaid", withStatus(orderJSON("en", "card"), "cancelled")), nil},
+		{"bank transfer unpaid", eventReasonJSON("evt_b", "order.cancelled", "awaiting_fulfillment", "unpaid", withStatus(orderJSON("en", "bank_transfer"), "cancelled")),
+			[]string{"ana@example.com|Order #1002 cancelled — not paid"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h, repo, _, fs := newEventsTestHandler(t)
+			setOwner(t, repo, "owner@example.com")
+			if rec := deliver(t, h, c.body, eventsNow.Unix(), eventsSecret); rec.Code != http.StatusOK {
+				t.Fatalf("status = %d (%s)", rec.Code, rec.Body.String())
+			}
+			if got := fs.subjects(); fmt.Sprint(got) != fmt.Sprint(c.want) {
+				t.Fatalf("sent %v, want %v", got, c.want)
+			}
+		})
 	}
 }
