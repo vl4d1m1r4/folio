@@ -48,11 +48,17 @@ func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir stri
 // $SITE_DIST.tmp.* when it starts, so two concurrent runs break each other.
 var rebuildMu sync.Mutex
 
-func triggerSiteRebuild() <-chan error {
-	script := os.Getenv("SITE_BUILD_SCRIPT")
-	if script == "" {
-		script = filepath.Join("..", "site", "build.sh")
+// siteBuildScript is the path of site/build.sh: $SITE_BUILD_SCRIPT, or
+// ../site/build.sh relative to backend/ in dev.
+func siteBuildScript() string {
+	if script := os.Getenv("SITE_BUILD_SCRIPT"); script != "" {
+		return script
 	}
+	return filepath.Join("..", "site", "build.sh")
+}
+
+func triggerSiteRebuild() <-chan error {
+	script := siteBuildScript()
 	ch := make(chan error, 1)
 	go func() {
 		rebuildMu.Lock()

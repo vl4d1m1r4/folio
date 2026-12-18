@@ -81,6 +81,7 @@ sitemap: false
       <div data-checkout-summary class="folio-checkout-summary" aria-live="polite">
         <div class="folio-cart-loading" aria-hidden="true"></div>
       </div>
+      {% include "partials/honeypot.njk" %}
       {% include "partials/turnstile.njk" %}
       <p class="folio-cart-notice" id="checkout-msg" data-checkout-msg role="alert" hidden></p>
       <button type="submit" class="folio-btn folio-btn-primary folio-checkout-submit" data-checkout-submit disabled>{{ s.checkout_place_order }}</button>

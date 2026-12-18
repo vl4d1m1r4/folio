@@ -353,10 +353,17 @@ func main() {
 	turnstile := jwtMiddleware.Turnstile(turnstileSecret, jwtMiddleware.TurnstileVerifyURL,
 		&http.Client{Timeout: 5 * time.Second})
 	api.GET("/config/turnstile", handlers.TurnstileConfig(turnstileSiteKey, turnstileSecret))
-	// The site key is baked into the static pages: rebuild when it changed.
-	go handlers.StartTurnstileRebuildCheck(repo, turnstileSiteKey)
-	api.POST("/contact", contactH.SubmitContact, formLimit, turnstile)
-	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, turnstile)
+	// Rebuild the static site at startup when its sources (templates, scripts,
+	// e.g. after an upgrade) or the baked-in Turnstile site key changed.
+	go handlers.StartSiteRebuildCheck(repo, turnstileSiteKey)
+	// Honeypot: a post without a valid X-Folio-Form header gets a 400 asking
+	// for a reload; a filled trap or a too-fast fill gets the route's bot reply.
+	const honeypotMinFill = 2 * time.Second
+	hpContact := jwtMiddleware.Honeypot(honeypotMinFill, handlers.ContactBotOK)
+	hpNewsletter := jwtMiddleware.Honeypot(honeypotMinFill, handlers.NewsletterBotOK)
+	hpCheckout := jwtMiddleware.Honeypot(honeypotMinFill, jwtMiddleware.RejectVerification)
+	api.POST("/contact", contactH.SubmitContact, formLimit, hpContact, turnstile)
+	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, hpNewsletter, turnstile)
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
@@ -408,7 +415,7 @@ func main() {
 	// commerce service. Without COMMERCE_ENABLED, /shop/* falls through to
 	// the static site. The admin group already applies sameOrigin and JWT.
 	if commerceCfg.Enabled {
-		handlers.RegisterShopRoutes(e, admin, commerceCfg, handlers.ShopOpen(repo), sameOrigin, cartLimit, formLimit, turnstile)
+		handlers.RegisterShopRoutes(e, admin, commerceCfg, handlers.ShopOpen(repo), sameOrigin, cartLimit, formLimit, hpCheckout, turnstile)
 		// Signed order events from commerce: no JWT, no SameOrigin.
 		handlers.RegisterCommerceEventRoutes(api,
 			handlers.NewCommerceEventsHandler(repo, emailSvc, commerceCfg.Secret, contactEmail, cfg))
