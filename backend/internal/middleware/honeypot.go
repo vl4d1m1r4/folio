@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"log"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -14,9 +15,15 @@ import (
 // hidden field was filled.
 const HoneypotHeader = "X-Folio-Form"
 
-// Honeypot rejects requests that look like bots: no or malformed header, a
-// filled trap field, or a form submitted faster than minElapsed. Rejections
-// are answered by onBot, so the response can look like success.
+// HoneypotStaleMessage answers a post without a valid header. A cached page
+// from before the honeypot, or a blocked script, is more likely than a bot,
+// so the visitor is told what to do instead of seeing a fake success.
+const HoneypotStaleMessage = "This page is out of date. Please reload it and try again."
+
+// Honeypot rejects requests that look like bots. A missing or malformed
+// header gets a 400 with HoneypotStaleMessage; a filled trap field or a form
+// submitted faster than minElapsed is answered by onBot, so the response can
+// look like success.
 func Honeypot(minElapsed time.Duration, onBot echo.HandlerFunc) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
@@ -26,6 +33,9 @@ func Honeypot(minElapsed time.Duration, onBot echo.HandlerFunc) echo.MiddlewareF
 			}
 			log.Printf("honeypot: rejected %s %s reason=%s ip=%s",
 				c.Request().Method, c.Request().URL.Path, reason, c.RealIP())
+			if reason == "missing" {
+				return c.JSON(http.StatusBadRequest, map[string]string{"error": HoneypotStaleMessage})
+			}
 			return onBot(c)
 		}
 	}
@@ -43,7 +53,7 @@ func honeypotReason(h string, minElapsed time.Duration) string {
 	if trap == "1" {
 		return "trap"
 	}
-	if time.Duration(n)*time.Millisecond < minElapsed {
+	if n < minElapsed.Milliseconds() {
 		return "fast"
 	}
 	return ""

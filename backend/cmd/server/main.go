@@ -354,13 +354,12 @@ func main() {
 	api.GET("/config/turnstile", handlers.TurnstileConfig(turnstileSiteKey, turnstileSecret))
 	// The site key is baked into the static pages: rebuild when it changed.
 	go handlers.StartTurnstileRebuildCheck(repo, turnstileSiteKey)
-	hpContact := jwtMiddleware.Honeypot(2*time.Second, func(c echo.Context) error {
-		return c.JSON(http.StatusCreated, map[string]any{})
-	})
-	hpNewsletter := jwtMiddleware.Honeypot(2*time.Second, func(c echo.Context) error {
-		return c.JSON(http.StatusOK, map[string]string{"message": "subscribed"})
-	})
-	hpCheckout := jwtMiddleware.Honeypot(2*time.Second, jwtMiddleware.RejectVerification)
+	// Honeypot: a post without a valid X-Folio-Form header gets a 400 asking
+	// for a reload; a filled trap or a too-fast fill gets the route's bot reply.
+	const honeypotMinFill = 2 * time.Second
+	hpContact := jwtMiddleware.Honeypot(honeypotMinFill, handlers.ContactBotOK)
+	hpNewsletter := jwtMiddleware.Honeypot(honeypotMinFill, handlers.NewsletterBotOK)
+	hpCheckout := jwtMiddleware.Honeypot(honeypotMinFill, jwtMiddleware.RejectVerification)
 	api.POST("/contact", contactH.SubmitContact, formLimit, hpContact, turnstile)
 	api.POST("/newsletter/subscribe", newsletterH.Subscribe, formLimit, hpNewsletter, turnstile)
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)

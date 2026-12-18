@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -48,18 +49,52 @@ func TestHoneypotBoundary(t *testing.T) {
 	}
 }
 
-func TestHoneypotRejects(t *testing.T) {
+func TestHoneypotRejectsMissing(t *testing.T) {
 	cases := map[string]*string{
 		"missing":   nil,
 		"abc":       str("abc"),
 		"negative":  str("-5:0"),
 		"no trap":   str("100"),
 		"bad trap":  str("2500:2"),
-		"trap set":  str("9000:1"),
-		"too fast":  str("1999:0"),
 		"empty":     str(""),
 		"extra":     str("2500:0:1"),
 		"nonnum ms": str("1.5:0"),
+		"overflow":  str("99999999999999999999:0"),
+	}
+	for name, h := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec, ran := runHoneypot(t, h)
+			if ran {
+				t.Fatal("inner handler ran for a request without a valid header")
+			}
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("code = %d, want 400", rec.Code)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("body %q: %v", rec.Body.String(), err)
+			}
+			if body["error"] != HoneypotStaleMessage {
+				t.Fatalf("error = %q, want %q", body["error"], HoneypotStaleMessage)
+			}
+		})
+	}
+}
+
+func TestHoneypotLargeElapsedPasses(t *testing.T) {
+	// Past the int64 nanosecond range of time.Duration: still a slow fill.
+	rec, ran := runHoneypot(t, str("9223372036854775:0"))
+	if !ran || rec.Code != http.StatusNoContent {
+		t.Fatalf("ran=%v code=%d, want handler run with 204", ran, rec.Code)
+	}
+}
+
+func TestHoneypotRejects(t *testing.T) {
+	cases := map[string]*string{
+		"trap set":  str("9000:1"),
+		"too fast":  str("1999:0"),
+		"zero":      str("0:0"),
+		"fast trap": str("10:1"),
 	}
 	for name, h := range cases {
 		t.Run(name, func(t *testing.T) {
