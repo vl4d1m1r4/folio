@@ -308,8 +308,9 @@ func main() {
 	// SameOrigin: reject cross-site writes (backs up the SameSite=Strict cookie).
 	sameOrigin := jwtMiddleware.SameOrigin()
 	api.POST("/auth/login", authH.Login, loginLimit, sameOrigin)
-	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
-	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret))
+	api.POST("/auth/login/2fa", authH.LoginTwoFactor, loginLimit, sameOrigin)
+	api.POST("/auth/refresh", authH.Refresh, sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
+	api.GET("/auth/me", authH.Me, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 	api.POST("/auth/logout", authH.Logout, sameOrigin)
 
 	// Public config
@@ -367,7 +368,16 @@ func main() {
 	api.POST("/newsletter/unsubscribe", newsletterH.Unsubscribe, formLimit)
 
 	// Admin (JWT protected)
-	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret))
+	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
+
+	// Own account. Endpoints that check a password or code share the login
+	// rate limit, so a stolen session can't brute-force them.
+	admin.GET("/account", authH.GetAccount)
+	admin.PUT("/account/password", authH.ChangePassword, loginLimit)
+	admin.POST("/account/2fa/setup", authH.SetupTwoFactor)
+	admin.POST("/account/2fa/enable", authH.EnableTwoFactor, loginLimit)
+	admin.POST("/account/2fa/recovery-codes", authH.RegenerateRecoveryCodes, loginLimit)
+	admin.POST("/account/2fa/disable", authH.DisableTwoFactor, loginLimit)
 
 	admin.GET("/articles", adminH.ListArticles)
 	admin.POST("/articles", adminH.CreateArticle)
