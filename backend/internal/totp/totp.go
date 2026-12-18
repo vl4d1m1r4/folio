@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/pquerna/otp"
 	ptotp "github.com/pquerna/otp/totp"
@@ -47,9 +48,19 @@ func NewSecret(issuer, account string) (secret, otpauthURL string, qrPNG []byte,
 	return key.Secret(), key.URL(), buf.Bytes(), nil
 }
 
-// LooksLikeTOTP reports whether code is 6 digits after trimming spaces.
+// stripSpace removes every whitespace rune, so "123 456" reads as "123456".
+func stripSpace(code string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, code)
+}
+
+// LooksLikeTOTP reports whether code is 6 digits once all whitespace is removed.
 func LooksLikeTOTP(code string) bool {
-	code = strings.TrimSpace(code)
+	code = stripSpace(code)
 	if len(code) != totpCodeSize {
 		return false
 	}
@@ -62,8 +73,9 @@ func LooksLikeTOTP(code string) bool {
 }
 
 // Verify checks code against steps now-1..now+1 and returns the matching step.
+// Whitespace anywhere in code is ignored.
 func Verify(secret, code string, now time.Time) (int64, bool) {
-	code = strings.TrimSpace(code)
+	code = stripSpace(code)
 	if !LooksLikeTOTP(code) {
 		return 0, false
 	}

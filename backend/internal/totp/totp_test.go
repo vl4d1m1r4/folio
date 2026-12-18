@@ -76,3 +76,17 @@ func TestNewSecret(t *testing.T) {
 		t.Fatal("generated secret does not verify")
 	}
 }
+
+func TestInnerWhitespace(t *testing.T) {
+	for _, code := range []string{"287 082", " 287\t082 ", "28 70 82", "287 082"} {
+		if !LooksLikeTOTP(code) {
+			t.Errorf("LooksLikeTOTP(%q) = false", code)
+		}
+		if step, ok := Verify(rfcSecret, code, time.Unix(59, 0)); !ok || step != 1 {
+			t.Errorf("Verify(%q) = %d %v", code, step, ok)
+		}
+	}
+	if LooksLikeTOTP("287 08") {
+		t.Error("5 digits with a space must not look like a TOTP")
+	}
+}

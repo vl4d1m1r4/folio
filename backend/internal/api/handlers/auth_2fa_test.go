@@ -274,3 +274,13 @@ func TestLoginTwoFactor_PendingVoidedByAccountChange(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginTwoFactor_SpacedCode(t *testing.T) {
+	e, repo := newAuthTestEnv(t)
+	enable2FA(t, repo)
+	code := currentCode(t)
+	rec := postCode(e, mfaLogin(t, e), " "+code[:3]+" "+code[3:]+" ")
+	if rec.Code != http.StatusOK || respSessionCookie(rec) == nil {
+		t.Fatalf("spaced code: status %d, body %s", rec.Code, rec.Body)
+	}
+}
