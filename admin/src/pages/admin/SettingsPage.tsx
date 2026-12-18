@@ -2492,7 +2492,25 @@ function SearchEnginesTab({
     queryKey: ["robots"],
     queryFn: api.getRobotsConfig,
   });
-  const defaultText = robots?.default ?? "";
+  const defaultText = robots?.default;
+  // Displayed text, kept locally so clearing the box stays empty. null until
+  // the default has loaded.
+  const [text, setText] = useState<string | null>(null);
+
+  // The stored value: "" means "use the built-in default".
+  function normalize(t: string): string {
+    return t.trim() === "" || t === defaultText ? "" : t;
+  }
+
+  // Initialise once the default is known, and re-initialise when the parent
+  // value changes from outside (e.g. re-sync after save).
+  useEffect(() => {
+    if (defaultText === undefined) return;
+    if (text === null || normalize(text) !== value) {
+      setText(value || defaultText);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, defaultText]);
 
   return (
     <div className="space-y-4">
@@ -2503,24 +2521,32 @@ function SearchEnginesTab({
       </p>
       <div>
         <div className="flex items-center justify-between mb-1">
-          <label className="block text-sm font-medium">robots.txt</label>
+          <label htmlFor="robots-txt" className="block text-sm font-medium">
+            robots.txt
+          </label>
           <button
             type="button"
-            onClick={() => onChange("")}
-            disabled={value === ""}
+            onClick={() => {
+              if (defaultText === undefined) return;
+              setText(defaultText);
+              onChange("");
+            }}
+            disabled={text === null || text === defaultText}
             className="text-sm text-(--color-accent) disabled:opacity-50"
           >
             Reset to default
           </button>
         </div>
         <textarea
+          id="robots-txt"
           rows={20}
           spellCheck={false}
-          value={value || defaultText}
-          onChange={(e) =>
-            onChange(e.target.value === defaultText ? "" : e.target.value)
-          }
-          placeholder="Empty: the built-in default is used."
+          disabled={text === null}
+          value={text ?? ""}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(normalize(e.target.value));
+          }}
           className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent) resize-y"
         />
       </div>
