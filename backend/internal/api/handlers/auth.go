@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -161,6 +162,7 @@ func (h *AuthHandler) pendingMFAUser(c echo.Context) (*models.AdminUser, error) 
 	}
 	u, err := h.repo.GetAdminByUsername(c.Request().Context(), claims.Username)
 	if err != nil {
+		log.Printf("login 2fa: look up %q: %v", claims.Username, err)
 		return nil, err
 	}
 	if u == nil {

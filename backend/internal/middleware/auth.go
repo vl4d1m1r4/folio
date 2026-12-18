@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -63,6 +64,7 @@ func JWTMiddleware(secret string, lookup SessionLookup) echo.MiddlewareFunc {
 			if lookup != nil {
 				exists, cutoff, err := lookup(c.Request().Context(), claims.Username)
 				if err != nil {
+					log.Printf("session lookup for %q: %v", claims.Username, err)
 					return c.JSON(http.StatusInternalServerError, map[string]string{"error": "internal error"})
 				}
 				if !exists {
