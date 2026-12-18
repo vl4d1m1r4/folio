@@ -121,9 +121,15 @@ export const api = {
 
 export const adminApi = {
   login: (username: string, password: string) =>
-    request<{ expires_at: string }>("/auth/login", {
+    request<{ expires_at?: string; mfa_required?: boolean }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  /** Second login step: an authenticator code or a recovery code. */
+  loginTwoFactor: (code: string) =>
+    request<{ expires_at: string }>("/auth/login/2fa", {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   refresh: () =>
     request<{ expires_at: string }>("/auth/refresh", {
