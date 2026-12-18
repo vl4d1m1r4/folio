@@ -325,6 +325,7 @@ func main() {
 	api.GET("/config/article-layout", publicH.GetArticleLayoutConfig)
 	api.GET("/config/ui-strings", publicH.GetUIStrings)
 	api.GET("/config/custom-code", publicH.GetCustomCode)
+	api.GET("/config/robots", handlers.RobotsConfig(repo))
 
 	// Public articles
 	api.GET("/articles", publicH.ListArticles)
