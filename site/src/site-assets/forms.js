@@ -59,13 +59,44 @@ function turnstileFor(wrapper) {
   };
 }
 
-// For shop.js (the checkout form): the same widget handling.
-globalThis.folioForms = { turnstileFor };
+// ── Honeypot ────────────────────────────────────────────────────────────────
+// Every public form carries a hidden, nameless trap input (partials/
+// honeypot.njk) that people never fill. Each post sends X-Folio-Form:
+// "<ms since the form was bound>:<0 empty | 1 filled>"; the backend drops
+// posts that are missing it, fill the trap or come too fast.
+// The backend's minimum fill time (honeypotMinFill in main.go).
+const HONEYPOT_MIN_FILL_MS = 2000;
+
+function honeypotFor(form) {
+  const now = () => globalThis.performance?.now?.() ?? Date.now();
+  const start = now();
+  return {
+    // Resolves once the form has been open for the minimum fill time, so a
+    // fast autofill submit waits instead of being dropped as a bot.
+    async ready() {
+      // +50 ms: timers can fire a little early, and the server rejects < 2000.
+      const wait = HONEYPOT_MIN_FILL_MS - (now() - start);
+      if (wait > 0) await new Promise((r) => setTimeout(r, Math.ceil(wait) + 50));
+    },
+    header() {
+      const elapsed = Math.max(0, Math.round(now() - start));
+      const trap = form?.querySelector("[data-folio-hp]")?.value;
+      return `${elapsed}:${trap ? 1 : 0}`;
+    },
+  };
+}
+
+// For shop.js (the checkout form): the same widget and trap handling.
+globalThis.folioForms = { turnstileFor, honeypotFor };
 
 // Request headers for a form post, or null when no Turnstile token arrived
 // in time (the visitor must solve a challenge, or the script is blocked).
-async function formHeaders(ts) {
-  const headers = { "Content-Type": "application/json" };
+async function formHeaders(ts, hp) {
+  await hp.ready();
+  const headers = {
+    "Content-Type": "application/json",
+    "X-Folio-Form": hp.header(),
+  };
   if (!ts) return headers;
   const token = await ts.waitToken();
   if (!token) return null;
@@ -85,6 +116,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const errorText =
       form.dataset.error || "Something went wrong. Please try again.";
     const ts = turnstileFor(wrapper);
+    const hp = honeypotFor(form);
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -93,7 +125,7 @@ document.addEventListener("DOMContentLoaded", () => {
         errorMsg.classList.add("hidden");
       }
       if (submit) submit.disabled = true;
-      const headers = await formHeaders(ts);
+      const headers = await formHeaders(ts, hp);
       if (!headers) {
         if (errorMsg) {
           errorMsg.textContent = ts.errorText;
@@ -140,6 +172,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const successEl = wrapper.querySelector(".newsletter-subscribe-success");
     const errorEl = wrapper.querySelector(".newsletter-subscribe-error");
     const ts = turnstileFor(wrapper);
+    const hp = honeypotFor(form);
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -153,7 +186,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const submit = form.querySelector('button[type="submit"]');
       if (submit) submit.disabled = true;
-      const headers = await formHeaders(ts);
+      const headers = await formHeaders(ts, hp);
       if (submit) submit.disabled = false;
       if (!headers) {
         if (errorEl) {
