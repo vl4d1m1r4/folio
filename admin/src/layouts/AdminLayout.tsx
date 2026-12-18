@@ -147,9 +147,29 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
-function LogoutButton({ onLogout }: { onLogout: () => void }) {
+/** Account link and logout, at the bottom of the desktop sidebar and the mobile drawer. */
+function LogoutButton({
+  onLogout,
+  onNavigate,
+}: {
+  onLogout: () => void;
+  onNavigate?: () => void;
+}) {
   return (
-    <div className="p-4 border-t border-white/10">
+    <div className="p-4 border-t border-white/10 space-y-1">
+      <NavLink
+        to="/admin/account"
+        onClick={onNavigate}
+        className={({ isActive }) =>
+          `block px-3 py-2 rounded text-sm transition-colors ${
+            isActive
+              ? "bg-white/20 text-white font-medium"
+              : "text-white/70 hover:bg-white/10 hover:text-white"
+          }`
+        }
+      >
+        Account
+      </NavLink>
       <button
         onClick={onLogout}
         className="w-full px-3 py-2 text-sm text-white/70 hover:bg-white/10 hover:text-white rounded text-left transition-colors"
@@ -175,6 +195,8 @@ function currentPageLabel(pathname: string, links: readonly NavItem[]): string {
       bestLen = item.to.length;
     }
   }
+  if (pathname === "/admin/account" || pathname.startsWith("/admin/account/"))
+    return "Account";
   return best;
 }
 
@@ -303,7 +325,10 @@ export default function AdminLayout() {
               </button>
             </div>
             <SidebarNav onNavigate={() => setMenuOpen(false)} />
-            <LogoutButton onLogout={logout} />
+            <LogoutButton
+              onLogout={logout}
+              onNavigate={() => setMenuOpen(false)}
+            />
           </aside>
         </div>
       )}

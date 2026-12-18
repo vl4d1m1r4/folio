@@ -37,6 +37,7 @@ const NewsletterPage = lazy(() => import("./pages/admin/NewsletterPage"));
 const PagesPage = lazy(() => import("./pages/admin/PagesPage"));
 const PageEditPage = lazy(() => import("./pages/admin/PageEditPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
+const AccountPage = lazy(() => import("./pages/admin/AccountPage"));
 const HomeBuilderPage = lazy(() => import("./pages/admin/HomeBuilderPage"));
 const HeaderBuilderPage = lazy(() => import("./pages/admin/HeaderBuilderPage"));
 const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
@@ -262,6 +263,14 @@ const router = createBrowserRouter([
         element: (
           <Suspense fallback={<Loading />}>
             <SettingsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: "account",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <AccountPage />
           </Suspense>
         ),
       },

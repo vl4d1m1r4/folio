@@ -12,7 +12,10 @@ setup:
 	@mkdir -p data
 	@DB_PATH=./data/blog.db cd backend && go run ./cmd/server/main.go --migrate-only 2>/dev/null || true
 	@echo "→ Creating admin user…"
-	cd backend && go run ./cmd/create-admin/main.go
+	@# -db is passed explicitly so create-admin may create the database on a
+	@# fresh checkout; it uses the same DB_PATH (.env) as make dev.
+	@set -a; [ -f .env ] && . ./.env; set +a; \
+	cd backend && go run ./cmd/create-admin -db "$${DB_PATH:-./blog.db}"
 
 # ── Dev: start backend + site (Eleventy) in watch mode ─────────────────────────
 dev:

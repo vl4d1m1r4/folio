@@ -16,6 +16,11 @@ type AdminUser struct {
 	Username     string    `json:"username"`
 	PasswordHash string    `json:"-"`
 	CreatedAt    time.Time `json:"created_at"`
+
+	TOTPSecret         string     `json:"-"`
+	TOTPEnabled        bool       `json:"totp_enabled"`
+	TOTPLastStep       int64      `json:"-"`
+	SessionsValidAfter *time.Time `json:"-"`
 }
 
 // ArticleTranslation holds the language-specific content of a single article.
