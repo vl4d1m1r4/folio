@@ -74,8 +74,9 @@ function honeypotFor(form) {
     // Resolves once the form has been open for the minimum fill time, so a
     // fast autofill submit waits instead of being dropped as a bot.
     async ready() {
+      // +50 ms: timers can fire a little early, and the server rejects < 2000.
       const wait = HONEYPOT_MIN_FILL_MS - (now() - start);
-      if (wait > 0) await new Promise((r) => setTimeout(r, Math.ceil(wait)));
+      if (wait > 0) await new Promise((r) => setTimeout(r, Math.ceil(wait) + 50));
     },
     header() {
       const elapsed = Math.max(0, Math.round(now() - start));

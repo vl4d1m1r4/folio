@@ -544,7 +544,7 @@ function checkoutHoneypot(form) {
   return {
     async ready() {
       const wait = 2000 - (Date.now() - start);
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait + 50));
     },
     header: () => `${Math.max(0, Date.now() - start)}:0`,
   };

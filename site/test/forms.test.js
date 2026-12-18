@@ -296,7 +296,7 @@ test("a fast submit waits for the minimum fill time", async () => {
   advance(500);
   await fx.handlers.submit(submitEvent);
   assert.equal(calls.length, 1);
-  assert.deepEqual(timers, [1500]);
+  assert.deepEqual(timers, [1550]);
   const header = folioHeader(calls[0]);
   assert.match(header, /^\d+:0$/);
   assert.ok(Number(header.split(":")[0]) >= 2000, header);
