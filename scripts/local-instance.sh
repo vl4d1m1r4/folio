@@ -122,9 +122,11 @@ cmd_start() {
   "$LOCAL/create-admin" -db "$LOCAL/folio.db" -user "$ADMIN_USER" -pass "$ADMIN_PASS"
   login
 
+  # Build through the server, not build.sh directly: its rebuild lock queues
+  # this behind the startup rebuild check, so two builds never overlap.
   echo "Building site ..."
-  SITE_DIST="$LOCAL/site-dist" BACKEND_URL="$BASE" bash "$ROOT/site/build.sh" >"$LOCAL/site-build.log" 2>&1 \
-    || { echo "Site build failed; see $LOCAL/site-build.log" >&2; exit 1; }
+  cmd_rebuild >"$LOCAL/site-build.log" 2>&1 \
+    || { echo "Site build failed; see $LOCAL/site-build.log and $LOCAL/server.log" >&2; exit 1; }
 
   echo "Folio local instance running (pid $(cat "$PIDFILE"))"
   echo "  Site:  $BASE/"
