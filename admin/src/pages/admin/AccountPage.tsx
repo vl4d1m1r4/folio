@@ -59,6 +59,7 @@ function PasswordCard() {
 
   const change = useMutation({
     mutationFn: () => adminApi.changePassword(current, next),
+    gcTime: 0, // the passwords are its variables
     onSuccess: () => {
       setCurrent("");
       setNext("");
@@ -89,13 +90,14 @@ function PasswordCard() {
       </div>
       <div>
         <label className={labelCls} htmlFor="acct-new">New password</label>
-        <input id="acct-new" type="password" autoComplete="new-password" required
+        <input id="acct-new" type="password" autoComplete="new-password" required minLength={10}
+          aria-describedby="acct-new-help"
           value={next} onChange={(e) => setNext(e.target.value)} className={inputCls} />
-        <p className="text-xs text-(--color-muted) mt-1">At least 10 characters.</p>
+        <p id="acct-new-help" className="text-xs text-(--color-muted) mt-1">At least 10 characters.</p>
       </div>
       <div>
         <label className={labelCls} htmlFor="acct-confirm">Confirm new password</label>
-        <input id="acct-confirm" type="password" autoComplete="new-password" required
+        <input id="acct-confirm" type="password" autoComplete="new-password" required minLength={10}
           value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputCls} />
       </div>
       {error && <p role="alert" className="text-sm text-(--color-destructive)">{error}</p>}
@@ -145,13 +147,17 @@ function TwoFactorCard({ account }: { account: Account }) {
       <h2 className="text-lg font-semibold">Two-factor authentication</h2>
 
       {view.kind === "codes" ? (
-        <RecoveryCodes codes={view.codes} onDone={() => go({ kind: "idle" })} />
+        <>
+          {notice && <p role="status" className="text-sm text-(--color-success)">{notice}</p>}
+          <RecoveryCodes codes={view.codes} onDone={() => go({ kind: "idle" })} />
+        </>
       ) : view.kind === "setup" ? (
         <SetupForm
           setup={view.setup}
           onEnabled={(codes) => {
             invalidate();
             go({ kind: "codes", codes });
+            setNotice("Two-factor authentication is on. Other devices have been signed out.");
           }}
           onCancel={() => go({ kind: "idle" })}
         />
@@ -248,10 +254,11 @@ function SetupForm({ setup, onEnabled, onCancel }: {
   onEnabled: (codes: string[]) => void;
   onCancel: () => void;
 }) {
+  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const enable = useMutation({
-    mutationFn: () => adminApi.enableTwoFactor(code.trim()),
+    mutationFn: () => adminApi.enableTwoFactor(password, code.trim()),
     gcTime: 0, // recovery codes
     onSuccess: (res) => onEnabled(res.recovery_codes),
     onError: (e) => setError(errorText(e)),
@@ -266,7 +273,7 @@ function SetupForm({ setup, onEnabled, onCancel }: {
       }}>
       <p className="text-sm text-(--color-muted)">
         Scan the QR code with your authenticator app, or enter the secret by hand. Then type the
-        6-digit code it shows.
+        6-digit code it shows, with your password to confirm.
       </p>
       <img src={`data:image/png;base64,${setup.qr_png_base64}`} alt="QR code for your authenticator app"
         className="w-48 h-48 rounded border border-(--color-border)" />
@@ -282,7 +289,13 @@ function SetupForm({ setup, onEnabled, onCancel }: {
       <div>
         <label className={labelCls} htmlFor="acct-setup-code">Code</label>
         <input id="acct-setup-code" inputMode="numeric" autoComplete="one-time-code" required
+          autoCapitalize="off" spellCheck={false}
           value={code} onChange={(e) => setCode(e.target.value)} className={`${inputCls} max-w-48`} />
+      </div>
+      <div>
+        <label className={labelCls} htmlFor="acct-setup-password">Current password</label>
+        <input id="acct-setup-password" type="password" autoComplete="current-password" required
+          value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />
       </div>
       {error && <p role="alert" className="text-sm text-(--color-destructive)">{error}</p>}
       <div className="flex gap-2">

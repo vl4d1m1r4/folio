@@ -577,10 +577,11 @@ export const adminApi = {
       method: "POST",
       auth: true,
     }),
-  enableTwoFactor: (code: string) =>
+  /** Needs the current password; also sets a new session cookie and signs out other sessions. */
+  enableTwoFactor: (current_password: string, code: string) =>
     request<{ recovery_codes: string[] }>("/admin/account/2fa/enable", {
       method: "POST",
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ current_password, code }),
       auth: true,
     }),
   regenerateRecoveryCodes: (password: string, code: string) =>
