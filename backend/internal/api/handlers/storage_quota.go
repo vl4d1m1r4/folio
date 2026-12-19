@@ -12,7 +12,11 @@ const storageQuotaCacheTTL = 60 * time.Second
 
 // storageQuota enforces a byte limit over the database files plus the upload
 // directory. The measured total is cached for a minute and dropped by
-// Invalidate after uploads and deletions.
+// Invalidate after uploads and deletions. Uploads in flight hold reservations
+// (pending) that count on top of the measured total, so concurrent uploads
+// see each other. It is a soft limit: bytes written after the check (image
+// variants, a larger re-encode) are added to the reservation but never refuse
+// the upload that wrote them.
 type storageQuota struct {
 	limit     int64
 	files     []string
@@ -23,24 +27,65 @@ type storageQuota struct {
 	used       int64
 	measuredAt time.Time
 	valid      bool
+	pending    int64 // bytes reserved by uploads in flight
 }
 
 func newStorageQuota(limitBytes int64, files []string, uploadDir string) *storageQuota {
 	return &storageQuota{limit: limitBytes, files: files, uploadDir: uploadDir, now: time.Now}
 }
 
-// Allows reports whether addBytes more bytes fit under the limit.
-func (q *storageQuota) Allows(addBytes int64) (bool, error) {
+// Reserve reports whether addBytes more bytes fit under the limit, counting
+// the measured total plus every reservation still held. If they fit, they
+// are reserved until the returned reservation is released; the caller must
+// defer Release. When it returns false or an error nothing is reserved, and
+// Release is a no-op.
+func (q *storageQuota) Reserve(addBytes int64) (*quotaReservation, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.valid || q.now().Sub(q.measuredAt) >= storageQuotaCacheTTL {
 		used, err := q.measure()
 		if err != nil {
-			return false, err
+			return &quotaReservation{}, false, err
 		}
 		q.used, q.measuredAt, q.valid = used, q.now(), true
 	}
-	return q.used+addBytes <= q.limit, nil
+	if q.used+q.pending+addBytes > q.limit {
+		return &quotaReservation{}, false, nil
+	}
+	q.pending += addBytes
+	return &quotaReservation{q: q, n: addBytes}, true, nil
+}
+
+// quotaReservation is bytes held against a storageQuota by one upload.
+type quotaReservation struct {
+	q *storageQuota
+	n int64
+}
+
+// Add grows the reservation by n bytes written after the check (variants),
+// so uploads still in flight see them before the next re-measure. It never
+// refuses: the quota is a soft limit.
+func (r *quotaReservation) Add(n int64) {
+	if r.q == nil || n <= 0 {
+		return
+	}
+	r.q.mu.Lock()
+	r.q.pending += n
+	r.n += n
+	r.q.mu.Unlock()
+}
+
+// Release gives the reserved bytes back. Call it after Invalidate on
+// success, so the next check re-measures the written files; it is safe to
+// call more than once.
+func (r *quotaReservation) Release() {
+	if r.q == nil {
+		return
+	}
+	r.q.mu.Lock()
+	r.q.pending -= r.n
+	r.n = 0
+	r.q.mu.Unlock()
 }
 
 // Invalidate forces the next Allows to re-measure.
