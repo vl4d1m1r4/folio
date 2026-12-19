@@ -59,6 +59,7 @@ func TestSubmitContact_ReplyTo(t *testing.T) {
 	repo.SetSetting(t.Context(), "site", `{"contactEmail":"owner@example.com"}`)
 
 	rec := call(t, h.SubmitContact, http.MethodPost, "/contact", contactBody("ana@example.com", ""), nil)
+	h.background.Wait()
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -72,6 +73,7 @@ func TestSubmitContact_ReplyTo(t *testing.T) {
 	// A stored address that isn't a single plain one gets no Reply-To.
 	sender.sent = nil
 	rec = call(t, h.SubmitContact, http.MethodPost, "/contact", contactBody("Ana <ana@example.com>", ""), nil)
+	h.background.Wait()
 	if rec.Code != http.StatusCreated || len(sender.sent) != 1 || sender.sent[0].replyTo != "" {
 		t.Fatalf("status %d sent %+v", rec.Code, sender.sent)
 	}
@@ -84,6 +86,7 @@ func TestSubmitContact_Confirmation(t *testing.T) {
 
 	// Off by default: only the owner is emailed.
 	call(t, h.SubmitContact, http.MethodPost, "/contact", contactBody("ana@example.com", "mk"), nil)
+	h.background.Wait()
 	if len(sender.sent) != 1 || sender.sent[0].to != "env@example.com" {
 		t.Fatalf("sent %+v", sender.sent)
 	}
@@ -98,6 +101,7 @@ func TestSubmitContact_Confirmation(t *testing.T) {
 	for _, tc := range cases {
 		sender.sent = nil
 		rec := call(t, h.SubmitContact, http.MethodPost, "/contact", contactBody("ana@example.com", tc.lang), nil)
+		h.background.Wait()
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("lang %q: status %d", tc.lang, rec.Code)
 		}
@@ -119,6 +123,7 @@ func TestSubmitContact_Confirmation(t *testing.T) {
 	// A doubtful address gets no confirmation, but the message is saved.
 	sender.sent = nil
 	rec := call(t, h.SubmitContact, http.MethodPost, "/contact", contactBody("a@example.com, b@example.com", "en"), nil)
+	h.background.Wait()
 	if rec.Code != http.StatusCreated || len(sender.sent) != 1 {
 		t.Fatalf("status %d sent %+v", rec.Code, sender.sent)
 	}

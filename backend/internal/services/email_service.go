@@ -48,16 +48,17 @@ func SendEmailWithOptions(ctx context.Context, s EmailSender, to, subject, htmlB
 }
 
 // ReplyToAddress returns raw as a Reply-To address, or "" on any doubt: it
-// must be one plain addr-spec (no display name, no list), at most 254 bytes,
-// without control characters, that net/mail parses back to itself. The
+// must be one plain ASCII addr-spec (no display name, no list), at most 254
+// bytes, without control characters, that net/mail parses back to itself. The
 // result is safe to put in a mail header.
 func ReplyToAddress(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || len(raw) > 254 {
 		return ""
 	}
-	for _, r := range raw {
-		if r < 0x20 || r == 0x7f {
+	// ASCII only: no control characters, no Unicode (NEL, IDN, …).
+	for i := 0; i < len(raw); i++ {
+		if b := raw[i]; b < 0x20 || b >= 0x7f {
 			return ""
 		}
 	}

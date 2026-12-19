@@ -194,7 +194,7 @@ export interface SiteSettingsData {
   url: string;
   bookingUrl: string;
   contactEmail: string;
-  /** Owner setting: email contact form visitors a copy of their message. */
+  /** Owner setting: send contact form visitors a short thank-you email (the owner's texts only, no copy of their message). */
   contactConfirmation?: { enabled: boolean };
   tags: string[];
   favicon: string;

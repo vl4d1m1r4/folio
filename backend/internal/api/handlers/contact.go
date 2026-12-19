@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"folio/internal/config"
 	"folio/internal/emails"
@@ -23,6 +25,9 @@ type ContactHandler struct {
 	// the admin's status endpoint (SetEmailStatus).
 	emailProvider   string
 	emailConfigured bool
+	// background tracks the visitor confirmations being sent after the
+	// response; tests wait on it.
+	background sync.WaitGroup
 }
 
 func NewContactHandler(repo *models.Repository, emailSvc services.EmailSender, contactEmail string, cfg *config.Config) *ContactHandler {
@@ -146,7 +151,8 @@ func (h *ContactHandler) notifyOwner(ctx context.Context, msg emails.Contact) {
 // confirmToVisitor sends the visitor the owner's confirmation text in lang
 // when the owner turned confirmations on. It carries nothing the visitor
 // sent (only the address it goes to), so the form can't relay their words.
-// Only a single valid address gets one. A failure is only logged.
+// Only a single valid address gets one. It is sent in the background; a
+// failure is only logged.
 func (h *ContactHandler) confirmToVisitor(ctx context.Context, msg emails.Contact, lang string) {
 	site := siteSetting(ctx, h.repo)
 	if !site.ContactConfirmation.Enabled {
@@ -168,7 +174,19 @@ func (h *ContactHandler) confirmToVisitor(ctx context.Context, msg emails.Contac
 		log.Printf("[contact] confirmation: %v", err)
 		return
 	}
-	if err := h.emailSvc.SendEmail(ctx, to, subject, htmlBody); err != nil {
-		log.Printf("[contact] confirmation failed: %v", err)
-	}
+	// The form's answer doesn't wait for the send, and the send outlives
+	// the request.
+	sendCtx := context.WithoutCancel(ctx)
+	h.background.Add(1)
+	go func() {
+		defer h.background.Done()
+		ctx, cancel := context.WithTimeout(sendCtx, confirmationTimeout)
+		defer cancel()
+		if err := h.emailSvc.SendEmail(ctx, to, subject, htmlBody); err != nil {
+			log.Printf("[contact] confirmation failed: %v", err)
+		}
+	}()
 }
+
+// confirmationTimeout bounds one background visitor confirmation send.
+const confirmationTimeout = time.Minute

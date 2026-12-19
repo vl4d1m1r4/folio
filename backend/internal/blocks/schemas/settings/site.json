@@ -15,7 +15,7 @@
     "contactEmail": { "type": "string", "description": "Receives contact form submissions." },
     "contactConfirmation": {
       "type": "object",
-      "description": "Owner setting (Settings → Email): whether a contact form visitor gets an email with a copy of their message. Agents can't change it.",
+      "description": "Owner setting (Settings → Email): whether a contact form visitor gets a short thank-you email with the owner's texts only (Translations), never a copy of their message. Agents can't change it.",
       "properties": {
         "enabled": { "type": "boolean" }
       }

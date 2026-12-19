@@ -22,6 +22,10 @@ func TestReplyToAddress(t *testing.T) {
 		`"a\r\nb"@example.com`:                    "",
 		`"quoted"@example.com`:                    "",
 		"not-an-address":                          "",
+		"a b@example.com":                         "",
+		"a\u0085b@example.com":                    "",
+		"ä@example.com":                           "",
+		"visitor@exämple.com":                     "",
 		"":                                        "",
 		strings.Repeat("a", 250) + "@example.com": "",
 	}

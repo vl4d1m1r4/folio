@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import ContactEmailWarning from "../../components/admin/ContactEmailWarning";
@@ -17,6 +17,12 @@ export default function ContactsPage() {
   });
   const contacts = data?.items ?? [];
   const totalPages = Math.ceil((data?.total ?? 0) / (data?.limit ?? 20));
+
+  // A delete that emptied this page (above page 1): step back a page.
+  const pageEmptied = page > 1 && data !== undefined && data.items.length === 0;
+  useEffect(() => {
+    if (pageEmptied) setPage((p) => Math.max(1, p - 1));
+  }, [pageEmptied]);
 
   if (isLoading)
     return <div className="p-6 text-(--color-muted)">Loading…</div>;
