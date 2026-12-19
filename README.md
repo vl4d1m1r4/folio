@@ -414,7 +414,6 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `MS_GRAPH_CLIENT_SECRET` | — | Azure AD app client secret (MS Graph provider) |
 | `MS_GRAPH_SENDER` | — | Sender mailbox UPN (MS Graph provider) |
 | `SITE_URL` | — | Public URL of the site (absolute http(s), e.g. `https://example.com`). Used for sitemaps, robots.txt and og:url only while Settings → General → URL is empty or still the placeholder `https://yourblog.com`; a URL set there wins. For agents it pins the MCP URL (`<SITE_URL>/mcp`) and OAuth issuer ahead of that setting; see [Connect an AI agent](#connect-an-ai-agent). Not written to the database; the site rebuilds on the next start after it changes |
-| `GOATCOUNTER_URL` | — | GoatCounter analytics endpoint injected into pages |
 | `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile site key; with `TURNSTILE_SECRET_KEY`, protects the contact and newsletter forms |
 | `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set. The site rebuilds on the next start after the keys change |
 | `COMMERCE_ENABLED` | — | `true` runs the shop service (cart, checkout, orders); see below |

@@ -28,7 +28,6 @@
     "favicon": { "type": "string", "description": "Favicon URL, usually /uploads/<file>; empty for none." },
     "logo": { "type": "string", "description": "Logo URL, usually /uploads/<file>; empty for none." },
     "description": { "type": "string", "description": "Default meta description." },
-    "goatcounterUrl": { "type": "string", "description": "GoatCounter endpoint; empty disables analytics." },
     "ctaBandText": { "type": "string", "description": "Text of the built-in call-to-action band." },
     "social": {
       "type": ["object", "null"],
