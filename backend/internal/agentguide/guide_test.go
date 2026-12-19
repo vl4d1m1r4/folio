@@ -69,22 +69,11 @@ var allTopics = []string{
 	"secrets", "shop", "booking",
 }
 
-// laterTopics are written in a later step (Task 23); they are skipped until
-// then.
-var laterTopics = map[string]bool{
-	"content-integrity": true, "editing-live-sites": true, "verification": true,
-	"behaviour-decisions": true, "limitations": true, "secrets": true,
-	"shop": true, "booking": true,
-}
-
 func TestGuideHasAllTopics(t *testing.T) {
 	g := New(blocks.Default())
 	for _, name := range allTopics {
 		t.Run(name, func(t *testing.T) {
 			md, ok := g.Get(name)
-			if !ok && laterTopics[name] {
-				t.Skipf("topic %q is written in Task 23", name)
-			}
 			if !ok {
 				t.Fatalf("topic %q is missing", name)
 			}
@@ -204,5 +193,25 @@ func TestGuideJSONExamplesValidate(t *testing.T) {
 	}
 	if checked < 5 {
 		t.Errorf("only %d block examples checked; the guide should show more", checked)
+	}
+}
+
+// guideLink matches a cross-reference to a topic: `get_guide("theme")`.
+var guideLink = regexp.MustCompile("get_guide\\(\"([a-z-]+)\"\\)")
+
+func TestGuideLinksNameRealTopics(t *testing.T) {
+	g := New(blocks.Default())
+	links := 0
+	for _, tp := range g.Topics() {
+		md, _ := g.Get(tp.Name)
+		for _, m := range guideLink.FindAllStringSubmatch(md, -1) {
+			links++
+			if _, ok := g.Get(m[1]); !ok {
+				t.Errorf("topic %q links to unknown topic %q", tp.Name, m[1])
+			}
+		}
+	}
+	if links < 20 {
+		t.Errorf("only %d topic links found; the pattern may be wrong", links)
 	}
 }

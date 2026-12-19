@@ -95,6 +95,7 @@ Build a new site in this order. Each step names its tools.
 12. **Verify.** Call `wait_for_build()` on the last `build_id`, then fetch the
     built pages in every language and check them. A custom page that returns
     404 is usually still a draft: check `is_published` with `list_pages()`.
+    See `get_guide("verification")`.
 
 Read `get_guide("limitations")` before you promise the developer anything a
 design needs.
@@ -107,4 +108,11 @@ design needs.
   `"Card — House R13"`.
 - On a site someone has already edited, change only the blocks involved with
   `update_block()`, `insert_block()`, `move_block()` and `delete_block()`. Use
-  `replace_tree()` only to build a tree from scratch.
+  `replace_tree()` only to build a tree from scratch
+  (`get_guide("editing-live-sites")`).
+- Never invent facts such as addresses or prices
+  (`get_guide("content-integrity")`), and ask before inventing behaviour
+  (`get_guide("behaviour-decisions")`).
+- Settings that only the developer can make, such as email and the site URL,
+  are in `get_guide("secrets")`. Shop and booking setup: `get_guide("shop")`
+  and `get_guide("booking")`.
