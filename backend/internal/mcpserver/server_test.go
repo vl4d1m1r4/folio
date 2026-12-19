@@ -50,6 +50,8 @@ type testEnv struct {
 	deps  Deps
 	srv   *httptest.Server
 	build *fakeRunner
+	// up serves UploadHandler with the same ticket store.
+	up *httptest.Server
 }
 
 // fakeRunner is a build runner each build of which waits for a value on
@@ -104,7 +106,8 @@ func newEnvWith(t *testing.T, rate float64, burst int, extra func(s *mcp.Server,
 	}
 	core := services.NewCore(cc)
 	d := Deps{Core: core, Repo: repo, Blocks: reg, Builds: mgr, Guide: agentguide.New(reg),
-		CommerceEnabled: cc.Booking != nil, Version: "test", RatePerSec: rate, Burst: burst}
+		CommerceEnabled: cc.Booking != nil, Version: "test", RatePerSec: rate, Burst: burst,
+		Tickets: NewUploadTickets()}
 	h := newHandler(d, func(scopes actor.ScopeSet) *mcp.Server {
 		s := newServer(d, scopes)
 		if extra != nil {
@@ -114,7 +117,9 @@ func newEnvWith(t *testing.T, rate float64, burst int, extra func(s *mcp.Server,
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &testEnv{t: t, repo: repo, db: conn, uid: uid, deps: d, srv: srv, build: fr}
+	up := httptest.NewServer(UploadHandler(d))
+	t.Cleanup(up.Close)
+	return &testEnv{t: t, repo: repo, db: conn, uid: uid, deps: d, srv: srv, build: fr, up: up}
 }
 
 func (e *testEnv) pat(scopes string) (string, int64) {

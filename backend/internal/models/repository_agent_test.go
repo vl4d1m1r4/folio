@@ -80,6 +80,12 @@ func TestCreateAndListPATs(t *testing.T) {
 	if tok, err := repo.GetAgentTokenByHash(ctx, hashOf("z")); tok != nil || err != nil {
 		t.Fatalf("missing hash = %+v, %v", tok, err)
 	}
+	if byID, err := repo.GetAgentTokenByID(ctx, id); err != nil || byID == nil || byID.TokenHash != hashOf("a") || byID.UserID != uid {
+		t.Fatalf("GetAgentTokenByID = %+v, %v", byID, err)
+	}
+	if tok, err := repo.GetAgentTokenByID(ctx, 9999); tok != nil || err != nil {
+		t.Fatalf("missing id = %+v, %v", tok, err)
+	}
 	if ok, _ := repo.RevokeAgentToken(ctx, 9999); ok {
 		t.Fatal("revoked a missing token")
 	}

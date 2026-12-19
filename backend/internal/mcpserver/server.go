@@ -32,6 +32,9 @@ type Deps struct {
 	Guide           *agentguide.Guide
 	CommerceEnabled bool
 	Version         string
+	// Tickets holds request_upload's one-time upload links; the same store
+	// must go to Handler and UploadHandler. Nil leaves request_upload out.
+	Tickets *UploadTickets
 	// RatePerSec and Burst size each credential's token bucket; zero means
 	// 10 per second with a burst of 60.
 	RatePerSec float64
@@ -165,6 +168,7 @@ func newServer(d Deps, scopes actor.ScopeSet) *mcp.Server {
 	addChangeTools(s, d, scopes)
 	addBuildTools(s, d, scopes)
 	addContentTools(s, d, scopes)
+	addUploadTools(s, d, scopes)
 	addTreeTools(s, d, scopes)
 	addDesignTools(s, d, scopes)
 	addSettingsTools(s, d, scopes)

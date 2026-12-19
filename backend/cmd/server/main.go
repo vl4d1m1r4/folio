@@ -307,7 +307,13 @@ func main() {
 	// clients can't spoof it. When that address is a Cloudflare edge, use
 	// CF-Connecting-IP instead. Used by the rate limiter.
 	e.IPExtractor = jwtMiddleware.CloudflareIPExtractor(echo.ExtractIPFromXFFHeader())
-	e.Use(middleware.Logger())
+	e.Use(middleware.LoggerWithConfig(middleware.LoggerConfig{
+		// The upload link's path is its credential; UploadHandler logs a
+		// redacted line instead.
+		Skipper: func(c echo.Context) bool {
+			return strings.HasPrefix(c.Request().URL.Path, mcpserver.UploadPathPrefix)
+		},
+	}))
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
@@ -482,7 +488,7 @@ func main() {
 	// MCP server for agents (spec §5): bearer tokens only, no SameOrigin
 	// (bearer credentials are not ambient), rate-limited per credential.
 	blockReg := blocks.Default()
-	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(mcpserver.Deps{
+	mcpDeps := mcpserver.Deps{
 		Core:            core,
 		Repo:            repo,
 		Blocks:          blockReg,
@@ -490,7 +496,13 @@ func main() {
 		Guide:           agentguide.New(blockReg),
 		CommerceEnabled: commerceCfg.Enabled,
 		Version:         version,
-	})))
+		Tickets:         mcpserver.NewUploadTickets(),
+	}
+	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(mcpDeps)))
+	// One-time upload links from request_upload: the ticket in the path is
+	// the credential (not ambient), so no JWT and no SameOrigin. The access
+	// log skips this path so the ticket is never logged.
+	api.POST("/agent-uploads/:ticket", echo.WrapHandler(mcpserver.UploadHandler(mcpDeps)), jwtMiddleware.RateLimit(30))
 
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)

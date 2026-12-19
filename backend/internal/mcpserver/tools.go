@@ -71,6 +71,7 @@ func toolHandler[In, Out any](needAny []actor.Scope, h func(ctx context.Context,
 				"this tool needs the %s scope, which this connection was not granted; ask the developer to reconnect with it",
 				strings.Join(names, " or ")))), zero, nil
 		}
+		ctx = context.WithValue(ctx, tokenInfoKey{}, req.Extra.TokenInfo)
 		out, err := h(actor.With(ctx, a), in)
 		if err != nil {
 			return errorResult(err), zero, nil
@@ -96,6 +97,14 @@ func actorFromRequest(req *mcp.CallToolRequest) (actor.Actor, error) {
 	}
 	uid, _ := strconv.ParseInt(ti.UserID, 10, 64)
 	return actor.Actor{Kind: actor.Agent, UserID: uid, Owner: owner, Scopes: scopes}, nil
+}
+
+type tokenInfoKey struct{}
+
+// tokenInfoFrom returns the bearer token info toolHandler put in ctx.
+func tokenInfoFrom(ctx context.Context) *auth.TokenInfo {
+	ti, _ := ctx.Value(tokenInfoKey{}).(*auth.TokenInfo)
+	return ti
 }
 
 func scopesOf(ti *auth.TokenInfo) (actor.ScopeSet, error) {
@@ -198,6 +207,18 @@ func changeSetUnavailable(id string) error {
 		Message: fmt.Sprintf("change set %s is closed or belongs to another connection; call begin_change", id)}
 }
 
+// checkOpenSet fails unless id is an open change set of owner.
+func checkOpenSet(ctx context.Context, d Deps, owner, id string) error {
+	set, err := d.Repo.GetChangeSet(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load change set %s: %w", id, err)
+	}
+	if set == nil || set.Status != "open" || owner == "" || set.Owner != owner {
+		return changeSetUnavailable(id)
+	}
+	return nil
+}
+
 // withChangeSet puts the write's change set on the actor in ctx. A given id
 // must be an open set of this credential (another credential can't write
 // into it). Without one, a set labelled toolName is created for this write;
@@ -207,12 +228,8 @@ func withChangeSet(ctx context.Context, d Deps, arg ChangeArg, toolName string) 
 	a := actor.From(ctx)
 	noop := func() {}
 	if id := strings.TrimSpace(arg.ChangeSetID); id != "" {
-		set, err := d.Repo.GetChangeSet(ctx, id)
-		if err != nil {
-			return ctx, noop, fmt.Errorf("load change set %s: %w", id, err)
-		}
-		if set == nil || set.Status != "open" || a.Owner == "" || set.Owner != a.Owner {
-			return ctx, noop, changeSetUnavailable(id)
+		if err := checkOpenSet(ctx, d, a.Owner, id); err != nil {
+			return ctx, noop, err
 		}
 		a.ChangeSetID = id
 		return actor.With(ctx, a), noop, nil

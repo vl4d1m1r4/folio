@@ -512,3 +512,36 @@ func TestMediaRestoreRollbackKeepsFiles(t *testing.T) {
 		t.Fatal("stale removal entry left")
 	}
 }
+
+// UploadMediaBytes is the base64 path without the decoding: the same bytes
+// dedupe across both, and the same type rules apply.
+func TestUploadMediaBytes(t *testing.T) {
+	c, repo, _, _ := newMediaTestCore(t)
+	data := pngData(t, 31, 30)
+	ctx := agentCtx("")
+
+	mf, existed, _, err := c.UploadMediaBytes(ctx, data, "raw.png")
+	if err != nil || existed {
+		t.Fatalf("first upload: %v, existed=%v", err, existed)
+	}
+	again, existed, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString(data), "b64.png")
+	if err != nil || !existed || again.ID != mf.ID {
+		t.Fatalf("base64 of the same bytes: %+v, existed=%v, %v", again, existed, err)
+	}
+	if n := mediaCount(t, repo); n != 1 {
+		t.Fatalf("rows = %d, want 1", n)
+	}
+	if _, _, _, err := c.UploadMediaBytes(ctx, []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), "x.svg"); err == nil {
+		t.Fatal("SVG accepted")
+	} else if se, ok := AsError(err); !ok || se.Status != http.StatusUnsupportedMediaType {
+		t.Fatalf("SVG error = %v", err)
+	}
+	if _, _, _, err := c.UploadMediaBytes(ctx, nil, "x.png"); err == nil {
+		t.Fatal("empty data accepted")
+	}
+	if _, _, _, err := c.UploadMediaBytes(ctx, make([]byte, MaxUploadSize+1), "x.png"); err == nil {
+		t.Fatal("oversized data accepted")
+	} else if se, ok := AsError(err); !ok || se.Status != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized error = %v", err)
+	}
+}

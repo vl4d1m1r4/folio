@@ -326,9 +326,8 @@ func fetchError(err error) error {
 	return Gateway("failed to fetch URL")
 }
 
-// UploadMediaBase64 stores base64 data (optionally a data: URL) under the
-// source key "sha256:<hex of the decoded bytes>", so the same bytes uploaded
-// again return the first upload.
+// UploadMediaBase64 stores base64 data (optionally a data: URL) through
+// UploadMediaBytes.
 func (c *Core) UploadMediaBase64(ctx context.Context, b64, filename string) (*models.MediaFile, bool, WriteResult, error) {
 	s := strings.TrimSpace(b64)
 	if strings.HasPrefix(s, "data:") {
@@ -346,8 +345,21 @@ func (c *Core) UploadMediaBase64(ctx context.Context, b64, filename string) (*mo
 	if err != nil {
 		return nil, false, WriteResult{}, Invalid("data is not valid base64")
 	}
+	return c.UploadMediaBytes(ctx, data, filename)
+}
+
+// MaxUploadSize is the largest media file accepted, in bytes.
+const MaxUploadSize = maxUploadSize
+
+// UploadMediaBytes stores an agent's raw image bytes (raster only, judged by
+// content) under the source key "sha256:<hex of the bytes>", so the same
+// bytes uploaded again, here or as base64, return the first upload.
+func (c *Core) UploadMediaBytes(ctx context.Context, data []byte, filename string) (*models.MediaFile, bool, WriteResult, error) {
 	if len(data) == 0 {
 		return nil, false, WriteResult{}, Invalid("data is empty")
+	}
+	if len(data) > maxUploadSize {
+		return nil, false, WriteResult{}, tooLarge(errUploadTooLarge.Error())
 	}
 	storeName, err := checkAgentImage(data)
 	if err != nil {

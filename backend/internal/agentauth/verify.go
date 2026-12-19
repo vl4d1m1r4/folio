@@ -137,3 +137,31 @@ func Verifier(repo *models.Repository) auth.TokenVerifier {
 		}, nil
 	}
 }
+
+// StillLive reports whether the credential behind token tokenID, verified
+// at since, may still act at now. It is for work a credential authorized
+// earlier and that runs later without the bearer token (one-time upload
+// links). A PAT must be unrevoked and unexpired; an OAuth access token's
+// grant must be unrevoked, but the access token itself may have expired or
+// rotated meanwhile. Either way the user's session cutoff must be before
+// since (and, as in Verify, before the token was created).
+func StillLive(ctx context.Context, repo *models.Repository, tokenID int64, since, now time.Time) (bool, error) {
+	t, err := repo.GetAgentTokenByID(ctx, tokenID)
+	if err != nil {
+		return false, fmt.Errorf("look up agent token: %w", err)
+	}
+	if t == nil {
+		return false, nil
+	}
+	if cut := t.SessionsValidAfter; cut != nil &&
+		(!t.CreatedAt.After(*cut) || !since.Truncate(time.Second).After(*cut)) {
+		return false, nil
+	}
+	switch t.Kind {
+	case models.TokenPAT:
+		return t.GrantID == 0 && t.RevokedAt == nil && (t.ExpiresAt == nil || now.Before(*t.ExpiresAt)), nil
+	case models.TokenOAuthAccess:
+		return t.Grant != nil && t.Grant.RevokedAt == nil, nil
+	}
+	return false, nil
+}

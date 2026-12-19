@@ -70,9 +70,10 @@ Build a new site in this order. Each step names its tools.
 3. **Custom CSS and JS**, before any visible section, so everything you build is
    styled from the start: `set_custom_code()`. See `get_guide("styling")` and
    `get_guide("custom-code")`.
-4. **Media.** Call `list_media()` to see what is already there, then
-   `upload_media()` for each picture and logo. Repeating an upload returns the
-   first one. See `get_guide("media")`.
+4. **Media.** Call `list_media()` to see what is already there, then upload
+   each picture and logo: a file on the local disk with `request_upload()` and
+   the `curl` command it returns, a public image with `upload_media()` and its
+   `url`. Repeating an upload returns the first one. See `get_guide("media")`.
 5. **Empty pages**, so navigation can link to them: `create_page()` with every
    language's slug and title. A page is a **draft unless you pass
    `"is_published": true`**, and the site builds only published pages. Publish

@@ -1,15 +1,29 @@
 # Media: pictures, logos and favicons
 
 Call `list_media({"query": "team"})` before you upload: it searches the
-original file names, so you can reuse what the site already has. Then call
-`upload_media()` with **either** `url` (a public http(s) address) **or**
-`base64` (the bytes, or a `data:` URL), a **required** `filename` (e.g.
-`"team-photo.jpg"`; it is what `list_media()` searches), and optionally an
-`alt`. Use the returned `media.url` (`/uploads/<uuid>.webp`) in an Image's
-`src`, a Container's `backgroundImage`, a Hero's `bg_image`, an article's
-`cover_image_path`, a product's images, a staff `image`, or the site's `logo`
-and `favicon` (`update_settings({"key": "site", …})`). Prefer `url` when the
-picture is online.
+original file names, so you can reuse what the site already has. Then pick the
+way in by where the picture is:
+
+- **A file on the local disk** (a logo or photo in the project folder): call
+  `request_upload()` (optionally with `filename`, `alt` and `change_set_id`)
+  and run the `curl` command it returns from your shell, with `<path>` replaced
+  by the file's path: `curl -sS -F 'file=@./assets/logo.png' '<upload_url>'`.
+  The bytes go straight to Folio, not through you. The link works **once** and
+  expires in **10 minutes**: request one per file. If the response has no
+  `upload_url`, put the origin of the Folio MCP URL you are connected to in
+  front of `upload_path` (e.g. `http://localhost:8080` + `upload_path`). curl
+  prints the same JSON `upload_media()` returns.
+- **A public image online**: `upload_media()` with `url` (a public http(s)
+  address).
+- **base64** in `upload_media()` (the bytes, or a `data:` URL) only for tiny
+  images, such as a generated icon: you write out every byte.
+
+`upload_media()` takes **either** `url` **or** `base64`, a **required**
+`filename` (e.g. `"team-photo.jpg"`; it is what `list_media()` searches), and
+optionally an `alt`. Use the returned `media.url` (`/uploads/<uuid>.webp`) in
+an Image's `src`, a Container's `backgroundImage`, a Hero's `bg_image`, an
+article's `cover_image_path`, a product's images, a staff `image`, or the
+site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
 
 ## What happens to an upload
 
@@ -24,7 +38,7 @@ picture is online.
 - JPEG, PNG and WebP uploads also get a thumbnail up to 600 px wide and a 1200 px
   social-sharing (Open Graph) image; GIFs don't.
 - **Repeats return the first upload.** The same `url` (without its `#…`), or
-  the same bytes in `base64`, gives back the stored upload with
+  the same bytes (in `base64` or through `request_upload()`), gives back the stored upload with
   `"existed": true`, so re-running your build creates no copies. Keep your own
   map from source to `media.url` anyway: it saves calls.
 - Uploads keep no alt text; `alt` is only echoed back. Put it on the block.

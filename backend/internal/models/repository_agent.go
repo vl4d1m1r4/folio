@@ -101,6 +101,15 @@ func (r *Repository) CreateAgentToken(ctx context.Context, t AgentToken) (int64,
 // GetAgentTokenByHash returns the token with that hash together with its
 // grant and its user's session cutoff, or nil when there is none.
 func (r *Repository) GetAgentTokenByHash(ctx context.Context, hash string) (*AgentToken, error) {
+	return r.getAgentToken(ctx, "t.token_hash = ?", hash)
+}
+
+// GetAgentTokenByID is GetAgentTokenByHash by token id.
+func (r *Repository) GetAgentTokenByID(ctx context.Context, id int64) (*AgentToken, error) {
+	return r.getAgentToken(ctx, "t.id = ?", id)
+}
+
+func (r *Repository) getAgentToken(ctx context.Context, where string, arg any) (*AgentToken, error) {
 	var t AgentToken
 	var grantID sql.NullInt64
 	var created string
@@ -114,7 +123,7 @@ func (r *Repository) GetAgentTokenByHash(ctx context.Context, hash string) (*Age
 		   JOIN admin_users u ON u.id = t.user_id
 		   LEFT JOIN agent_grants g ON g.id = t.grant_id
 		   LEFT JOIN oauth_clients c ON c.client_id = g.client_id
-		  WHERE t.token_hash = ?`, hash,
+		  WHERE `+where, arg,
 	).Scan(&t.ID, &t.Kind, &t.Name, &t.TokenHash, &t.Scopes, &t.UserID, &grantID, &created,
 		&expires, &lastUsed, &revoked, &rotated, &validAfter,
 		&gClient, &gScopes, &gResource, &gCreated, &gLastUsed, &gRevoked, &gClientName)
