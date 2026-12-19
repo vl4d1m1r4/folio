@@ -119,6 +119,8 @@ export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
   /** Public site config; its url is the effective one (SITE_URL applied). */
+  /** The saved site theme (public); null before one is saved. */
+  getThemeConfig: () => request<unknown>("/config/theme"),
   getSiteConfig: () =>
     request<{ url?: string; name?: string; favicon?: string }>("/config/site"),
   getRobotsConfig: () =>

@@ -7,6 +7,7 @@ import {
   isRouteErrorResponse,
 } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useSiteTheme } from "./hooks/useSiteTheme";
 import { AuthProvider } from "./contexts/AuthContext";
 import AdminLayout from "./layouts/AdminLayout";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -357,9 +358,15 @@ const router = createBrowserRouter([
   { path: "*", element: <NotFoundPage /> },
 ]);
 
+function SiteTheme() {
+  useSiteTheme();
+  return null;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <SiteTheme />
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>

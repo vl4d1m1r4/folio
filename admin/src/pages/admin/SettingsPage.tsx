@@ -353,6 +353,7 @@ export default function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["shopConfig"] });
       qc.invalidateQueries({ queryKey: ["robots"] });
       qc.invalidateQueries({ queryKey: ["siteConfig"] });
+      qc.invalidateQueries({ queryKey: ["siteTheme"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),

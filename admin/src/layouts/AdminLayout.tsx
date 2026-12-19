@@ -3,26 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Navigate, Outlet, Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { adminApi } from "../api/client";
-import { applyThemeToDocument } from "../utils/theme";
 import { useShopConfig } from "../components/admin/shopShared";
 import { useSiteIdentity } from "../hooks/useSiteIdentity";
 
 /** Fetches the saved theme from the DB and applies it to the document on mount. */
-function useThemeSync() {
-  useEffect(() => {
-    adminApi
-      .getSettings()
-      .then((settings) => {
-        const theme = settings?.theme;
-        if (!theme?.colors) return;
-        applyThemeToDocument(theme);
-      })
-      .catch(() => {
-        /* ignore — fallback to CSS defaults */
-      });
-  }, []);
-}
-
 type NavItem = {
   label: string;
   to: string | null;
@@ -211,7 +195,6 @@ export default function AdminLayout() {
   const { status, logout } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  useThemeSync();
   const brand = useSiteIdentity();
   const navLinks = useNavLinks();
 
