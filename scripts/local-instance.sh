@@ -8,6 +8,7 @@
 # FOLIO_LOCAL_DIR (default .local, relative to the repo) and FOLIO_LOCAL_PORT
 # run a second instance side by side, e.g. FOLIO_LOCAL_DIR=.local-dma
 # FOLIO_LOCAL_PORT=18180 FOLIO_LOCAL_COMMERCE=0 (each with its own data).
+# SITE_URL is passed through to the server (the host's public URL); unset by default.
 #
 # Usage: scripts/local-instance.sh start|stop|reset|rebuild
 #        scripts/local-instance.sh api <METHOD> <path> [json-body]
@@ -100,6 +101,7 @@ cmd_start() {
     EMAIL_PROVIDER="" MS_GRAPH_TENANT_ID="" MS_GRAPH_CLIENT_ID="" MS_GRAPH_CLIENT_SECRET="" \
     MS_GRAPH_SENDER="" SMTP_HOST="" SMTP_PORT="" SMTP_USER="" SMTP_PASS="" SMTP_SENDER="" \
     TURNSTILE_SITE_KEY="" TURNSTILE_SECRET_KEY="" CONTACT_EMAIL="" \
+    SITE_URL="${SITE_URL:-}" \
     COMMERCE_ENABLED="$commerce_enabled" COMMERCE_SECRET="$commerce_secret" \
     COMMERCE_URL="http://127.0.0.1:$COMMERCE_PORT" \
     nohup "$LOCAL/folio-server" >"$LOCAL/server.log" 2>&1 &

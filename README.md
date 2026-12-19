@@ -314,7 +314,7 @@ The `docker-compose.yml` wires together:
 |---|---|
 | `site.name` | Blog name shown in nav and `<title>` |
 | `site.tagline` | Short descriptor shown in the header |
-| `site.url` | Canonical public URL (used for sitemaps and og:url) |
+| `site.url` | Canonical public URL (used for sitemaps and og:url); `$SITE_URL` fills it in while it is the placeholder |
 | `site.headline` | Hero headline on the home page |
 | `site.bookingUrl` | Optional call-to-action URL |
 | `site.contactEmail` | Email shown in CTA band and footer |
@@ -360,6 +360,7 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `MS_GRAPH_CLIENT_ID` | — | Azure AD app client ID (MS Graph provider) |
 | `MS_GRAPH_CLIENT_SECRET` | — | Azure AD app client secret (MS Graph provider) |
 | `MS_GRAPH_SENDER` | — | Sender mailbox UPN (MS Graph provider) |
+| `SITE_URL` | — | Public URL of the site (absolute http(s), e.g. `https://example.com`), used for sitemaps, robots.txt and og:url only while Settings → General → URL is empty or still the placeholder `https://yourblog.com`; a URL set there wins. Not written to the database; the site rebuilds on the next start after it changes |
 | `GOATCOUNTER_URL` | — | GoatCounter analytics endpoint injected into pages |
 | `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile site key; with `TURNSTILE_SECRET_KEY`, protects the contact and newsletter forms |
 | `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set. The site rebuilds on the next start after the keys change |
