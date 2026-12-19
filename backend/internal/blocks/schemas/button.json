@@ -111,8 +111,7 @@
         "borderRadius": {
           "type": "number",
           "default": 6,
-          "description": "Corner radius in px.",
-          "minimum": 0
+          "description": "Corner radius in px."
         },
         "fontWeight": {
           "enum": [

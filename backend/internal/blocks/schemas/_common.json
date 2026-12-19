@@ -45,7 +45,6 @@
         },
         "animDuration": {
           "type": "number",
-          "minimum": 0,
           "default": 600,
           "description": "Animation duration in milliseconds."
         },
@@ -56,7 +55,6 @@
         },
         "animDelay": {
           "type": "number",
-          "minimum": 0,
           "default": 0,
           "description": "Delay before the animation starts, in milliseconds."
         },
@@ -74,13 +72,11 @@
     },
     "spacingPx": {
       "type": "number",
-      "minimum": 0,
       "default": 0,
       "description": "Spacing in pixels."
     },
     "twSpacing": {
       "type": "number",
-      "minimum": 0,
       "default": 0,
       "description": "Spacing as a Tailwind spacing step (1 step = 0.25rem = 4px; e.g. 6 = 1.5rem)."
     }

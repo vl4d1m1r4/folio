@@ -82,8 +82,7 @@
         "borderRadius": {
           "type": "number",
           "default": 0,
-          "description": "Corner radius in px.",
-          "minimum": 0
+          "description": "Corner radius in px."
         },
         "paddingTop": {
           "$ref": "#/$defs/spacingNonNeg",

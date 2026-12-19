@@ -143,8 +143,7 @@
         "duration": {
           "type": "number",
           "default": 500,
-          "description": "Transition duration in milliseconds.",
-          "minimum": 0
+          "description": "Transition duration in milliseconds."
         },
         "easing": {
           "enum": [
@@ -160,8 +159,7 @@
         "autoAdvance": {
           "type": "number",
           "default": 0,
-          "description": "Milliseconds between automatic slide changes; 0 = no autoplay.",
-          "minimum": 0
+          "description": "Milliseconds between automatic slide changes; 0 = no autoplay."
         },
         "loop": {
           "type": "boolean",

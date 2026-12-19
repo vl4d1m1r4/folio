@@ -67,7 +67,7 @@ func TestTemplateBlocksStrictRejectsBadAgentInput(t *testing.T) {
 		"sections[3].config.image_position: must be one of left|right",
 		"sections[4].config.items[0].stars: unknown key",
 		"sections[7].config.columns: must be one of 1|2",
-		"sections[7].config.messageRows: must be integer, got string",
+		"sections[7].config.messageRows: must be number, got string",
 		"sections[5].translations.en.title: not a translatable field of \"newsletter\"",
 	} {
 		if !strings.Contains(err.Error(), want) {
@@ -98,5 +98,17 @@ func TestTemplateBlocksTolerantKeepsUnknownKeys(t *testing.T) {
 	wrong := strings.Replace(templatesHomeTree, `"max_count":4`, `"max_count":"4"`, 1)
 	if _, err := Default().ValidateTree(parseBlocks(t, wrong), ValidateOptions{Mode: ModeHome}); err == nil {
 		t.Fatal("want a type error for max_count")
+	}
+}
+
+// The admin's number inputs write whatever was typed (max_count has min/max
+// HTML attributes only), so out-of-range values must pass strict validation.
+func TestTemplateBlocksStrictAcceptsUnclampedAdminNumbers(t *testing.T) {
+	tree := `[{"id":"l","type":"latest-articles","visible":true,"order":0,"config":{"max_count":0},"translations":{}},
+ {"id":"f","type":"featured-articles","visible":true,"order":1,"config":{"max_count":50},"translations":{}},
+ {"id":"b","type":"button","visible":true,"order":2,"config":{"borderRadius":-4,"label":"x"}},
+ {"id":"s","type":"slideshow","visible":true,"order":3,"config":{"duration":-1,"autoAdvance":-1},"children":[]}]`
+	if _, err := Default().ValidateTree(parseBlocks(t, tree), ValidateOptions{Mode: ModeHome, Strict: true}); err != nil {
+		t.Fatalf("strict rejected unclamped admin numbers: %v", err)
 	}
 }

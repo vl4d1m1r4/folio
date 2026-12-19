@@ -47,11 +47,9 @@
           "description": "Section heading (h2). Empty falls back to \"Latest Articles\". In a home, article or product tree the per-language value lives in translations[lang].title; in a page tree it lives in config.title."
         },
         "max_count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
+          "type": "number",
           "default": 6,
-          "description": "Maximum number of cards shown (1-20 in the admin). New blocks start at 6, which is also the site's fallback."
+          "description": "Maximum number of cards shown (the admin's input suggests 1-20 but does not enforce it; use 1-20). New blocks start at 6, which is also the site's fallback."
         }
       },
       "allOf": [

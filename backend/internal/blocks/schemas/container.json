@@ -229,8 +229,7 @@
         "borderRadius": {
           "type": "number",
           "default": 0,
-          "description": "Corner radius in px.",
-          "minimum": 0
+          "description": "Corner radius in px."
         },
         "textColor": {
           "$ref": "folio:common#/$defs/color",

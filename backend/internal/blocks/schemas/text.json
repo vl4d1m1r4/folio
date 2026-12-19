@@ -147,8 +147,7 @@
         "minHeight": {
           "type": "number",
           "default": 0,
-          "description": "Minimum height in px; 0 = none.",
-          "minimum": 0
+          "description": "Minimum height in px; 0 = none."
         },
         "paddingTop": {
           "$ref": "#/$defs/spacingNonNeg",

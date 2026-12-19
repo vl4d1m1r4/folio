@@ -47,11 +47,9 @@
           "description": "Section heading (h2). Empty falls back to \"Featured\". In a home, article or product tree the per-language value lives in translations[lang].title; in a page tree it lives in config.title."
         },
         "max_count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 20,
+          "type": "number",
           "default": 6,
-          "description": "Maximum number of cards shown (1-20 in the admin). The admin writes 6 for a new block; if the key is missing the site shows 4."
+          "description": "Maximum number of cards shown (the admin's input suggests 1-20 but does not enforce it; use 1-20). The admin writes 6 for a new block; if the key is missing the site shows 4."
         }
       },
       "allOf": [

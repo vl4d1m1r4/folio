@@ -142,7 +142,7 @@
           "description": "Form columns from md screens up: 1 or 2 (the message field always spans the full width)."
         },
         "messageRows": {
-          "type": "integer",
+          "type": "number",
           "minimum": 3,
           "maximum": 12,
           "default": 5,
