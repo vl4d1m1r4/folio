@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"folio/internal/api/handlers"
+	"folio/internal/blocks"
 	"folio/internal/builds"
 	"folio/internal/commerce"
 	"folio/internal/config"
@@ -267,6 +268,16 @@ func main() {
 		productsH.SetCatalogSyncer(commerce.NewClient(commerceCfg.URL, commerceCfg.Secret))
 		settingsH.SetAfterShopSave(productsH.ResyncShopSettings)
 	}
+	// The service core that handlers and the MCP server will share. Not used
+	// by any handler yet.
+	core := services.NewCore(services.CoreConfig{
+		Repo:            repo,
+		Blocks:          blocks.Default(),
+		Builds:          builds.Default(),
+		UploadDir:       uploadDir,
+		CommerceEnabled: commerceCfg.Enabled,
+	})
+	_ = core
 
 	// 7. Echo setup
 	e := echo.New()
