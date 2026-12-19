@@ -146,7 +146,7 @@ func TestPatchSettingSiteURLForbidden(t *testing.T) {
 
 	_, _, err := c.PatchSetting(agentCtx(""), "site", json.RawMessage(`{"url":"https://evil.example"}`))
 	se := wantStatus(t, err, 403)
-	if se.Message != "site.url can only be changed in the admin (Settings → General) or with SITE_URL" {
+	if se.Message != siteURLForbidden || !strings.Contains(se.Message, "Settings → General") {
 		t.Fatalf("message %q", se.Message)
 	}
 	// Replacing the whole value without url counts as a change too.

@@ -288,8 +288,28 @@ func siteOverview(ctx context.Context, d Deps) (overviewOut, error) {
 	if u, _, ok := siteurl.Resolve(ctx, d.Repo); ok {
 		out.SiteURL = u
 		out.MCPURL = u + "/mcp"
-	} else {
-		out.Notes = append(out.Notes, "the site URL is not configured; ask the developer to set it in Settings → General or with SITE_URL")
+	}
+	// The site build reads only the stored site.url; SITE_URL pins the agent
+	// connection URL alone, so the note depends on the stored value.
+	if _, _, stored := siteurl.Canonical("", storedSiteURL(ctx, d)); !stored {
+		out.Notes = append(out.Notes, siteURLNote)
 	}
 	return out, nil
+}
+
+// siteURLNote is the overview note when the admin's site URL is not set
+// (SITE_URL alone does not reach the site build).
+const siteURLNote = "the site URL is not set in the admin: ask the developer to enter it in the Url field under Settings → General and Save & Rebuild (the sitemap and og tags need it); the SITE_URL environment variable only pins the agent connection URL"
+
+// storedSiteURL is the site setting's url ("" when unset or unreadable).
+func storedSiteURL(ctx context.Context, d Deps) string {
+	raw, err := d.Repo.GetSetting(ctx, "site")
+	if err != nil || raw == "" {
+		return ""
+	}
+	var site struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal([]byte(raw), &site)
+	return site.URL
 }

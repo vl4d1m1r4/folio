@@ -89,7 +89,7 @@ var SettingScope = map[string]actor.Scope{
 
 const blockPatternsKey = "block_patterns"
 
-const siteURLForbidden = "site.url can only be changed in the admin (Settings → General) or with SITE_URL"
+const siteURLForbidden = "site.url can only be changed by the developer: the Url field in the admin under Settings → General (the sitemap and og tags need it); the SITE_URL environment variable optionally pins the agent connection URL"
 
 // catalogKeys are the settings the commerce catalog depends on: the shop
 // currency and the languages (variant titles).

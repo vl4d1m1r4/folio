@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -545,6 +546,15 @@ func TestSiteOverview(t *testing.T) {
 	}
 	if out.SiteURL != testSite || out.MCPURL != testSite+"/mcp" {
 		t.Errorf("urls = %q %q", out.SiteURL, out.MCPURL)
+	}
+	// SITE_URL alone pins the connection URL but not the site build's URL.
+	if !slices.Contains(out.Notes, siteURLNote) {
+		t.Errorf("notes = %v, want the admin site URL note", out.Notes)
+	}
+	e.repo.SetSetting(ctx, "site", `{"name":"Blog","url":"https://blog.example"}`)
+	out = decode[overviewOut](t, call(t, e.client(tok), "get_site_overview", map[string]any{}))
+	if slices.Contains(out.Notes, siteURLNote) {
+		t.Errorf("notes = %v, want no site URL note once the admin URL is set", out.Notes)
 	}
 }
 
