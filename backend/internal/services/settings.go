@@ -408,31 +408,21 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 	if !isEmptyJSON(stored) {
 		_ = json.Unmarshal(stored, &prev) // an unreadable stored tree counts as empty
 	}
-	var strictIDs map[string]bool
+	opts := sectionOptions(key, langs, strict, nil, nil)
+	opts.NoScript = noScript(ctx)
 	if strict {
-		strictIDs = changedBlocks(tree, prev)
+		opts.StrictIDs = changedBlocks(tree, prev)
 	}
-	baseline := c.registry().KnownIssues(prev, sectionOptions(key, langs, false, nil, nil))
-	if err := c.validateSections(key, tree, langs, strict, strictIDs, baseline); err != nil {
-		return nil, err
+	opts.Baseline = c.registry().KnownIssues(prev, opts)
+	tolerated, err := c.registry().ValidateTree(tree, opts)
+	logTolerated(tolerated)
+	if err != nil {
+		return nil, Invalid(err.Error())
 	}
 	if len(fresh) == 0 {
 		return val, nil
 	}
 	return encodeValue(tree)
-}
-
-// validateSections checks a section tree; with strict, only the blocks in
-// strictIDs are checked strictly (all of them when strictIDs is nil); every
-// block is rejected only for issues not in its baseline (see
-// blocks.ValidateOptions).
-func (c *Core) validateSections(key string, tree []blocks.Block, langs []string, strict bool, strictIDs map[string]bool, baseline map[string]map[string]bool) error {
-	tolerated, err := c.registry().ValidateTree(tree, sectionOptions(key, langs, strict, strictIDs, baseline))
-	logTolerated(tolerated)
-	if err != nil {
-		return Invalid(err.Error())
-	}
-	return nil
 }
 
 func sectionOptions(key string, langs []string, strict bool, strictIDs map[string]bool, baseline map[string]map[string]bool) blocks.ValidateOptions {
@@ -445,6 +435,46 @@ func sectionOptions(key string, langs []string, strict bool, strictIDs map[strin
 		StrictIDs:    strictIDs,
 		Baseline:     baseline,
 	}
+}
+
+// noScript reports whether the actor in ctx may not store script-capable
+// markup (an agent without the code scope).
+func noScript(ctx context.Context) bool { return !actor.From(ctx).MayStoreScript() }
+
+// scriptError turns script hits into a 422 naming each field, or nil.
+func scriptError(hits []blocks.ScriptHit) error {
+	if len(hits) == 0 {
+		return nil
+	}
+	issues := make([]blocks.Issue, len(hits))
+	for i, h := range hits {
+		issues[i] = h.Issue
+	}
+	return Invalid((&blocks.ValidationError{Issues: issues}).Error())
+}
+
+// checkNoScript rejects, for an agent without the code scope, script-capable
+// markup in next (a value encoded as JSON; what names it) that prev (nil
+// when next is new) did not already have.
+func checkNoScript(ctx context.Context, what string, next, prev any) error {
+	if !noScript(ctx) {
+		return nil
+	}
+	return scriptError(blocks.NewScriptHits(what, jsonValue(next), jsonValue(prev)))
+}
+
+// jsonValue returns v as decoded JSON (nil for nil or on an error).
+func jsonValue(v any) any {
+	if v == nil {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var out any
+	_ = json.Unmarshal(b, &out)
+	return out
 }
 
 func logTolerated(issues []blocks.Issue) {
@@ -487,7 +517,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 				prev[id] = patternSignature(p)
 				var b blocks.Block
 				if raw, ok := p["block"]; ok && json.Unmarshal(raw, &b) == nil {
-					for k, issues := range c.registry().KnownIssues([]blocks.Block{b}, blocks.ValidateOptions{Mode: patternModes[mode], Langs: langs}) {
+					for k, issues := range c.registry().KnownIssues([]blocks.Block{b}, blocks.ValidateOptions{Mode: patternModes[mode], Langs: langs, NoScript: noScript(ctx)}) {
 						if baseline[k] == nil {
 							baseline[k] = map[string]bool{}
 						}
@@ -547,7 +577,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 		fresh := blocks.AssignIDs(tree)
 		// ValidateTree names the lone block block[0]; report it as block.
 		tolerated, err := c.registry().ValidateTree(tree, blocks.ValidateOptions{
-			Mode: m, RootPath: path + ".block", Langs: langs, Strict: pStrict, Baseline: baseline,
+			Mode: m, RootPath: path + ".block", Langs: langs, Strict: pStrict, Baseline: baseline, NoScript: noScript(ctx),
 		})
 		logTolerated(renameRoot(tolerated, path+".block[0]", path+".block"))
 		if err != nil {
@@ -699,6 +729,16 @@ func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key strin
 			return nil, Invalid(ve.Error())
 		}
 		return nil, internalError("failed to validate setting", err)
+	}
+	if noScript(ctx) {
+		var next, prev any
+		_ = decodeJSON(val, &next)
+		if stored != nil {
+			_ = decodeJSON(stored, &prev)
+		}
+		if err := scriptError(blocks.NewScriptHits(key, next, prev)); err != nil {
+			return nil, err
+		}
 	}
 	switch key {
 	case "shop":

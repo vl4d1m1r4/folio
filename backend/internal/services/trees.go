@@ -171,9 +171,11 @@ func (c *Core) GetTree(ctx context.Context, ref TreeRef) (Tree, error) {
 func (c *Core) treeOptions(ctx context.Context, r *models.Repository, ref TreeRef) blocks.ValidateOptions {
 	strict, langs := actor.From(ctx).Strict(), languageCodes(ctx, r)
 	if ref.IsPage() {
-		return blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict}
+		return blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict, NoScript: noScript(ctx)}
 	}
-	return sectionOptions(ref.Section, langs, strict, nil, nil)
+	o := sectionOptions(ref.Section, langs, strict, nil, nil)
+	o.NoScript = noScript(ctx)
+	return o
 }
 
 // baseline returns the issues, hard and soft, each block of prev (the tree
@@ -299,7 +301,8 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 // keeping block ids (the admin's "copy blocks from another language"). The
 // to translation must exist, and a non-empty target is only replaced with
 // overwrite. The copied blocks are stored content, so they are checked
-// tolerantly, with their own issues as the baseline. It triggers a build.
+// tolerantly, with their own issues as the baseline; an agent without the
+// code scope can't copy script-capable markup. It triggers a build.
 func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, overwrite bool) (Tree, WriteResult, error) {
 	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
 	if pageID <= 0 || from == "" || to == "" {
@@ -334,6 +337,12 @@ func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, 
 			return Conflict(fmt.Sprintf("page %d already has %d blocks in %s; pass overwrite=true to replace them", pageID, len(cur), to))
 		}
 		opts := c.treeOptions(ctx, w.Repo, ref)
+		if opts.NoScript {
+			// The copy puts the blocks somewhere new, so none is exempt.
+			if err := scriptError(blocks.TreeScriptHits(src, "sections")); err != nil {
+				return err
+			}
+		}
 		if err := c.prepareTree(opts, c.baseline(opts, src), src, map[string]bool{}); err != nil {
 			return err
 		}

@@ -331,6 +331,9 @@ func (c *Core) CreateProduct(ctx context.Context, p models.Product) (*models.Pro
 		return nil, WriteResult{}, err
 	}
 	p.ID = 0
+	if err := checkNoScript(ctx, "product", p, nil); err != nil {
+		return nil, WriteResult{}, err
+	}
 	var created *models.Product
 	res, err := c.write(ctx, func(w *Writer) error {
 		if err := checkBookingStaff(ctx, w.Repo, p); err != nil {
@@ -378,6 +381,9 @@ func (c *Core) UpdateProduct(ctx context.Context, p models.Product, knownUpdated
 		}
 		if existing == nil {
 			return NotFound("product not found")
+		}
+		if err := checkNoScript(ctx, "product", p, existing); err != nil {
+			return err
 		}
 		if err := checkBookingStaff(ctx, w.Repo, p); err != nil {
 			return err

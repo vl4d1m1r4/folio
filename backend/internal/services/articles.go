@@ -110,6 +110,9 @@ func (c *Core) CreateArticle(ctx context.Context, a models.Article) (*models.Art
 		return nil, WriteResult{}, Invalid("at least one translation is required")
 	}
 	a.ID = 0
+	if err := checkNoScript(ctx, "article", a, nil); err != nil {
+		return nil, WriteResult{}, err
+	}
 	res, err := c.write(ctx, func(w *Writer) error {
 		if err := checkArticleTranslations(ctx, w.Repo, a); err != nil {
 			return err
@@ -143,6 +146,9 @@ func (c *Core) UpdateArticle(ctx context.Context, a models.Article, knownUpdated
 			return NotFound("article not found")
 		}
 		wasPublished = existing.PublishedAt != nil
+		if err := checkNoScript(ctx, "article", a, existing); err != nil {
+			return err
+		}
 		if err := checkArticleTranslations(ctx, w.Repo, a); err != nil {
 			return err
 		}

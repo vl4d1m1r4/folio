@@ -100,6 +100,10 @@ type Actor struct {
 // Strict reports whether writes by this actor get strict block validation.
 func (a Actor) Strict() bool { return a.Kind == Agent }
 
+// MayStoreScript reports whether this actor may store script-capable markup
+// on the public site: everyone but an agent without the code scope.
+func (a Actor) MayStoreScript() bool { return a.Kind != Agent || a.Scopes.Has(Code) }
+
 type ctxKey struct{}
 
 // With returns a context carrying a.

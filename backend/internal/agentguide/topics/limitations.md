@@ -60,6 +60,10 @@ a way the owner can't maintain.
 - **No embed, map or HTML block.** Put iframes, inline SVG and other markup
   in a plain Text block (`get_guide("raw-html")`). Video blocks take YouTube
   and Vimeo only.
+- **No script-capable markup without the `code` scope.** Script tags, event
+  attributes (`onclick`…), `javascript:` URLs and iframes without an
+  `https://` source are refused in blocks, articles, products and settings
+  (`get_guide("raw-html")` lists exactly what).
 - **A Text block has no `div` element** (only p, h1–h4, span, code and
   time). Build structure from Containers; keep markup inside a Text block
   inline.

@@ -197,7 +197,8 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 			return Invalid(fmt.Sprintf("%s: %v", root, err))
 		}
 		fresh := blocks.AssignIDs(tree)
-		opts := blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: root, Langs: langs, Strict: strict}
+		opts := blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: root, Langs: langs, Strict: strict,
+			NoScript: noScript(ctx)}
 		if stored != nil {
 			prev := storedSections(stored, t.LangCode)
 			if strict {

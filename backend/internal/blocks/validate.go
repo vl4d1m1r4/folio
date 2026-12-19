@@ -53,6 +53,10 @@ type ValidateOptions struct {
 	// issues it did not already have (hard ones always, soft ones when it is
 	// strict). A block without an entry (a new one) gets no such tolerance.
 	Baseline map[string]map[string]bool
+	// NoScript rejects script-capable markup (see ScriptHits) in strict
+	// blocks, except values the block already had in its baseline. Set it
+	// for agents without the code scope.
+	NoScript bool
 }
 
 // BlockKey identifies a block in a Baseline: its id and its type, so a
@@ -142,10 +146,15 @@ func (v *treeValidator) soft(b *Block, p string, strict bool, is ...Issue) {
 // known records issue i of block b (at path p) when recording, and reports
 // whether it is in b's baseline.
 func (v *treeValidator) known(b *Block, p string, i Issue) bool {
+	return v.knownKey(b, baselineKey(p, i))
+}
+
+// knownKey is known for an issue key.
+func (v *treeValidator) knownKey(b *Block, key string) bool {
 	if b.ID == "" {
 		return false
 	}
-	bk, key := BlockKey(b), baselineKey(p, i)
+	bk := BlockKey(b)
 	if v.record != nil {
 		if v.record[bk] == nil {
 			v.record[bk] = map[string]bool{}
@@ -181,6 +190,13 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 			v.checkPlacement(b, e, p, parent, strict)
 			v.checkSchema(b, e, p, strict)
 			v.checkTranslations(b, e, p, strict)
+		}
+		if v.o.NoScript && (strict || v.record != nil) {
+			for _, h := range blockScriptHits(b, p) {
+				if known := v.knownKey(b, h.key()); strict && !known {
+					v.rejected = append(v.rejected, h.Issue)
+				}
+			}
 		}
 		if len(b.Children) > 0 {
 			v.walk(b.Children, p+".children", e)

@@ -22,6 +22,30 @@ colour, highlight) and drops SVG, iframes, classes and other unknown markup.
   markup or to the block's `customClass`.
 - Don't put `<script>` in content. Scripts go in the custom code
   (`get_guide("custom-code")`).
+
+## What is refused without the `code` scope
+
+The site shares its address with the admin, so markup that runs script there
+could act as the logged-in owner. Unless your connection holds the `code`
+scope, a write that adds any of the following is refused with a 422 that names
+the field and says "script-capable markup needs the code scope":
+
+- `<script>`, `<object>`, `<embed>`, `<base>` or `<meta http-equiv>` elements;
+- any `on…` event attribute (`onclick`, `onerror`, `onload`, …) and `srcdoc`;
+- `javascript:`, `vbscript:` or `data:text/html` URLs, in markup or in a
+  link, URL or image field;
+- an `<iframe>` whose `src` isn't an `http://` or `https://` URL;
+- `"`, `<` or `>` in `elementId`, `customClass` or `customStyle`, and
+  `expression(` or `javascript:` in `customStyle` (use single quotes in CSS,
+  e.g. `font-family: 'Inter'`).
+
+This holds for every block write (insert, update, replace, copied trees,
+section trees, block patterns), article texts, product descriptions and
+settings. Markup the owner already stored is left alone: you can edit other
+fields of that block, but you can't change or copy that markup. Inline SVG,
+`<iframe>` maps with an `https://` source, and `tel:`/`mailto:` links stay
+allowed. If a feature really needs script, ask the developer for the `code`
+scope or for the custom code to be added in the admin.
 - Page trees keep the content in `config.content`, one tree per language. In
   section trees, `translations[lang].content` is that language's markup and
   `config.content` serves every language without an entry. A language-neutral

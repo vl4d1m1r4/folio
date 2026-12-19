@@ -184,7 +184,8 @@ func TestGuideJSONExamplesValidate(t *testing.T) {
 			}
 			blocks.AssignIDs(tree)
 			mode := exampleMode(reg, v, tree)
-			opts := blocks.ValidateOptions{Mode: mode, Strict: true, Langs: exampleLangs}
+			// NoScript: the examples must work for an agent without the code scope.
+			opts := blocks.ValidateOptions{Mode: mode, Strict: true, Langs: exampleLangs, NoScript: true}
 			if _, err := reg.ValidateTree(tree, opts); err != nil {
 				t.Errorf("%s: json example %d (%s mode) is invalid: %v\n%s", tp.Name, i, mode, err, m[1])
 			}
