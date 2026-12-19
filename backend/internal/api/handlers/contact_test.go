@@ -50,7 +50,8 @@ func newContactTestHandler(t *testing.T) (*ContactHandler, *models.Repository, *
 }
 
 func contactBody(email, lang string) map[string]any {
-	return map[string]any{"first_name": "Ana", "email": email, "message": "Hi <b>there</b>", "lang": lang}
+	return map[string]any{"first_name": "Ana", "email": email, "message": "Hi <b>there</b>",
+		"company": "Acme", "phone": "555", "lang": lang}
 }
 
 func TestSubmitContact_ReplyTo(t *testing.T) {
@@ -107,8 +108,11 @@ func TestSubmitContact_Confirmation(t *testing.T) {
 		if c.to != "ana@example.com" || c.subject != tc.subject || c.replyTo != "" {
 			t.Errorf("lang %q: confirmation %+v", tc.lang, c)
 		}
-		if !strings.Contains(c.body, "Hi &lt;b&gt;there&lt;/b&gt;") {
-			t.Errorf("lang %q: message not escaped/copied:\n%s", tc.lang, c.body)
+		// Nothing the visitor sent is in the confirmation.
+		for _, typed := range []string{"Ana", "there", "Acme", "555"} {
+			if strings.Contains(c.body, typed) || strings.Contains(c.subject, typed) {
+				t.Errorf("lang %q: confirmation holds visitor text %q:\n%s", tc.lang, typed, c.body)
+			}
 		}
 	}
 

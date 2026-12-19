@@ -93,7 +93,7 @@ const EN_DEFAULTS = {
   email_test_success: "If you received it, email delivery works.",
   email_contact_confirmation_subject: "We received your message",
   email_contact_confirmation_intro:
-    "Thank you for your message. We will get back to you soon. This is a copy of what you sent:",
+    "Thank you for your message. We will get back to you soon.",
   cart_title: "Cart",
   cart_empty: "Your cart is empty.",
   cart_add: "Add to cart",

@@ -100,7 +100,7 @@ var Defaults = map[string]string{
 	"email_test_intro":                    "This is a test email sent from your site's admin panel.",
 	"email_test_success":                  "If you received it, email delivery works.",
 	"email_contact_confirmation_subject":  "We received your message",
-	"email_contact_confirmation_intro":    "Thank you for your message. We will get back to you soon. This is a copy of what you sent:",
+	"email_contact_confirmation_intro":    "Thank you for your message. We will get back to you soon.",
 }
 
 // LanguageDefaults are built-in translations of some email strings, used
@@ -109,7 +109,7 @@ var Defaults = map[string]string{
 var LanguageDefaults = map[string]map[string]string{
 	"mk": {
 		"email_contact_confirmation_subject": "Ја добивме вашата порака",
-		"email_contact_confirmation_intro":   "Ви благодариме за пораката. Ќе ви одговориме наскоро. Ова е копија од она што ни го испративте:",
+		"email_contact_confirmation_intro":   "Ви благодариме за пораката. Ќе ви одговориме наскоро.",
 	},
 }
 
@@ -509,23 +509,22 @@ func RenderContact(m Contact, s map[string]string) (subj, body string, err error
 }
 
 // contactConfirmationData is what templates/contact_confirmation.html is
-// executed with.
+// executed with. It holds nothing the visitor typed.
 type contactConfirmationData struct {
 	T       map[string]string
 	Subject string
-	Message string
 }
 
 // RenderContactConfirmation returns the subject and HTML body of the
-// confirmation a visitor gets for their contact form message: a thank-you
-// and a copy of the message. site is the site's name, for the subject's
-// {site}.
-func RenderContactConfirmation(site string, m Contact, s map[string]string) (subj, body string, err error) {
+// confirmation a visitor gets for their contact form message. It holds only
+// the owner's texts and the site name (site, for the subject's {site}),
+// never anything the visitor sent: the form must not relay their words to
+// the address they typed. A {name} left in a stored subject is dropped.
+func RenderContactConfirmation(site string, s map[string]string) (subj, body string, err error) {
 	t := texts(s)
 	d := contactConfirmationData{
 		T:       t,
-		Subject: subject(t["email_contact_confirmation_subject"], map[string]string{"site": site, "name": m.Name}),
-		Message: m.Message,
+		Subject: subject(t["email_contact_confirmation_subject"], map[string]string{"site": site, "name": ""}),
 	}
 	body, err = render("contact_confirmation", d)
 	if err != nil {

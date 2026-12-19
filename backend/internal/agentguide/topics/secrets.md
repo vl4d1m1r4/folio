@@ -39,11 +39,11 @@ contact address is set.
   plain one, such as `Name <a@b.c>`, is left out.)
 - **Visitor confirmation** is an owner setting, off by default: in the admin
   under Settings → Email, "Send visitors a confirmation". When it is on, the
-  visitor gets a thank-you email with a copy of their message, in the language
-  of the page they wrote from. Agents can't turn it on or off
+  visitor gets a short thank-you email in the language of the page they wrote
+  from. It holds only the owner's texts and the site name, never anything the
+  visitor typed. Agents can't turn it on or off
   (`site.contactConfirmation`); tell the developer if the site needs it. Its
-  texts are the `ui_strings` `email_contact_confirmation_subject` (`{site}`,
-  `{name}`) and `email_contact_confirmation_intro`, which you can translate
+  texts are the `ui_strings` `email_contact_confirmation_subject` (`{site}`) and `email_contact_confirmation_intro`, which you can translate
   (`get_guide("translations")`); English and Macedonian have built-in
   texts.
 

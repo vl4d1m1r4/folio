@@ -143,9 +143,10 @@ func (h *ContactHandler) notifyOwner(ctx context.Context, msg emails.Contact) {
 	}
 }
 
-// confirmToVisitor sends the visitor a copy of their saved message in lang
-// when the owner turned confirmations on. Only a single valid address gets
-// one. A failure is only logged.
+// confirmToVisitor sends the visitor the owner's confirmation text in lang
+// when the owner turned confirmations on. It carries nothing the visitor
+// sent (only the address it goes to), so the form can't relay their words.
+// Only a single valid address gets one. A failure is only logged.
 func (h *ContactHandler) confirmToVisitor(ctx context.Context, msg emails.Contact, lang string) {
 	site := siteSetting(ctx, h.repo)
 	if !site.ContactConfirmation.Enabled {
@@ -162,7 +163,7 @@ func (h *ContactHandler) confirmToVisitor(ctx context.Context, msg emails.Contac
 	if name == "" {
 		name = "Folio"
 	}
-	subject, htmlBody, err := emails.RenderContactConfirmation(name, msg, strs)
+	subject, htmlBody, err := emails.RenderContactConfirmation(name, strs)
 	if err != nil {
 		log.Printf("[contact] confirmation: %v", err)
 		return

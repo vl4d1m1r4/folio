@@ -360,27 +360,21 @@ func mustRenderWith(t *testing.T, kind string, o Order, s map[string]string, peo
 }
 
 func TestRenderContactConfirmation(t *testing.T) {
-	subj, body, err := RenderContactConfirmation("My <Site>", Contact{
-		Name: "Ana", Email: "ana@example.com", Message: "Hi & <b>bye</b>\nline two",
-	}, Strings("en", "en", nil))
+	subj, body, err := RenderContactConfirmation("My <Site>", Strings("en", "en", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if subj != "We received your message" {
 		t.Errorf("subject = %q", subj)
 	}
-	if strings.Contains(body, "<b>bye") {
-		t.Errorf("unescaped message in body:\n%s", body)
+	if !strings.Contains(body, "Thank you for your message") {
+		t.Errorf("body:\n%s", body)
 	}
-	for _, part := range []string{"Thank you for your message", "Hi &amp; &lt;b&gt;bye&lt;/b&gt;"} {
-		if !strings.Contains(body, part) {
-			t.Errorf("body lacks %q:\n%s", part, body)
-		}
-	}
-	// {site} in a translated subject is the site name.
-	stored := map[string]map[string]string{"en": {"email_contact_confirmation_subject": "Thanks from {site}"}}
-	if subj, _, _ := RenderContactConfirmation("Radost", Contact{Message: "x"}, Strings("en", "en", stored)); subj != "Thanks from Radost" {
-		t.Errorf("subject with {site} = %q", subj)
+	// {site} in a stored subject is the site name; a leftover {name} is
+	// dropped, never filled with what the visitor typed.
+	stored := map[string]map[string]string{"en": {"email_contact_confirmation_subject": "Thanks {name} from {site}"}}
+	if subj, _, _ := RenderContactConfirmation("Radost", Strings("en", "en", stored)); subj != "Thanks from Radost" {
+		t.Errorf("subject = %q", subj)
 	}
 }
 
