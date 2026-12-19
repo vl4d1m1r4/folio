@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"folio/internal/actor"
 	"folio/internal/agentauth"
 	"folio/internal/builds"
+	"folio/internal/changes"
 	"folio/internal/commerce"
 	"folio/internal/commerce/commercetest"
 	"folio/internal/middleware"
@@ -286,6 +288,31 @@ func TestUndoPartial502Body(t *testing.T) {
 	got, _ := repo.GetPageByID(ctx, p.ID)
 	if got.Translations[0].Title != "Original" {
 		t.Fatalf("title = %q, want Original (the Folio side committed)", got.Translations[0].Title)
+	}
+}
+
+// I1: a partial undo whose cause is a ConflictError (a calendar found in
+// use at restore time) is answered as 502 undo_partial, not as a 409.
+func TestUndoPartialWithConflictCause502(t *testing.T) {
+	e := echo.New()
+	rec := httptest.NewRecorder()
+	c := e.NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	cal := changes.Ref{Type: changes.Calendar, Key: "7"}
+	page := changes.Ref{Type: changes.Page, Key: "1"}
+	err := &services.PartialUndoError{Restored: []changes.Ref{page}, NotRestored: []changes.Ref{cal},
+		Cause: &services.ConflictError{Entities: []changes.Ref{cal}, Reasons: []string{"calendar 7 has staff profile 2"}}}
+	if err := undoError(c, err); err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		Code        string   `json:"code"`
+		Restored    []string `json:"restored"`
+		NotRestored []string `json:"not_restored"`
+	}
+	if rec.Code != http.StatusBadGateway || json.Unmarshal(rec.Body.Bytes(), &body) != nil ||
+		body.Code != services.UndoPartialCode || !slices.Equal(body.Restored, []string{"page:1"}) ||
+		!slices.Equal(body.NotRestored, []string{"calendar:7"}) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
 

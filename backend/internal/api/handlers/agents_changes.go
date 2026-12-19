@@ -88,17 +88,7 @@ func (h *AgentsHandler) UndoChangeSet(c echo.Context) error {
 		Owner: "admin:" + strconv.FormatInt(user.ID, 10)})
 	res, err := h.core.Undo(ctx, c.Param("id"))
 	if err != nil {
-		var ce *services.ConflictError
-		if errors.As(err, &ce) {
-			return c.JSON(http.StatusConflict, map[string]any{"error": ce.Error(), "conflicts": refStrings(ce.Entities)})
-		}
-		var pe *services.PartialUndoError
-		if errors.As(err, &pe) {
-			log.Printf("[agents] undo %s: %v", c.Param("id"), err)
-			return c.JSON(http.StatusBadGateway, map[string]any{"error": pe.Error(), "code": services.UndoPartialCode,
-				"restored": refStrings(pe.Restored), "not_restored": refStrings(pe.NotRestored)})
-		}
-		return respondServiceError(c, err, "undo failed")
+		return undoError(c, err)
 	}
 	notes := res.Notes
 	if notes == nil {
@@ -106,6 +96,24 @@ func (h *AgentsHandler) UndoChangeSet(c echo.Context) error {
 	}
 	return c.JSON(http.StatusOK, undoResponse{UndoChangeSetID: res.UndoChangeSetID, Restored: refStrings(res.Restored),
 		Notes: notes, BuildID: res.BuildID})
+}
+
+// undoError answers a failed undo. A partial undo is checked first: its
+// cause may itself be a ConflictError (a calendar found in use at restore
+// time), but the Folio side committed, so it must not read as "nothing was
+// undone".
+func undoError(c echo.Context, err error) error {
+	var pe *services.PartialUndoError
+	if errors.As(err, &pe) {
+		log.Printf("[agents] undo %s: %v", c.Param("id"), err)
+		return c.JSON(http.StatusBadGateway, map[string]any{"error": pe.Error(), "code": services.UndoPartialCode,
+			"restored": refStrings(pe.Restored), "not_restored": refStrings(pe.NotRestored)})
+	}
+	var ce *services.ConflictError
+	if errors.As(err, &ce) {
+		return c.JSON(http.StatusConflict, map[string]any{"error": ce.Error(), "conflicts": refStrings(ce.Entities)})
+	}
+	return respondServiceError(c, err, "undo failed")
 }
 
 type agentSettings struct {
