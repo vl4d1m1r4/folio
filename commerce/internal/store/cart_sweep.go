@@ -10,6 +10,9 @@ const (
 	// CartMaxAge matches the cart cookie's Max-Age: a cart nobody has
 	// touched for longer is unreachable, so it is deleted.
 	CartMaxAge = 30 * 24 * time.Hour
+	// EmptyCartMaxAge: a cart with no lines (one a visitor never filled, or
+	// emptied by DeleteOldHolds) is deleted after this long idle.
+	EmptyCartMaxAge = 24 * time.Hour
 	// CartTouchEvery bounds how often reading a cart renews its age.
 	CartTouchEvery = time.Hour
 	// defaultSweepInterval is how often CartSweeper runs.
@@ -27,10 +30,14 @@ func (s *Store) TouchCart(ctx context.Context, cartID int64, at time.Time) error
 }
 
 // DeleteStaleCarts deletes the carts (and their items) not updated for more
-// than CartMaxAge before now, and returns how many carts went. Nothing else
-// references a cart: orders copy their lines.
+// than CartMaxAge before now, and the carts with no lines not updated for
+// more than EmptyCartMaxAge, and returns how many carts went. An empty cart
+// that is paying an order (pending_order_id) is left to the CartMaxAge rule.
+// Nothing else references a cart: orders copy their lines, and appointments
+// keep only a plain cart_id.
 func (s *Store) DeleteStaleCarts(ctx context.Context, now time.Time) (int64, error) {
 	cutoff := now.Add(-CartMaxAge).UTC().Format(time.RFC3339)
+	emptyCutoff := now.Add(-EmptyCartMaxAge).UTC().Format(time.RFC3339)
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -40,7 +47,9 @@ func (s *Store) DeleteStaleCarts(ctx context.Context, now time.Time) (int64, err
 	if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE cart_id IN (`+stale+`)`, cutoff); err != nil {
 		return 0, err
 	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM carts WHERE id IN (`+stale+`)`, cutoff)
+	res, err := tx.ExecContext(ctx, `DELETE FROM carts WHERE id IN (`+stale+`)
+		OR (COALESCE(updated_at, created_at, '') < ? AND pending_order_id IS NULL
+			AND NOT EXISTS (SELECT 1 FROM cart_items ci WHERE ci.cart_id = carts.id))`, cutoff, emptyCutoff)
 	if err != nil {
 		return 0, err
 	}

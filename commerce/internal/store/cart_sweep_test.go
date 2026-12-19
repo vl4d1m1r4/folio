@@ -154,3 +154,53 @@ func TestCartSweeper_RunsAtStartAndPeriodically(t *testing.T) {
 		}
 	}
 }
+
+func emptyCart(t *testing.T, st *store.Store, token string, updated time.Time) int64 {
+	t.Helper()
+	ts := updated.UTC().Format(time.RFC3339)
+	res, err := st.DB.Exec(`INSERT INTO carts (token_hash, created_at, updated_at) VALUES (?, ?, ?)`, token, ts, ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+func cartExists(t *testing.T, st *store.Store, id int64) bool {
+	t.Helper()
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM carts WHERE id = ?`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+// A cart with no lines goes after EmptyCartMaxAge idle; one with lines is
+// kept until CartMaxAge, and an empty cart still paying an order stays.
+func TestDeleteStaleCarts_EmptyCarts(t *testing.T) {
+	st := newStore(t)
+	seedShop(t, st, nil)
+	ctx := context.Background()
+
+	emptyOld := emptyCart(t, st, "h-empty-old", clock.Add(-25*time.Hour))
+	emptyNew := emptyCart(t, st, "h-empty-new", clock.Add(-23*time.Hour))
+	paying := emptyCart(t, st, "h-paying", clock.Add(-25*time.Hour))
+	if _, err := st.DB.Exec(`UPDATE carts SET pending_order_id = 1 WHERE id = ?`, paying); err != nil {
+		t.Fatal(err)
+	}
+	full := newCart(t, st, map[int64]int{40: 1})
+	setCartUpdated(t, st, full, clock.Add(-25*time.Hour))
+
+	n, err := st.DeleteStaleCarts(ctx, clock)
+	if err != nil || n != 1 {
+		t.Fatalf("deleted %d, %v; want 1", n, err)
+	}
+	if cartExists(t, st, emptyOld) {
+		t.Error("empty cart idle 25 h was kept")
+	}
+	for name, id := range map[string]int64{"empty 23 h": emptyNew, "paying": paying, "with lines 25 h": full} {
+		if !cartExists(t, st, id) {
+			t.Errorf("%s cart was deleted", name)
+		}
+	}
+}
