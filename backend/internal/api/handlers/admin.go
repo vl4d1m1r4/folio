@@ -7,12 +7,12 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
+	"folio/internal/builds"
 	"folio/internal/config"
 	"folio/internal/media"
 	"folio/internal/models"
@@ -47,12 +47,6 @@ func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir stri
 	}
 }
 
-// triggerSiteRebuild runs site/build.sh asynchronously and returns a channel
-// that carries any error when the script finishes.
-// rebuildMu serializes site rebuilds: build.sh deletes any leftover
-// $SITE_DIST.tmp.* when it starts, so two concurrent runs break each other.
-var rebuildMu sync.Mutex
-
 // siteBuildScript is the path of site/build.sh: $SITE_BUILD_SCRIPT, or
 // ../site/build.sh relative to backend/ in dev.
 func siteBuildScript() string {
@@ -62,23 +56,22 @@ func siteBuildScript() string {
 	return filepath.Join("..", "site", "build.sh")
 }
 
+// SiteBuildScript exposes siteBuildScript to the server's startup wiring.
+func SiteBuildScript() string { return siteBuildScript() }
+
+var installDefaultBuilds sync.Once
+
+// triggerSiteRebuild queues a site rebuild on the default build manager and
+// returns a channel that carries any error when that build finishes. Builds
+// are serialized (build.sh deletes leftover $SITE_DIST.tmp.* on start) and
+// triggers during a running build coalesce into one follow-up build.
 func triggerSiteRebuild() <-chan error {
-	script := siteBuildScript()
-	ch := make(chan error, 1)
-	go func() {
-		rebuildMu.Lock()
-		defer rebuildMu.Unlock()
-		cmd := exec.Command("bash", script)
-		cmd.Env = os.Environ()
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			log.Printf("[site rebuild] ERROR: %v\n%s", err, out)
-			ch <- fmt.Errorf("%w: %s", err, out)
-		} else {
-			log.Printf("[site rebuild] OK: %s", out)
-			ch <- nil
+	installDefaultBuilds.Do(func() {
+		if builds.Default() == nil {
+			builds.SetDefault(builds.NewManager(builds.ScriptRunner(siteBuildScript()), 50))
 		}
-	}()
+	})
+	_, ch := builds.Default().Trigger("admin")
 	return ch
 }
 

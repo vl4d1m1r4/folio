@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"folio/internal/api/handlers"
+	"folio/internal/builds"
 	"folio/internal/commerce"
 	"folio/internal/config"
 	"folio/internal/db"
@@ -227,6 +228,7 @@ func main() {
 
 	// Seed DB from config.yaml + theme.json on first boot.
 	seedSettings(repo, cfg, themePath)
+	builds.SetDefault(builds.NewManager(builds.ScriptRunner(handlers.SiteBuildScript()), 50))
 
 	var emailSvc services.EmailSender
 	var emailConfigured bool
