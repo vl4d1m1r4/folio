@@ -533,8 +533,6 @@ func main() {
 	e.Logger.Fatal(e.Start(":" + port))
 }
 
-// siteName returns the stored site name, the OAuth protected resource's
-// display name.
 // adminSPAHandler serves the admin SPA from dir, falling back to index.html.
 // The admin, including its OAuth consent page, must never be framed by
 // another page (clickjacking), so every response forbids framing. The
@@ -558,6 +556,8 @@ func adminSPAHandler(dir string) echo.HandlerFunc {
 	}
 }
 
+// siteName returns the stored site name, the OAuth protected resource's
+// display name.
 func siteName(repo *models.Repository) func(ctx context.Context) string {
 	return func(ctx context.Context) string {
 		var site struct {
