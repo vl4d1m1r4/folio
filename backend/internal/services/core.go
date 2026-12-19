@@ -138,6 +138,10 @@ type Core struct {
 	// booking reaches commerce calendars, rules and booking settings; nil
 	// when commerce is off.
 	booking BookingAPI
+	// bookingMu serializes booking writes, each from its before-read to its
+	// change-set record (see writeRemote). Undo must hold it while it checks
+	// and restores booking entities, so no agent write slips in between.
+	bookingMu sync.Mutex
 	// syncMu serializes pushes so an older product state is never pushed last.
 	syncMu sync.Mutex
 	// staffResyncs holds, per staff entity key, the calendars whose products

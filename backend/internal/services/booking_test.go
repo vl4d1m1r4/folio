@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"folio/internal/changes"
 	"folio/internal/commerce"
@@ -300,10 +302,10 @@ func TestSetBookingSettingsMergesPatch(t *testing.T) {
 	if got["hold_minutes"] != float64(25) || got["display_time_zone"] != "Europe/Skopje" {
 		t.Fatalf("settings = %s", out)
 	}
-	// The PUT carried the full merged value, not just the patch.
+	// The PUT carried only the patch: commerce keeps the keys left out.
 	calls := f.Calls()
 	last := calls[len(calls)-2] // the PUT, before the after-state read
-	if last.Method != http.MethodPut || !strings.Contains(string(last.Body), `"display_time_zone"`) {
+	if last.Method != http.MethodPut || string(last.Body) != `{"hold_minutes":25}` {
 		t.Fatalf("PUT = %s %s %s", last.Method, last.Path, last.Body)
 	}
 	e := entityOf(t, repo, "cs_1", changes.Ref{Type: changes.BookingSettings, Key: "-"})
@@ -392,3 +394,102 @@ func TestConflictErrorStatus(t *testing.T) {
 }
 
 var _ BookingAPI = (*commerce.Client)(nil)
+
+// slowBooking delays commerce calls to force interleavings: an update named
+// "slow" returns late after commerce applied it, and every settings PUT waits
+// before it is sent.
+type slowBooking struct {
+	BookingAPI
+	delay time.Duration
+}
+
+func (s slowBooking) UpdateCalendar(ctx context.Context, id int64, name, tz string) (commerce.Calendar, []int64, error) {
+	cal, flagged, err := s.BookingAPI.UpdateCalendar(ctx, id, name, tz)
+	if name == "slow" {
+		time.Sleep(s.delay)
+	}
+	return cal, flagged, err
+}
+
+func (s slowBooking) PutBookingSettings(ctx context.Context, v json.RawMessage) (json.RawMessage, error) {
+	time.Sleep(s.delay)
+	return s.BookingAPI.PutBookingSettings(ctx, v)
+}
+
+func TestConcurrentCalendarWritesKeepFirstBefore(t *testing.T) {
+	c, repo, f := newBookingCore(t)
+	c.booking = slowBooking{BookingAPI: f.Client(), delay: 100 * time.Millisecond}
+	cal, err := f.Client().CreateCalendar(context.Background(), "Orig", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := agentSet(t, repo, "cs_1")
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _, _, errs[0] = c.UpdateCalendar(ctx, cal.ID, "slow", "UTC")
+	}()
+	go func() {
+		defer wg.Done()
+		// Starts while the first write sleeps after its PUT.
+		time.Sleep(20 * time.Millisecond)
+		_, _, _, errs[1] = c.UpdateCalendar(ctx, cal.ID, "fast", "UTC")
+	}()
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := entityOf(t, repo, "cs_1", calendarRef(cal.ID))
+	if changes.Hash(e.Before, true) != changes.Hash([]byte(`{"name":"Orig","time_zone":"UTC"}`), true) {
+		t.Fatalf("before = %s, want the original", e.Before)
+	}
+	state, _, err := c.entities[changes.Calendar].state(context.Background(), repo, e.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.AfterHash != changes.Hash(state, true) {
+		t.Fatalf("after hash is stale: current state %s", state)
+	}
+	// Undo's restore brings back the original.
+	if _, err := c.entities[changes.Calendar].restore(context.Background(), repo, e.Key, e.Before, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Calendar(cal.ID); got.Name != "Orig" {
+		t.Fatalf("restored name = %q", got.Name)
+	}
+}
+
+func TestConcurrentSettingsPatchesKeepBoth(t *testing.T) {
+	c, _, f := newBookingCore(t)
+	c.booking = slowBooking{BookingAPI: f.Client(), delay: 50 * time.Millisecond}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, patch := range []string{`{"hold_minutes":33}`, `{"max_advance_days":44}`} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, errs[i] = c.SetBookingSettings(context.Background(), json.RawMessage(patch))
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	v, err := f.Client().GetBookingSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(v, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["hold_minutes"] != float64(33) || got["max_advance_days"] != float64(44) {
+		t.Fatalf("settings = %s, want both patches", v)
+	}
+}

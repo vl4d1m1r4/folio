@@ -318,7 +318,14 @@ func (c *Core) registerBooking() {
 // run inside a Folio transaction, so the SQLite write lock isn't held across
 // them. Only the set's first touch keeps its before (RecordEntityBefore
 // ignores later ones).
+//
+// The whole sequence runs under bookingMu, so two writes to booking entities
+// can't interleave: otherwise a second write could read its before after the
+// first write's PUT but record it first, and the set would keep the wrong
+// before (or a stale after-hash).
 func (c *Core) writeRemote(ctx context.Context, ref changes.Ref, call func() error) error {
+	c.bookingMu.Lock()
+	defer c.bookingMu.Unlock()
 	setID := actor.From(ctx).ChangeSetID
 	if setID == "" {
 		return call()
@@ -390,6 +397,8 @@ func (c *Core) CreateCalendar(ctx context.Context, name, tz string) (commerce.Ca
 	if err != nil {
 		return commerce.Calendar{}, WriteResult{}, err
 	}
+	c.bookingMu.Lock()
+	defer c.bookingMu.Unlock()
 	cal, err := api.CreateCalendar(ctx, name, tz)
 	if err != nil {
 		return commerce.Calendar{}, WriteResult{}, bookingError(err)
@@ -474,9 +483,10 @@ func (c *Core) GetBookingSettings(ctx context.Context) (json.RawMessage, error) 
 	return v, nil
 }
 
-// SetBookingSettings merges patch (a JSON object of setting keys) over the
-// current settings and saves the result. Unknown keys are refused, since
-// commerce would silently ignore them.
+// SetBookingSettings applies patch (a JSON object of setting keys) over the
+// current settings. Only the patch's keys are sent: commerce keeps the keys a
+// PUT leaves out, so concurrent patches of different keys both survive.
+// Unknown keys are refused, since commerce would silently ignore them.
 func (c *Core) SetBookingSettings(ctx context.Context, patch json.RawMessage) (out json.RawMessage, res WriteResult, err error) {
 	api, err := c.bookingAPI()
 	if err != nil {
@@ -490,8 +500,8 @@ func (c *Core) SetBookingSettings(ctx context.Context, patch json.RawMessage) (o
 	if err != nil {
 		return nil, res, bookingError(err)
 	}
-	var merged map[string]json.RawMessage
-	if err := json.Unmarshal(cur, &merged); err != nil || merged == nil {
+	var current map[string]json.RawMessage
+	if err := json.Unmarshal(cur, &current); err != nil || current == nil {
 		return nil, res, bookingError(fmt.Errorf("booking settings: %s is not an object", cur))
 	}
 	keys := make([]string, 0, len(p))
@@ -500,9 +510,9 @@ func (c *Core) SetBookingSettings(ctx context.Context, patch json.RawMessage) (o
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if _, ok := merged[k]; !ok {
-			known := make([]string, 0, len(merged))
-			for m := range merged {
+		if _, ok := current[k]; !ok {
+			known := make([]string, 0, len(current))
+			for m := range current {
 				known = append(known, m)
 			}
 			sort.Strings(known)
@@ -510,9 +520,8 @@ func (c *Core) SetBookingSettings(ctx context.Context, patch json.RawMessage) (o
 			e.Path = k
 			return nil, res, e
 		}
-		merged[k] = p[k]
 	}
-	body, err := json.Marshal(merged)
+	body, err := json.Marshal(p)
 	if err != nil {
 		return nil, res, err
 	}
