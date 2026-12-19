@@ -122,8 +122,19 @@ func (v *treeValidator) isStrict(b *Block) bool {
 // hard records issues of block b (at path p): tolerated when in b's
 // baseline, rejected otherwise.
 func (v *treeValidator) hard(b *Block, p string, is ...Issue) {
-	for _, i := range is {
-		if v.known(b, p, i) {
+	v.hardValued(b, p, is, nil)
+}
+
+// hardValued is hard with, per issue, the offending value (JSON; "" for an
+// object or array, or when unknown) in the baseline key, so a tolerated bad
+// value can't be swapped for a different bad value.
+func (v *treeValidator) hardValued(b *Block, p string, is []Issue, vals []string) {
+	for n, i := range is {
+		key := baselineKey(p, i)
+		if n < len(vals) && vals[n] != "" {
+			key += "\x00" + vals[n]
+		}
+		if v.knownKey(b, key) {
 			v.tolerated = append(v.tolerated, i)
 		} else {
 			v.rejected = append(v.rejected, i)
@@ -230,8 +241,8 @@ func (v *treeValidator) checkSchema(b *Block, e *typeEntry, p string, strict boo
 		v.hard(b, p, Issue{p, err.Error()})
 		return
 	}
-	if hard := schemaIssues(e.tolerant.Validate(inst), inst, p); len(hard) > 0 {
-		v.hard(b, p, hard...)
+	if hard, vals := valuedSchemaIssues(e.tolerant.Validate(inst), inst, p); len(hard) > 0 {
+		v.hardValued(b, p, hard, vals)
 		return
 	}
 	var unknown []Issue
@@ -282,7 +293,8 @@ func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, stri
 				v.hard(b, p, Issue{fp, err.Error()})
 				continue
 			}
-			v.hard(b, p, schemaIssues(s.Validate(inst), inst, fp)...)
+			is, vals := valuedSchemaIssues(s.Validate(inst), inst, fp)
+			v.hardValued(b, p, is, vals)
 		}
 	}
 }
@@ -308,14 +320,25 @@ const unknownKeyMessage = "unknown key"
 // by path. Group errors ($ref, allOf, properties) are walked down to the
 // specific cause.
 func schemaIssues(err error, inst any, prefix string) []Issue {
+	out, _ := valuedSchemaIssues(err, inst, prefix)
+	return out
+}
+
+// valuedSchemaIssues is schemaIssues plus, per issue, the offending value
+// as JSON when it is a scalar ("" otherwise).
+func valuedSchemaIssues(err error, inst any, prefix string) ([]Issue, []string) {
 	var ve *jsonschema.ValidationError
 	if err == nil || !errors.As(err, &ve) {
 		if err != nil {
-			return []Issue{{prefix, err.Error()}}
+			return []Issue{{prefix, err.Error()}}, []string{""}
 		}
-		return nil
+		return nil, nil
 	}
-	var out []Issue
+	type valued struct {
+		is  Issue
+		val string
+	}
+	var out []valued
 	seen := map[Issue]bool{}
 	var walk func(e *jsonschema.ValidationError)
 	walk = func(e *jsonschema.ValidationError) {
@@ -328,12 +351,45 @@ func schemaIssues(err error, inst any, prefix string) []Issue {
 		is := Issue{instancePath(prefix, inst, e.InstanceLocation), leafMessage(e)}
 		if !seen[is] {
 			seen[is] = true
-			out = append(out, is)
+			out = append(out, valued{is, scalarAt(inst, e.InstanceLocation)})
 		}
 	}
 	walk(ve)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
+	sort.SliceStable(out, func(i, j int) bool { return out[i].is.Path < out[j].is.Path })
+	issues, vals := make([]Issue, len(out)), make([]string, len(out))
+	for i, o := range out {
+		issues[i], vals[i] = o.is, o.val
+	}
+	return issues, vals
+}
+
+// scalarAt returns the JSON of the scalar at the pointer tokens in inst, or
+// "" for an object, an array or a missing value.
+func scalarAt(inst any, tokens []string) string {
+	cur := inst
+	for _, tok := range tokens {
+		switch x := cur.(type) {
+		case map[string]any:
+			cur = x[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(x) {
+				return ""
+			}
+			cur = x[i]
+		default:
+			return ""
+		}
+	}
+	switch cur.(type) {
+	case map[string]any, []any:
+		return ""
+	}
+	b, err := json.Marshal(cur)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func leafMessage(e *jsonschema.ValidationError) string {

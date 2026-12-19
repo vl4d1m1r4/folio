@@ -314,6 +314,11 @@ func TestValidateBaselineToleratesOnlyOldHardIssues(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "sections[0].config.align") || strings.Contains(err.Error(), "tag") {
 			t.Fatalf("strict=%v: err = %v", strict, err)
 		}
+		// Swapping a tolerated bad value for another bad value is rejected.
+		swapped := parseBlocks(t, `[{"id":"a","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9","fontSize":"bigger"}}]`)
+		if _, err := r.ValidateTree(swapped, opts); err == nil || !strings.Contains(err.Error(), "fontSize") || strings.Contains(err.Error(), "tag") {
+			t.Fatalf("strict=%v: swapped value: err = %v", strict, err)
+		}
 		// A new block, or an id reused with another type, gets no tolerance.
 		for _, tree := range []string{
 			`[{"id":"n","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9"}}]`,

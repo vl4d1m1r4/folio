@@ -79,6 +79,11 @@ func TestStoredShapesDoNotBlockWrites(t *testing.T) {
 	if se := wantStatus(t, err, 422); !strings.Contains(se.Error(), "config.tag") || strings.Contains(se.Error(), "fontSize") {
 		t.Fatalf("error %q", se.Error())
 	}
+	// Nor can it swap the legacy bad value for another bad value.
+	_, _, err = c.EditTree(agentCtx(""), home, updateOp("legacy", map[string]any{"fontSize": "19px"}))
+	if se := wantStatus(t, err, 422); !strings.Contains(se.Error(), "fontSize") {
+		t.Fatalf("error %q", se.Error())
+	}
 	// A new block of an unknown type is rejected.
 	_, _, err = c.EditTree(agentCtx(""), home, insertOp(blocks.Block{Type: "retired-block", Visible: true}))
 	wantStatus(t, err, 422)
