@@ -8,7 +8,11 @@ item as theirs. Change only what the request is about.
 - **Open one change set per request** (`begin_change()` … `end_change()`) and
   tell the developer its id. `undo_change()` then takes the whole request
   back, as long as nobody has changed the same things since; otherwise the
-  undo is refused and restores nothing.
+  undo is refused and restores nothing. Only the connection that made a set
+  can undo it, so a new connection can't undo an older one's sets. If the
+  shop service fails during an undo, the undo is partial (`undo_partial`): it
+  lists what was restored and what wasn't. Report that list to the developer
+  word for word.
 - **Read before you write.** Call `get_tree()` and find the blocks by `name`
   and `id`. Call `list_pages()`, `list_articles()` or `list_products()` to
   find items instead of guessing ids.
@@ -25,7 +29,8 @@ item as theirs. Change only what the request is about.
   tree too.
 - **Know which writes replace a whole value:**
   - `update_product()`, `update_staff()` and `update_category()` replace the
-    item with what you send. Start from `get_product()` or `list_staff()`.
+    item with what you send. Start from `get_product()`, `list_staff()` or
+    `list_categories()`.
   - `set_links()` replaces the whole list. Start from `get_links()`.
   - `set_custom_code()` replaces each field you send (`css`, `js`,
     `site_html`) as a whole. Start from `get_custom_code()` and keep the rules

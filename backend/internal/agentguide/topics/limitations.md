@@ -19,7 +19,10 @@ a way the owner can't maintain.
   custom pages, and no page, article or product links to the next one by
   itself. For a collection that should list itself (projects, team news),
   make the items articles with one `tag` and show them with an Article grid
-  (source `tag`); the article pages then share the article layout. Otherwise
+  (source `tag`, `tag_filter` set to that tag); the article pages then share
+  the article layout. `tag_filter` is one value for every language, while
+  each article translation has its own tag, so give the item's translations
+  the same tag text in every language, or the grid is empty in the others. Otherwise
   link pages by hand and tell the developer which links to update when an
   item is added.
 - **The search box searches products only**, not pages or articles.
@@ -29,7 +32,8 @@ a way the owner can't maintain.
   Redirects belong in the developer's web server or proxy.
 - **Built-in pages have fixed layouts**: `/<lang>/contact/`, the article and
   product lists, search, cart and checkout. Only their texts change, through
-  `ui_strings`, and the contact page has a few English bits ("Required", its
+  `ui_strings` (the product lists and search results also take the
+  `product_card` design, see `get_guide("shop")`), and the contact page has a few English bits ("Required", its
   meta description). For a designed contact page, build a custom page with a
   Contact form block under another slug (`kontakt`, `contact-us`) and link
   that one.
@@ -50,25 +54,6 @@ a way the owner can't maintain.
   `src` and `alt`, Gallery items. Use relative links, the navigation blocks,
   or per-language links in a Text block's translated `content`
   (`get_guide("translations")`).
-- **The Navigation block's phone menu has no language switcher** in this
-  build; the switcher is in the desktop row only. Add one with custom JS
-  that copies the switcher's links into the phone menu:
-
-```js
-document.addEventListener("folio:render", function () {
-  var menu = document.querySelector("[data-mobile-menu] > div");
-  if (!menu || menu.querySelector(".x-mobile-langs")) return;
-  var row = document.createElement("div");
-  row.className = "x-mobile-langs";
-  document.querySelectorAll("[data-lang-menu] a").forEach(function (a) {
-    row.appendChild(a.cloneNode(true));
-  });
-  if (row.children.length) menu.appendChild(row);
-});
-```
-
-  It depends on Folio's markup: tell the developer, and remove it once Folio
-  shows the switcher in the phone menu itself.
 
 ## Blocks and the editor
 

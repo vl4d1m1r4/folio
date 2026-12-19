@@ -8,7 +8,8 @@ code or settings: everything there is public on the site.
 
 | What | Where the developer sets it | Until it is set |
 |---|---|---|
-| Site URL | Settings → General in the admin, or the `SITE_URL` environment variable. Agents can't change `site.url`. | No `sitemap.xml`; no `og:url` and absolute `og:image` tags; OAuth clients can't connect; `wait_for_build()` returns no `url`. |
+| Site URL | Admin: Settings → General, the **Url** field, then Save & Rebuild. Agents can't change `site.url`. | No `sitemap.xml`, no `Sitemap:` line in `robots.txt`, no `og:url` and no absolute `og:image` tags. The site build reads only this field. |
+| Agent connection URL (optional) | Environment: `SITE_URL`. It pins the URL that OAuth and the agent connection use, and wins over the Url field for them; it does **not** reach the site build. | Agent connections and `wait_for_build()`'s `url` use the Url field; with neither set, OAuth clients can't connect and `url` is empty. |
 | Email provider | Environment: `EMAIL_PROVIDER` (`msgraph`, the default, or `smtp`), then `MS_GRAPH_TENANT_ID`, `MS_GRAPH_CLIENT_ID`, `MS_GRAPH_CLIENT_SECRET`, `MS_GRAPH_SENDER`, or `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_SENDER`. Restart Folio. | **Every email is skipped** and only noted in the server log: contact form notifications, order and booking emails. Contact messages are still saved and listed in the admin (Contacts). |
 | Spam protection (Turnstile) | Environment: `TURNSTILE_SITE_KEY` **and** `TURNSTILE_SECRET_KEY` (both, or Turnstile stays off). Restart Folio. | Forms are protected by a hidden honeypot field only. |
 | Shop service | Environment: `COMMERCE_ENABLED=true`, `COMMERCE_SECRET` (at least 32 characters) and, when the shop service isn't at the default address, `COMMERCE_URL`. Supported in the Docker image. | No cart, checkout or booking; the booking tools fail with `commerce_disabled`. Products can still be shown. `get_site_overview()` reports `commerce_enabled`. |
@@ -46,5 +47,6 @@ Agents can upload JPEG, PNG, WebP and GIF pictures only (`get_guide("media")`).
 ## What to tell the developer
 
 At the end of a build, list every item from the table the site still needs,
-for example: "Set SITE_URL to https://radost.mk; configure SMTP so contact
+for example: "Set the site URL to https://radost.mk in Settings → General
+(the Url field) and Save & Rebuild; configure SMTP so contact
 messages are emailed to hello@radost.mk; add Turnstile keys."
