@@ -25,6 +25,7 @@ import {
   zonedDateTime,
   zoneFor,
 } from "/site-assets/shop-core.js";
+import { localPath, readConfigScript } from "/site-assets/page-config.js";
 
 const API = "/shop/api";
 const MAX_QTY = 99;
@@ -44,14 +45,23 @@ const cartSeq = createSequencer();
 /** Cart mutations in flight; the drawer's line buttons stay locked meanwhile. */
 let pending = 0;
 
+/**
+ * The shop config, or null when it is missing or forged: its links must be
+ * paths on this site (see page-config.js), and booking links that aren't
+ * are dropped.
+ */
 function readConfig() {
-  const el = document.getElementById("folio-shop");
-  if (!el) return null;
-  try {
-    return JSON.parse(el.textContent || "{}");
-  } catch {
-    return null;
+  const c = readConfigScript(document, "folio-shop");
+  if (!c || typeof c !== "object" || !c.urls) return null;
+  for (const k of ["cart", "checkout", "order"]) {
+    if (!localPath(c.urls[k])) return null;
   }
+  if (c.bookingUrls && typeof c.bookingUrls === "object") {
+    for (const [id, u] of Object.entries(c.bookingUrls)) {
+      if (!localPath(u)) delete c.bookingUrls[id];
+    }
+  }
+  return c;
 }
 
 const t = (key) => (cfg && cfg.strings && cfg.strings[key]) || "";
@@ -1060,7 +1070,7 @@ function loadStock(ids) {
 function wireBuy(root, stock) {
   let data;
   try {
-    data = JSON.parse(root.querySelector("[data-product-buy-data]").textContent);
+    data = JSON.parse(root.querySelector('script[type="application/json"][data-product-buy-data]').textContent);
   } catch {
     return;
   }
@@ -1214,7 +1224,7 @@ async function onRender() {
     const ids = [];
     for (const b of blocks) {
       try {
-        const d = JSON.parse(b.querySelector("[data-product-buy-data]").textContent);
+        const d = JSON.parse(b.querySelector('script[type="application/json"][data-product-buy-data]').textContent);
         for (const v of d.variants || []) ids.push(v.id);
       } catch {
         // malformed block data: skipped in wireBuy

@@ -204,7 +204,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("searchStrings", searchStrings);
   // The import map of base.njk: module scripts import these plain URLs.
   eleventyConfig.addFilter("siteImportMap", (selling) => {
-    const files = ["/site-assets/search-core.js"];
+    const files = ["/site-assets/search-core.js", "/site-assets/page-config.js"];
     // booking.js imports shop.js by its plain URL: mapping it to the hashed
     // URL base.njk loads keeps one shop.js instance (one cart, one drawer).
     if (selling) {

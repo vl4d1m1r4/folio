@@ -14,9 +14,13 @@
  *    (history.replaceState).
  */
 import { search, resultCategories } from "/site-assets/search-core.js";
+import { localPath, readConfigScript } from "/site-assets/page-config.js";
 
-const cfgEl = document.getElementById("folio-search");
-const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : null;
+/** The search config, or null when it is missing or its links aren't paths on this site (page-config.js). */
+const cfg = (() => {
+  const c = readConfigScript(document, "folio-search");
+  return c && localPath(c.index) && localPath(c.page) ? c : null;
+})();
 const S = (cfg && cfg.strings) || {};
 const DROPDOWN_MAX = 8;
 const PAGE_SIZE = 48;
@@ -100,7 +104,8 @@ function initBox(form) {
     options = [];
     active = -1;
     if (!query.trim()) return close();
-    const hits = search(index.items, query);
+    // Index entries link only to paths on this site.
+    const hits = search(index.items, query).filter((e) => localPath(e.u));
     if (hits.length === 0) {
       menu.appendChild(el("div", { class: "folio-search-empty" }, str("search_no_results", "No products match your search.")));
     }
