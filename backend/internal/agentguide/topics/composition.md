@@ -19,11 +19,11 @@ layouts you can't change. Use them only when the design matches them.
 - **Text**: one element (`tag` p, h1–h4, span, div, code or time) whose `content` is
   HTML, output as written.
 - **Image**: one picture (`src` from `upload_media()`, `alt`, `aspectRatio`,
-  `objectFit`). `linkUrl` makes the picture a link, named by its `alt`, and
-  `eager: true` loads the first big picture of a page at once. The admin has
-  no field for either yet, so the owner can't see or change them in the
-  inspector: tell the developer where you used them. For a card whose title
-  links too, use the card recipe below instead, so the link isn't there twice.
+  `objectFit`). `linkUrl` makes the picture a link, named by its `alt` (the
+  inspector's "Link" field), and `eager: true` loads the first big picture of
+  a page at once (no admin field yet: tell the developer where you used it).
+  For a card whose title links too, use the card recipe below instead, so the
+  link isn't there twice.
 
 ```json
 {"type": "image", "name": "Partner logo",
@@ -35,6 +35,32 @@ layouts you can't change. Use them only when the design matches them.
   classes); most also take `customStyle` (inline CSS). `get_block_schema()`
   says which element each lands on: on a Button the `<a>`, on an Image the
   `<img>`, on a Container its outer element.
+
+## Links to the site's own pages: references
+
+To link a page, article or product of this site, put a **reference** in the
+link field instead of typing its URL: `folio:page/<id>`, `folio:article/<id>`
+or `folio:product/<id>` (ids from `list_pages()`, `list_articles()`,
+`list_products()`), optionally followed by `#fragment`. It works in a
+Button's `href`, an Image's `linkUrl`, the Hero and CTA band `cta_url`, and
+an `external` item of the link lists (`set_links()`).
+
+```json
+{"type": "button", "name": "About link", "config": {"label": "About us", "href": "folio:page/3#team"}}
+```
+
+- The build resolves it per language: `/en/about/` on the English site,
+  `/mk/za-nas/` on the Macedonian one. A target without that language links
+  to the default language's URL. So one shared `config.href` serves every
+  language; no per-language override needed.
+- It survives slug changes. If the target is deleted (or never published),
+  the element renders without a link: a Button as plain text.
+- Writes are checked: a reference to an id that does not exist is refused.
+- The owner sees it as "Page: About us" in the admin's link field. Prefer
+  references over typed internal URLs (`/en/about/`); keep URLs for other
+  sites, anchors (`#contact`) and built-in pages (`/en/contact/`).
+- Link a file (a PDF menu) by its plain `/uploads/<filename>` URL from
+  `list_media()`; upload filenames never change (`get_guide("media")`).
 
 Spacing values are Tailwind steps: 1 step = 4 px, so `6` = 24 px.
 

@@ -18,7 +18,7 @@ func addCatalogTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	// Products.
 	addTool(s, scopes, actor.Catalog, &mcp.Tool{
 		Name:        "list_products",
-		Description: "List products newest first, 20 per page, drafts included, each in full (translations, images, options, variants, category_ids, booking). category_id keeps one category's products.",
+		Description: "List products newest first, 20 per page, drafts included, each in full (translations, images, options, variants, category_ids, booking). category_id keeps one category's products. Link to a product from a block or a nav item with the reference folio:product/<id>.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in listProductsIn) (listProductsOut, error) { return listProducts(ctx, d, in) })
 
