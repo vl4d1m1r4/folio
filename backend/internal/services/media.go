@@ -82,6 +82,8 @@ func (c *Core) registerMedia() {
 			if err != nil {
 				return "", err
 			}
+			// Drop files left queued by an earlier undo that rolled back.
+			c.mediaRemovals.Delete(key)
 			if exists {
 				return "", fmt.Errorf("media %d: only uploads can be undone", id)
 			}
@@ -110,6 +112,15 @@ func (c *Core) registerMedia() {
 			if !ok {
 				return nil
 			}
+			// Remove the files only if the row is really gone: never those
+			// of an upload whose deletion did not commit.
+			id, err := parseEntityID(key)
+			if err != nil {
+				return err
+			}
+			if mf, err := c.repo.GetMediaFile(ctx, id); err != nil || mf != nil {
+				return err
+			}
 			media.RemoveFiles(c.uploadDir, v.([]string)...)
 			if q := c.quota.Load(); q != nil {
 				q.Invalidate()
@@ -136,6 +147,13 @@ func (c *Core) ListMedia(ctx context.Context, query string, limit, offset int) (
 // it is returned with existed=true and src is not read. Uploads never
 // rebuild the site.
 func (c *Core) UploadMedia(ctx context.Context, src io.Reader, size int64, filename, sourceKey string) (*models.MediaFile, bool, WriteResult, error) {
+	return c.uploadMedia(ctx, src, size, filename, filename, sourceKey)
+}
+
+// uploadMedia is UploadMedia with storeName, the name whose extension a
+// stored original keeps (non-JPEG/PNG content), apart from filename, which
+// is only recorded as the original name.
+func (c *Core) uploadMedia(ctx context.Context, src io.Reader, size int64, filename, storeName, sourceKey string) (*models.MediaFile, bool, WriteResult, error) {
 	if sourceKey != "" {
 		existing, err := c.repo.FindMediaBySource(ctx, sourceKey)
 		if err != nil {
@@ -165,7 +183,7 @@ func (c *Core) UploadMedia(ctx context.Context, src io.Reader, size int64, filen
 		}
 	}
 
-	stored, err := storeMediaUpload(src, filename, c.uploadDir, c.mediaOptimize)
+	stored, err := storeMediaUpload(src, storeName, c.uploadDir, c.mediaOptimize)
 	if err != nil {
 		switch {
 		case errors.Is(err, errUploadTooLarge):
@@ -245,7 +263,8 @@ func (c *Core) UploadMediaFromURL(ctx context.Context, rawURL, filename string) 
 	if err != nil {
 		return nil, false, WriteResult{}, fetchError(err)
 	}
-	if err := checkAgentImage(data); err != nil {
+	storeName, err := checkAgentImage(data)
+	if err != nil {
 		return nil, false, WriteResult{}, err
 	}
 	if filename == "" {
@@ -254,24 +273,30 @@ func (c *Core) UploadMediaFromURL(ctx context.Context, rawURL, filename string) 
 			filename = "download"
 		}
 	}
-	return c.UploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, key)
+	return c.uploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, storeName, key)
 }
 
-// agentImageTypes are the content types agents may upload. Files under
-// /uploads are served from the admin's origin, so an agent-stored HTML or
-// SVG file would be a stored-XSS path to the admin session.
-var agentImageTypes = map[string]bool{
-	"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true,
+// agentImageTypes maps the content types agents may upload to the
+// extension the stored file gets. Files under /uploads are served from the
+// admin's origin with a type taken from the extension, so an agent-stored
+// HTML or SVG file (or a polyglot named like one) would be a stored-XSS path
+// to the admin session.
+var agentImageTypes = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
 }
 
 // checkAgentImage accepts raster images only, judged by sniffing the
-// content, never by the file name or a remote Content-Type header.
-func checkAgentImage(data []byte) error {
-	if ct := detectContentType(data); !agentImageTypes[ct] {
-		return &Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media",
+// content, never by the file name or a remote Content-Type header. It
+// returns the name to store the file under: its extension comes from the
+// sniffed type alone, never from the agent's name or the URL path.
+func checkAgentImage(data []byte) (string, error) {
+	ct := detectContentType(data)
+	ext, ok := agentImageTypes[ct]
+	if !ok {
+		return "", &Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media",
 			Message: "only JPEG, PNG, WebP and GIF images can be uploaded (the content is " + ct + "); render SVG and other formats to PNG first"}
 	}
-	return nil
+	return "upload" + ext, nil
 }
 
 func fetchError(err error) error {
@@ -314,14 +339,15 @@ func (c *Core) UploadMediaBase64(ctx context.Context, b64, filename string) (*mo
 	if len(data) == 0 {
 		return nil, false, WriteResult{}, Invalid("data is empty")
 	}
-	if err := checkAgentImage(data); err != nil {
+	storeName, err := checkAgentImage(data)
+	if err != nil {
 		return nil, false, WriteResult{}, err
 	}
 	if filename == "" {
 		filename = "upload"
 	}
 	sum := sha256.Sum256(data)
-	return c.UploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, "sha256:"+hex.EncodeToString(sum[:]))
+	return c.uploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, storeName, "sha256:"+hex.EncodeToString(sum[:]))
 }
 
 func decodeBase64(s string) ([]byte, error) {

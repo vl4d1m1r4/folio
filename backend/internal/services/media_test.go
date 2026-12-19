@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -385,5 +386,129 @@ func TestAgentUploadsAcceptRasterImagesOnly(t *testing.T) {
 	srv, _ := imageServer(t, pngData(t, 12, 12))
 	if mf, _, _, err := c.UploadMediaFromURL(ctx, srv.URL+"/ok.png", ""); err != nil || mf.MimeType != "image/webp" {
 		t.Fatalf("PNG from URL: %+v, %v", mf, err)
+	}
+}
+
+func TestAgentUploadExtensionFromContentOnly(t *testing.T) {
+	c, _, _, dir := newMediaTestCore(t)
+	ctx := agentCtx("")
+	gif := []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;<script>alert(1)</script>")
+	webp := []byte("RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00<svg onload=alert(1)>")
+	cases := []struct {
+		data     []byte
+		name     string
+		wantExt  string
+		wantMime string
+	}{
+		{gif, "x.html", ".gif", "image/gif"},
+		{webp, "x.svg", ".webp", "image/webp"},
+		{gif, "", ".gif", "image/gif"},
+	}
+	for _, tc := range cases {
+		// A distinct suffix per case keeps the content hashes apart.
+		data := append(append([]byte{}, tc.data...), tc.name...)
+		mf, _, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString(data), tc.name)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.name, err)
+		}
+		if filepath.Ext(mf.Filename) != tc.wantExt || mf.MimeType != tc.wantMime || !fileExists(dir, mf.Filename) {
+			t.Fatalf("%q stored as %s (%s), want %s", tc.name, mf.Filename, mf.MimeType, tc.wantExt)
+		}
+		if tc.name != "" && mf.OriginalName != tc.name {
+			t.Fatalf("original name = %q, want %q", mf.OriginalName, tc.name)
+		}
+	}
+
+	// GIF content from a URL whose path ends in .html.
+	gifSrv, _ := imageServer(t, gif)
+	mf, _, _, err := c.UploadMediaFromURL(ctx, gifSrv.URL+"/page.html", "")
+	if err != nil || filepath.Ext(mf.Filename) != ".gif" || mf.OriginalName != "page.html" {
+		t.Fatalf("GIF from .html URL: %+v, %v", mf, err)
+	}
+	// PNG content from a .html URL is converted (or kept as .png without cwebp).
+	pngSrv, _ := imageServer(t, pngData(t, 8, 8))
+	mf, _, _, err = c.UploadMediaFromURL(ctx, pngSrv.URL+"/page.html", "")
+	if err != nil || (filepath.Ext(mf.Filename) != ".webp" && filepath.Ext(mf.Filename) != ".png") {
+		t.Fatalf("PNG from .html URL: %+v, %v", mf, err)
+	}
+	for _, e := range mustReadDir(t, dir) {
+		switch filepath.Ext(e) {
+		case ".gif", ".webp", ".png", ".jpg":
+		default:
+			t.Fatalf("stored %s", e)
+		}
+	}
+}
+
+func mustReadDir(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// An undo that rolled back after deleting an upload's row must never let a
+// later restore or afterRestore remove that (live) upload's files.
+func TestMediaRestoreRollbackKeepsFiles(t *testing.T) {
+	c, repo, database, dir := newMediaTestCore(t)
+	ctx := context.Background()
+	mf, _, _, err := c.UploadMediaBase64(agentCtx(""), base64.StdEncoding.EncodeToString(pngData(t, 9, 9)), "a.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := mediaRef(mf.ID).Key
+	k := c.entities[changes.Media]
+	rolledBack := errors.New("rollback")
+	rollbackRestore := func() {
+		err := repo.InTx(ctx, func(tx *models.Repository) error {
+			if note, err := k.restore(ctx, tx, key, nil, false); err != nil || note != "" {
+				t.Fatalf("restore = %q, %v", note, err)
+			}
+			return rolledBack
+		})
+		if !errors.Is(err, rolledBack) {
+			t.Fatalf("InTx = %v", err)
+		}
+		if got, _ := repo.GetMediaFile(ctx, mf.ID); got == nil {
+			t.Fatal("row gone after rollback")
+		}
+	}
+	live := func(step string) {
+		t.Helper()
+		for _, f := range []string{mf.Filename, mf.ThumbFilename, mf.OGFilename} {
+			if !fileExists(dir, f) {
+				t.Fatalf("%s: %s removed from a live upload", step, f)
+			}
+		}
+	}
+
+	// afterRestore with a stale entry: the row still exists, files stay.
+	rollbackRestore()
+	if err := k.afterRestore(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	live("afterRestore after rollback")
+
+	// A later restore that keeps the (now referenced) upload clears the
+	// stale entry first.
+	rollbackRestore()
+	if _, err := database.Exec(`INSERT INTO site_settings (key, value) VALUES ('site', ?)`, `{"logo":"/uploads/`+mf.Filename+`"}`); err != nil {
+		t.Fatal(err)
+	}
+	if note, err := k.restore(ctx, repo, key, nil, false); err != nil || !strings.HasPrefix(note, "kept ") {
+		t.Fatalf("restore = %q, %v", note, err)
+	}
+	if err := k.afterRestore(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	live("kept restore after rollback")
+	if _, ok := c.mediaRemovals.Load(key); ok {
+		t.Fatal("stale removal entry left")
 	}
 }
