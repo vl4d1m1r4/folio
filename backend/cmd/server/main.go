@@ -331,9 +331,7 @@ func main() {
 	registerUploads(e, uploadDir)
 
 	// Admin UI — React SPA served from /admin/* with index.html fallback
-	adminHandler := adminSPAHandler(adminDistDir)
-	e.GET("/admin", adminHandler)
-	e.GET("/admin/*", adminHandler)
+	registerAdminSPA(e, adminDistDir)
 
 	// 9. Routes
 	api := e.Group("/api/v1")
@@ -513,7 +511,7 @@ func main() {
 	}
 
 	// Public site — Eleventy static output, catch-all (must be registered last)
-	e.Static("/", siteDistDir)
+	registerSite(e, siteDistDir)
 
 	// 10. Generate thumbnails/social images for media uploaded before variants
 	// existed (e.g. right after an upgrade), then rebuild the site if needed.
@@ -670,7 +668,27 @@ func registerUploads(e *echo.Echo, dir string) {
 			return next(c)
 		}
 	})
-	g.Static("/", dir)
+	getAndHead(g.GET, g.HEAD, "/*", echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, dir), false))
+}
+
+// registerAdminSPA serves the admin SPA at /admin and /admin/*.
+func registerAdminSPA(e *echo.Echo, dir string) {
+	h := adminSPAHandler(dir)
+	getAndHead(e.GET, e.HEAD, "/admin", h)
+	getAndHead(e.GET, e.HEAD, "/admin/*", h)
+}
+
+// registerSite serves the static site as the catch-all (register it last).
+func registerSite(e *echo.Echo, dir string) {
+	getAndHead(e.GET, e.HEAD, "/*", echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, dir), false))
+}
+
+// getAndHead registers h for GET and HEAD: echo's Static registers GET only,
+// so link checkers and CDNs probing with HEAD got 404 for existing files.
+// The file handler (http.ServeContent) answers HEAD without a body.
+func getAndHead(get, head func(string, echo.HandlerFunc, ...echo.MiddlewareFunc) *echo.Route, path string, h echo.HandlerFunc) {
+	get(path, h)
+	head(path, h)
 }
 
 // isPDFUpload reports whether the static handler will serve the wildcard

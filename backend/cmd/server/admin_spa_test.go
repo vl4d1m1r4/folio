@@ -132,3 +132,42 @@ func TestUploadsSandboxed(t *testing.T) {
 		}
 	}
 }
+
+// Link checkers and CDNs probe with HEAD: every static route answers it
+// like GET (same status and headers, no body).
+func TestStaticRoutesAnswerHEAD(t *testing.T) {
+	uploads, site, admin := t.TempDir(), t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(uploads, "a.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644)
+	os.WriteFile(filepath.Join(site, "index.html"), []byte("<p>home</p>"), 0o644)
+	os.MkdirAll(filepath.Join(site, "about"), 0o755)
+	os.WriteFile(filepath.Join(site, "about", "index.html"), []byte("<p>about</p>"), 0o644)
+	os.WriteFile(filepath.Join(admin, "index.html"), []byte("<div id=root></div>"), 0o644)
+
+	e := echo.New()
+	registerUploads(e, uploads)
+	registerAdminSPA(e, admin)
+	registerSite(e, site)
+	for _, path := range []string{"/uploads/a.png", "/", "/about/", "/admin", "/admin/pages"} {
+		get, head := httptest.NewRecorder(), httptest.NewRecorder()
+		e.ServeHTTP(get, httptest.NewRequest(http.MethodGet, path, nil))
+		e.ServeHTTP(head, httptest.NewRequest(http.MethodHead, path, nil))
+		if get.Code != http.StatusOK || head.Code != get.Code {
+			t.Errorf("%s: GET %d, HEAD %d", path, get.Code, head.Code)
+		}
+		if head.Body.Len() != 0 {
+			t.Errorf("%s: HEAD body = %q", path, head.Body.String())
+		}
+		for _, h := range []string{"Content-Type", "Content-Security-Policy", "X-Content-Type-Options"} {
+			if head.Header().Get(h) != get.Header().Get(h) {
+				t.Errorf("%s: HEAD %s = %q, GET %q", path, h, head.Header().Get(h), get.Header().Get(h))
+			}
+		}
+	}
+	for _, path := range []string{"/uploads/missing.png", "/missing/"} {
+		head := httptest.NewRecorder()
+		e.ServeHTTP(head, httptest.NewRequest(http.MethodHead, path, nil))
+		if head.Code != http.StatusNotFound {
+			t.Errorf("%s: HEAD %d, want 404", path, head.Code)
+		}
+	}
+}
