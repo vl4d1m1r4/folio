@@ -1,7 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { adminApi } from "../../api/client";
+import { adminApi, api } from "../../api/client";
 import { canvasThemeVars } from "../../utils/theme";
 import type {
   Page,
@@ -124,7 +124,13 @@ function PageForm({
     setThemeVars(canvasThemeVars(theme));
   }, [settings]);
 
-  const siteUrl = (settings?.site?.url ?? "").replace(/\/$/, "");
+  // The public site config gives the URL the site is built with, so a host's
+  // SITE_URL counts while the stored setting is still the placeholder.
+  const { data: publicSite } = useQuery({
+    queryKey: ["siteConfig"],
+    queryFn: api.getSiteConfig,
+  });
+  const siteUrl = (publicSite?.url ?? "").replace(/\/$/, "");
 
   const saveMutation = useMutation({
     mutationFn: (data: Omit<Page, "id" | "created_at" | "updated_at">) =>
