@@ -1405,7 +1405,7 @@ function marginClass(val: unknown, prefix: string): string {
  */
 function siteTextElement(c: Record<string, unknown>, content: string): string {
   const tagCfg = c.tag as string;
-  const tag = ["h1", "h2", "h3", "h4", "span", "code", "time"].includes(tagCfg)
+  const tag = ["h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tagCfg)
     ? tagCfg
     : "p";
   const cls: string[] = [];
@@ -2038,7 +2038,7 @@ function textToHtml(
     (translatedField(block, mode, activeLang, "content") as string) ?? "";
 
   const tag = (c.tag as string) || "p";
-  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "code"].includes(tag)
+  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tag)
     ? tag
     : "p";
   const fontSize = (c.fontSize as number | null) || null;

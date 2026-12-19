@@ -16,7 +16,7 @@ layouts you can't change. Use them only when the design matches them.
   `max-w-5xl`, a CSS length, …), `height`, background colour or image with
   `backgroundOverlay`. A Container's padding defaults to 6 steps (24 px) on
   every side and its gap to 4 (16 px). Set them to 0 for a bare wrapper.
-- **Text**: one element (`tag` p, h1–h4, span, code or time) whose `content` is
+- **Text**: one element (`tag` p, h1–h4, span, div, code or time) whose `content` is
   HTML, output as written.
 - **Image**: one picture (`src` from `upload_media()`, `alt`, `aspectRatio`,
   `objectFit`). `linkUrl` makes the picture a link, named by its `alt`, and

@@ -64,9 +64,6 @@ a way the owner can't maintain.
   attributes (`onclick`…), `<style>`/`<title>`/`<form>` elements, `javascript:`
   URLs and iframes without an `https://` source are refused in blocks, articles, products and settings
   (`get_guide("raw-html")` lists exactly what).
-- **A Text block has no `div` element** (only p, h1–h4, span, code and
-  time). Build structure from Containers; keep markup inside a Text block
-  inline.
 - **Rich text, article bodies and product descriptions** are edited with the
   admin's rich-text editor, which drops markup it doesn't know (SVG, iframes,
   classes). Keep them to paragraphs, headings, lists, links, images and simple
