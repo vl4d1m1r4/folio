@@ -103,3 +103,31 @@ func TestStoredPatternIssuesDoNotBlockSaves(t *testing.T) {
 	_, err := c.PutSettings(adminCtx(), map[string]json.RawMessage{"block_patterns": json.RawMessage(bad)}, "")
 	wantStatus(t, err, 422)
 }
+
+// I2 round 4: a tolerated hard issue must not switch off the unknown-key
+// check, or an agent can add keys a template prints raw (image.njk's
+// imgWidth/imgHeight).
+func TestToleratedHardIssueKeepsUnknownKeyCheck(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	stored := `[{"id":"img","type":"image","visible":true,"order":0,"config":{"src":"/uploads/a.webp","aspectRatio":4,"legacyKey":1}}]`
+	if err := repo.SetSetting(ctx, "home_sections", stored); err != nil {
+		t.Fatal(err)
+	}
+	home := TreeRef{Section: "home_sections"}
+	// The block's own issues stay tolerated.
+	if _, _, err := c.EditTree(agentCtx(""), home, updateOp("img", map[string]any{"alt": "A photo"})); err != nil {
+		t.Fatalf("patch beside the tolerated issues: %v", err)
+	}
+	_, _, err := c.EditTree(agentCtx(""), home, updateOp("img", map[string]any{
+		"imgWidth": `1" onerror="alert(1)`, "imgHeight": "2"}))
+	se := wantStatus(t, err, 422)
+	for _, want := range []string{"home_sections[0].config.imgWidth: unknown key", "home_sections[0].config.imgHeight: unknown key"} {
+		if !strings.Contains(se.Error(), want) {
+			t.Errorf("error %q lacks %q", se.Error(), want)
+		}
+	}
+	if strings.Contains(se.Error(), "legacyKey") || strings.Contains(se.Error(), "aspectRatio") {
+		t.Errorf("stored issues reported: %q", se.Error())
+	}
+}

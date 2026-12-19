@@ -233,25 +233,110 @@ func (v *treeValidator) checkPlacement(b *Block, e *typeEntry, p string, parent 
 
 // checkSchema validates the block (without its children) against its schema.
 // Hard errors come from the tolerant variant; unknown keys come from the
-// strict one, and only when the tolerant check passed, because a failed
-// branch drops the annotations unevaluatedProperties relies on.
+// strict one (see unknownKeys). Both run on every block, so a block with a
+// tolerated hard issue still gets its unknown keys checked.
 func (v *treeValidator) checkSchema(b *Block, e *typeEntry, p string, strict bool) {
 	inst, err := instanceOf(b)
 	if err != nil {
 		v.hard(b, p, Issue{p, err.Error()})
 		return
 	}
-	if hard, vals := valuedSchemaIssues(e.tolerant.Validate(inst), inst, p); len(hard) > 0 {
+	tolErr := e.tolerant.Validate(inst)
+	if hard, vals := valuedSchemaIssues(tolErr, inst, p); len(hard) > 0 {
 		v.hardValued(b, p, hard, vals)
-		return
 	}
-	var unknown []Issue
-	for _, is := range schemaIssues(e.strict.Validate(inst), inst, p) {
-		if is.Message == unknownKeyMessage {
-			unknown = append(unknown, is)
+	v.soft(b, p, strict, unknownKeys(e, inst, p, tolErr)...)
+}
+
+// unknownKeys returns the unknown-key issues of inst. A failed branch drops
+// the annotations unevaluatedProperties relies on, so when the tolerant
+// check failed (tolErr), the offending values are removed from a copy and
+// the strict pass runs on the copy once it passes. If it still fails (a
+// missing required key, say), the strict pass runs on inst as is: it may
+// then name a known key too, but it does so for the stored block alike, so
+// the baseline absorbs it and only keys a write adds are rejected.
+func unknownKeys(e *typeEntry, inst any, p string, tolErr error) []Issue {
+	target := inst
+	if tolErr != nil {
+		clean := copyInstance(inst)
+		for _, loc := range leafLocations(tolErr) {
+			removeAt(clean, loc)
+		}
+		if e.tolerant.Validate(clean) == nil {
+			target = clean
 		}
 	}
-	v.soft(b, p, strict, unknown...)
+	var out []Issue
+	for _, is := range schemaIssues(e.strict.Validate(target), target, p) {
+		if is.Message == unknownKeyMessage {
+			out = append(out, is)
+		}
+	}
+	return out
+}
+
+// leafLocations returns the instance location of every leaf error.
+func leafLocations(err error) [][]string {
+	var ve *jsonschema.ValidationError
+	if !errors.As(err, &ve) {
+		return nil
+	}
+	var out [][]string
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) == 0 {
+			out = append(out, e.InstanceLocation)
+		}
+		for _, c := range e.Causes {
+			walk(c)
+		}
+	}
+	walk(ve)
+	return out
+}
+
+func copyInstance(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		m := make(map[string]any, len(x))
+		for k, e := range x {
+			m[k] = copyInstance(e)
+		}
+		return m
+	case []any:
+		a := make([]any, len(x))
+		for i, e := range x {
+			a[i] = copyInstance(e)
+		}
+		return a
+	}
+	return v
+}
+
+// removeAt deletes the object key at loc (a JSON pointer's tokens); other
+// locations are left alone.
+func removeAt(inst any, loc []string) {
+	if len(loc) == 0 {
+		return
+	}
+	cur := inst
+	for _, tok := range loc[:len(loc)-1] {
+		switch x := cur.(type) {
+		case map[string]any:
+			cur = x[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(x) {
+				return
+			}
+			cur = x[i]
+		default:
+			return
+		}
+	}
+	if m, ok := cur.(map[string]any); ok {
+		delete(m, loc[len(loc)-1])
+	}
 }
 
 func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, strict bool) {
