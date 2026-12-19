@@ -18,7 +18,7 @@ import (
 )
 
 // siteBuildStampKey records what the static site was last built from: the
-// fingerprint of the site sources plus the Turnstile site key.
+// fingerprint of the site sources, the Turnstile site key and $SITE_URL.
 const siteBuildStampKey = "site_build_stamp"
 
 // siteSourceSkip lists paths (relative to the site dir, slash-separated) that
@@ -133,8 +133,8 @@ func waitForBackend(base string, timeout, interval time.Duration) bool {
 }
 
 // StartSiteRebuildCheck runs RebuildIfSiteChanged once at startup, with a
-// stamp made of the site source fingerprint and the Turnstile site key (which
-// is baked into the pages). Skipped with FOLIO_SKIP_SCHEDULER, which the
+// stamp made of the site source fingerprint, the Turnstile site key and the
+// host's $SITE_URL (all baked into the pages; see siteRebuildStamp). Skipped with FOLIO_SKIP_SCHEDULER, which the
 // first-boot server in entrypoint.sh sets while it builds the site itself.
 // If the site sources can't be read the check is skipped, rather than
 // rebuilding on every start.
@@ -156,9 +156,9 @@ func StartSiteRebuildCheck(repo *models.Repository, turnstileSiteKey string) {
 		log.Printf("[site rebuild] skipping startup check, %s/up did not answer within 30s", base)
 		return
 	}
-	err = RebuildIfSiteChanged(context.Background(), repo, fp+"|"+turnstileSiteKey,
+	err = RebuildIfSiteChanged(context.Background(), repo, siteRebuildStamp(fp, turnstileSiteKey, hostSiteURL()),
 		func() error {
-			log.Printf("[site rebuild] site sources or Turnstile key changed since the last build, rebuilding")
+			log.Printf("[site rebuild] site sources, Turnstile key or SITE_URL changed since the last build, rebuilding")
 			return <-triggerSiteRebuild()
 		})
 	if err != nil {
