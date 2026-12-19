@@ -326,7 +326,7 @@ func main() {
 	})
 
 	// Static uploads
-	e.Static("/uploads", uploadDir)
+	registerUploads(e, uploadDir)
 
 	// Admin UI — React SPA served from /admin/* with index.html fallback
 	adminHandler := adminSPAHandler(adminDistDir)
@@ -607,4 +607,17 @@ func backfillUIStrings(stored, defaults string) (string, bool) {
 		return stored, false
 	}
 	return string(b), true
+}
+
+// registerUploads serves the media files at /uploads with nosniff, so a
+// browser never runs an upload as a type other than the one its extension
+// gives (uploads share an origin with /api).
+func registerUploads(e *echo.Echo, dir string) {
+	g := e.Group("/uploads", func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			c.Response().Header().Set("X-Content-Type-Options", "nosniff")
+			return next(c)
+		}
+	})
+	g.Static("/", dir)
 }

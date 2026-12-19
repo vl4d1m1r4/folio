@@ -55,3 +55,25 @@ func TestAdminSPAHandlerDeniesFraming(t *testing.T) {
 		t.Errorf("site at / got admin frame headers: %v", rec.Header())
 	}
 }
+
+func TestUploadsNoSniff(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.webp"), []byte("RIFF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	e := echo.New()
+	registerUploads(e, dir)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/a.webp", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "RIFF" {
+		t.Fatalf("status %d body %q", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("X-Content-Type-Options = %q", got)
+	}
+	rec = httptest.NewRecorder()
+	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/missing.webp", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing: %d", rec.Code)
+	}
+}
