@@ -30,6 +30,7 @@ go vet ./...
 go test ./...
 go test ./internal/models -run TestName      # single test
 go run ./cmd/create-admin -db ./blog.db      # create/reset an admin user
+go run ./cmd/create-token -db ./blog.db --name dev --scopes all  # print an agent API token
 ```
 
 Commerce: `cd commerce && go vet ./... && go test -race ./...` (a separate Go module; it must not import `folio/...`, and `backend/` must not import it).
