@@ -458,6 +458,16 @@ func main() {
 	admin.PUT("/settings", settingsH.PutSettings)
 	admin.POST("/settings/test-email", settingsH.SendTestEmail)
 
+	// Settings → Agents: personal API tokens and OAuth grants. Cookie-only:
+	// agent credentials authenticate on /mcp, never here.
+	agentsH := handlers.NewAgentsHandler(repo)
+	admin.GET("/agents/connection", agentsH.Connection)
+	admin.GET("/agents/tokens", agentsH.ListTokens)
+	admin.POST("/agents/tokens", agentsH.CreateToken)
+	admin.DELETE("/agents/tokens/:id", agentsH.RevokeToken)
+	admin.GET("/agents/grants", agentsH.ListGrants)
+	admin.DELETE("/agents/grants/:id", agentsH.RevokeGrant)
+
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)
 	admin.GET("/pages/:id", pagesH.GetPage)
