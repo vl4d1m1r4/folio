@@ -39,6 +39,9 @@ const PageEditPage = lazy(() => import("./pages/admin/PageEditPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
 const AccountPage = lazy(() => import("./pages/admin/AccountPage"));
 const AgentsPage = lazy(() => import("./pages/admin/AgentsPage"));
+const OAuthAuthorizePage = lazy(
+  () => import("./pages/admin/OAuthAuthorizePage"),
+);
 const HomeBuilderPage = lazy(() => import("./pages/admin/HomeBuilderPage"));
 const HeaderBuilderPage = lazy(() => import("./pages/admin/HeaderBuilderPage"));
 const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
@@ -338,6 +341,15 @@ const router = createBrowserRouter([
     element: (
       <Suspense fallback={<Loading />}>
         <LoginPage />
+      </Suspense>
+    ),
+    errorElement: <RouteError />,
+  },
+  {
+    path: "/admin/oauth/authorize",
+    element: (
+      <Suspense fallback={<Loading />}>
+        <OAuthAuthorizePage />
       </Suspense>
     ),
     errorElement: <RouteError />,

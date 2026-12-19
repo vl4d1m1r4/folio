@@ -6,6 +6,7 @@ import {
   AGENT_CHANGE_SETS_KEY,
   AGENT_CONNECTION_KEY,
   AGENT_GRANTS_KEY,
+  AGENT_SCOPE_HELP,
   AGENT_SCOPES,
   AGENT_SETTINGS_KEY,
   AGENT_TOKENS_KEY,
@@ -31,15 +32,6 @@ const codeCls =
   "flex-1 min-w-0 overflow-x-auto whitespace-pre font-mono text-xs p-3 rounded bg-(--color-bg) border border-(--color-border)";
 const thCls = "py-2 pr-4 font-medium";
 const tdCls = "py-2 pr-4 align-top";
-
-const SCOPE_HELP: Record<AgentScope, string> = {
-  content: "Pages, articles, media uploads, UI strings",
-  design: "Theme, header, footer and layout blocks, navigation, block patterns",
-  settings: "Site settings (except the URL), languages, shop settings, robots.txt",
-  code: "Custom CSS, JS and HTML on every page",
-  catalog: "Products, categories, staff",
-  booking: "Calendars, availability, booking settings",
-};
 
 const EXPIRY_OPTIONS = [
   { label: "Never", value: "never" },
@@ -371,7 +363,7 @@ function CreateTokenForm({ onCreated }: { onCreated: (t: CreatedAgentToken) => v
               <input type="checkbox" className="mt-1" checked={scopes.includes(s)} onChange={() => toggle(s)} />
               <span>
                 <span className="font-medium">{s}</span>
-                <span className="block text-xs text-(--color-muted)">{SCOPE_HELP[s]}</span>
+                <span className="block text-xs text-(--color-muted)">{AGENT_SCOPE_HELP[s]}</span>
               </span>
             </label>
           ))}

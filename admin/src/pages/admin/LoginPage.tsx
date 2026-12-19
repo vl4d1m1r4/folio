@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
+import { adminRedirectTarget } from "../../utils/adminRedirect";
 
 export default function LoginPage() {
   const { login, completeTwoFactor } = useAuth();
@@ -29,8 +30,7 @@ export default function LoginPage() {
       } else {
         await completeTwoFactor(code);
       }
-      const redirect = searchParams.get("redirect");
-      navigate(redirect && redirect.startsWith("/admin") ? redirect : "/admin");
+      navigate(adminRedirectTarget(searchParams.get("redirect")));
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Login failed";
       if (step === "code" && msg === "login expired, sign in again") {

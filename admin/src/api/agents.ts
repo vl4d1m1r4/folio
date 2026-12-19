@@ -13,6 +13,16 @@ export const AGENT_SCOPES = [
 ] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
+/** What each scope lets an agent change, in plain language. */
+export const AGENT_SCOPE_HELP: Record<AgentScope, string> = {
+  content: "Pages, articles, media uploads, UI strings",
+  design: "Theme, header, footer and layout blocks, navigation, block patterns",
+  settings: "Site settings (except the URL), languages, shop settings, robots.txt",
+  code: "Custom CSS, JS and HTML on every page",
+  catalog: "Products, categories, staff",
+  booking: "Calendars, availability, booking settings",
+};
+
 export interface AgentConnection {
   /** Empty when the site URL is not configured (oauth_ready false). */
   mcp_url: string;
@@ -97,6 +107,36 @@ export interface AgentSettings {
   retention_days: number;
 }
 
+/** GET /admin/oauth/authorize-info: what the consent page shows. */
+export interface OAuthAuthorizeInfo {
+  client_name: string;
+  /** host[:port] of the client's redirect_uri. */
+  redirect_host: string;
+  requested_scopes: AgentScope[];
+}
+
+/**
+ * A rejected authorization request (400). `redirect_to` is present only when
+ * the client is trusted and may be sent the error; without it the client or
+ * its redirect URI is unknown and the browser must stay here.
+ */
+export interface OAuthErrorBody {
+  error: string;
+  error_description?: string;
+  redirect_to?: string;
+}
+
+/** The OAuth query parameters the consent decision echoes back. */
+const OAUTH_DECISION_PARAMS = [
+  "client_id",
+  "redirect_uri",
+  "state",
+  "code_challenge",
+  "code_challenge_method",
+  "scope",
+  "resource",
+] as const;
+
 const auth = { auth: true } as const;
 
 export const agentsApi = {
@@ -128,6 +168,24 @@ export const agentsApi = {
       { ...auth, method: "POST" },
     ),
 
+  /** `search` is the consent page's query string, passed on unchanged. */
+  oauthAuthorizeInfo: (search: string) =>
+    request<OAuthAuthorizeInfo>(
+      `/admin/oauth/authorize-info${search.startsWith("?") ? search : `?${search}`}`,
+      auth,
+    ),
+  /** Approve (with the scopes kept) or deny; the answer is where to send the browser. */
+  oauthDecide: (search: string, approve: boolean, scopes: AgentScope[]) => {
+    const q = new URLSearchParams(search);
+    const body: Record<string, unknown> = { approve, scopes };
+    for (const p of OAUTH_DECISION_PARAMS) body[p] = q.get(p) ?? "";
+    return request<{ redirect_to: string }>("/admin/oauth/authorize", {
+      ...auth,
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
   getSettings: () => request<AgentSettings>("/admin/agents/settings", auth),
   putSettings: (b: AgentSettings) =>
     request<AgentSettings>("/admin/agents/settings", {
@@ -143,3 +201,5 @@ export const AGENT_TOKENS_KEY = [...AGENTS_KEY, "tokens"] as const;
 export const AGENT_GRANTS_KEY = [...AGENTS_KEY, "grants"] as const;
 export const AGENT_CHANGE_SETS_KEY = [...AGENTS_KEY, "change-sets"] as const;
 export const AGENT_SETTINGS_KEY = [...AGENTS_KEY, "settings"] as const;
+export const oauthAuthorizeInfoKey = (search: string) =>
+  [...AGENTS_KEY, "oauth-authorize-info", search] as const;
