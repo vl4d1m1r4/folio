@@ -5,6 +5,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { adminApi } from "../api/client";
 import { applyThemeToDocument } from "../utils/theme";
 import { useShopConfig } from "../components/admin/shopShared";
+import { useSiteIdentity } from "../hooks/useSiteIdentity";
 
 /** Fetches the saved theme from the DB and applies it to the document on mount. */
 function useThemeSync() {
@@ -211,6 +212,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   useThemeSync();
+  const brand = useSiteIdentity();
   const navLinks = useNavLinks();
 
   // Close the mobile menu on route change (covers browser back/forward too)
@@ -282,7 +284,7 @@ export default function AdminLayout() {
           </svg>
         </button>
         <Link to="/admin" className="font-bold tracking-tight">
-          Blog Admin
+          {brand}
         </Link>
         <span className="ml-auto text-sm text-white/70 truncate">
           {currentPageLabel(location.pathname, navLinks)}
@@ -307,7 +309,7 @@ export default function AdminLayout() {
           >
             <div className="h-14 flex items-center justify-between px-4 border-b border-white/10">
               <span className="font-bold text-lg tracking-tight">
-                Blog Admin
+                {brand}
               </span>
               <button
                 type="button"
@@ -346,7 +348,7 @@ export default function AdminLayout() {
       >
         <div className="h-16 flex items-center px-4 border-b border-white/10">
           <Link to="/admin" className="font-bold text-lg tracking-tight">
-            Blog Admin
+            {brand}
           </Link>
         </div>
 
