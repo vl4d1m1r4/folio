@@ -21,8 +21,9 @@ Send it with `update_settings()`. Then:
   It works only when the shop service runs (`get_site_overview()` reports
   `commerce_enabled`) and the owner has turned on a payment method; see
   `get_guide("secrets")`.
-- `currency` is an ISO code in capitals. Changing it later re-sends the whole
-  catalog to the shop service.
+- `currency` is an ISO code in capitals, and it is required: on a new site
+  `shop` is empty, so the first patch must include it. Changing it later
+  re-sends the whole catalog to the shop service.
 - `owner_email` receives new-order emails (else `site.contactEmail`).
 
 ## The model
