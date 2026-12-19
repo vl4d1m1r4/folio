@@ -13,6 +13,7 @@ import {
   AlignRightIcon,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
+import { LinkField } from "../LinkField";
 import { translatedField, usesTranslations } from "./blockText";
 import type { BuilderMode, SharedFields } from "./blockText";
 
@@ -124,12 +125,12 @@ export function ButtonInspector({
                 URL
                 {href.hint && <span className="ml-1">{href.hint}</span>}
               </p>
-              <input
-                type="text"
+              <LinkField
                 value={href.value}
-                onChange={(e) => shared.onChange("href", e.target.value)}
+                onChange={(v) => shared.onChange("href", v)}
                 placeholder={href.placeholder ?? "https://... or #section"}
-                className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
+                lang={activeLang}
+                aria-label="Button link"
               />
             </div>
           )}

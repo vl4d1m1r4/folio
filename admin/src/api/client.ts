@@ -285,8 +285,12 @@ export const adminApi = {
   getTags: () => request<string[]>("/admin/tags", { auth: true }),
 
   // Media
-  listMedia: (page = 1) =>
-    request<PaginatedMediaFiles>(`/admin/media?page=${page}`, { auth: true }),
+  /** q: keep files whose original or stored file name contains it. */
+  listMedia: (page = 1, q = "") =>
+    request<PaginatedMediaFiles>(
+      `/admin/media?page=${page}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+      { auth: true },
+    ),
   uploadMedia: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);

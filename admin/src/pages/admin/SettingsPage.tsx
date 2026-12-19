@@ -7,6 +7,7 @@ import {
 } from "../../components/admin/shopShared";
 import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
+import { LinkField } from "../../components/admin/LinkField";
 import SiteUrlAgentNote from "../../components/admin/SiteUrlAgentNote";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
@@ -917,7 +918,7 @@ function LinkTargetFields({
       >
         <option value="builtin">Built-in page</option>
         <option value="page">Custom page</option>
-        <option value="external">External URL</option>
+        <option value="external">URL or link</option>
         <option value="group">Group (label only)</option>
       </select>
 
@@ -973,12 +974,16 @@ function LinkTargetFields({
         </select>
       )}
       {link.type === "external" && (
-        <input
-          type="url"
-          placeholder="https://…"
+        // A URL (opens in a new tab), or a picked article, product, page or
+        // file: a reference (folio:article/7) opens in the same tab, in the
+        // visitor's language.
+        <LinkField
           value={link.url}
-          onChange={(e) => onUpdate({ url: e.target.value })}
-          className={`${sizeClass} px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)`}
+          onChange={(url) => onUpdate({ url })}
+          placeholder="https://… or pick"
+          className={sizeClass}
+          inputClassName="w-full min-w-0 px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)"
+          aria-label="Link"
         />
       )}
     </>

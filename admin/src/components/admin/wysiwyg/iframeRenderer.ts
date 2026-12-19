@@ -10,6 +10,7 @@ import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
 import { buttonHref, durationText } from "../../../utils/productLinks";
+import { canvasHref } from "../../../utils/linkRefs";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -2150,10 +2151,9 @@ function buttonToHtml(
   const label = (translatedField(block, mode, lang, "label") as string) || "Button";
   // As button.njk: "Link to this product" inside a product context.
   // The link can differ per language, as the site merges translations[lang].
-  const href = buttonHref(
-    translatedConfig(block, mode, lang, ["href"]),
-    productCtx,
-    lang,
+  // A reference (folio:page/3) shows as "#": links don't navigate here.
+  const href = canvasHref(
+    buttonHref(translatedConfig(block, mode, lang, ["href"]), productCtx, lang),
   );
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
@@ -2252,7 +2252,7 @@ function imageToHtml(
   const c = translatedConfig(block, mode, activeLang, ["alt", "linkUrl"]);
   const src = (c.src as string) || "";
   const alt = escAttr((c.alt as string) || "");
-  const linkUrl = (c.linkUrl as string) || "";
+  const linkUrl = canvasHref((c.linkUrl as string) || "");
   const objectFit = (c.objectFit as string) || "cover";
   const borderRadius = (c.borderRadius as number) || 0;
   const width = (c.width as string) || "w-full";
