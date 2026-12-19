@@ -88,7 +88,7 @@ func (r *quotaReservation) Release() {
 	r.q.mu.Unlock()
 }
 
-// Invalidate forces the next Allows to re-measure.
+// Invalidate forces the next Reserve to re-measure.
 func (q *storageQuota) Invalidate() {
 	q.mu.Lock()
 	q.valid = false

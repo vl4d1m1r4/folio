@@ -36,13 +36,14 @@ const (
 	shopBodyLimit = 64 << 10
 )
 
-// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (body limited
-// to shopBodyLimit first, then sameOrigin on writes), POST /shop/api/cart/items with cartLimit as well (each add can
-// create a cart row), POST /shop/api/booking/hold likewise (a hold can
-// create a cart), POST /shop/api/checkout with checkoutGuards as well,
-// and /shop/* on the admin group, which must already apply sameOrigin and
-// the JWT check. open (ShopOpen) runs first on every public route. A nil
-// open, sameOrigin or cartLimit is skipped (tests).
+// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (body
+// limited to shopBodyLimit first, then sameOrigin on writes),
+// POST /shop/api/cart/items with cartLimit as well (each add can create a
+// cart row), POST /shop/api/booking/hold likewise (a hold can create a
+// cart), POST /shop/api/checkout with checkoutGuards as well, and /shop/* on
+// the admin group, which must already apply sameOrigin and the JWT check.
+// open (ShopOpen) runs first on every public route. A nil open, sameOrigin
+// or cartLimit is skipped (tests).
 func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
 	open, sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
 	limit := bufferBody(shopBodyLimit)
