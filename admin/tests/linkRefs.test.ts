@@ -4,6 +4,8 @@ import {
   canvasHref,
   filterByTitle,
   isLinkRef,
+  isUnpublished,
+  linkFieldView,
   makeLinkRef,
   parseLinkRef,
   titleFor,
@@ -54,4 +56,21 @@ test("titleFor and filterByTitle", () => {
   assert.deepEqual(filterByTitle(items, "ABOUT"), [{ title: "About us" }]);
   assert.deepEqual(filterByTitle(items, "за"), [{ title: "За нас" }]);
   assert.equal(filterByTitle(items, "  ").length, 3);
+});
+
+test("linkFieldView: chips only when not editing", () => {
+  assert.equal(linkFieldView("folio:page/1", false), "ref");
+  assert.equal(linkFieldView("folio:page/1", true), "text");
+  assert.equal(linkFieldView("/uploads/a.pdf", false), "file");
+  assert.equal(linkFieldView("folio:pag", false), "text");
+  assert.equal(linkFieldView("https://x.test/", false), "text");
+});
+
+test("isUnpublished: pages by flag, articles and products by date", () => {
+  const now = new Date("2026-06-01T00:00:00Z");
+  assert.equal(isUnpublished({ is_published: false }, now), true);
+  assert.equal(isUnpublished({ is_published: true }, now), false);
+  assert.equal(isUnpublished({ published_at: null }, now), true);
+  assert.equal(isUnpublished({ published_at: "2026-01-01T00:00:00Z" }, now), false);
+  assert.equal(isUnpublished({ published_at: "2027-01-01T00:00:00Z" }, now), true);
 });

@@ -93,3 +93,30 @@ test("nav links resolve references and drop dangling ones", () => {
   assert.match(sub, /href="\/mk\/za-nas\/"/);
   assert.doesNotMatch(sub, /folio:/);
 });
+
+test("a hostile reference fragment is escaped everywhere", () => {
+  const evil = 'folio:page/3#"><script>alert(1)</script>';
+  const outputs = [
+    render("button.njk", { label: "Go", href: evil }),
+    render("image.njk", { src: "/uploads/a.webp", alt: "A", linkUrl: evil }),
+    render("hero.njk", { cta_url: evil }),
+    render("cta-band.njk", { cta_url: evil }),
+    env.render("partials/blocks/nav-links.njk", {
+      ...data, lang: "en", block: { config: {} }, collections: { all: [] },
+      nav: { byLang: { en: [{ type: "external", label: "X", url: evil, order: 0 }] } },
+    }),
+  ];
+  for (const html of outputs) {
+    assert.doesNotMatch(html, /<script>/);
+    assert.match(html, /href="\/en\/about\/#&quot;&gt;&lt;script&gt;/);
+  }
+});
+
+test("linkData is shared by contexts that share the build's arrays", async () => {
+  const { linkData } = await import("./linkFilters.js");
+  const items = [];
+  const a = linkData({ pages: { items, byLang: {} } });
+  const b = linkData({ pages: { items, byLang: {} } }); // a per-template copy
+  assert.strictEqual(a, b);
+  assert.notStrictEqual(a, linkData({ pages: { items: [], byLang: {} } }));
+});

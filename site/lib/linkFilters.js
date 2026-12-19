@@ -7,10 +7,16 @@ import { navItems, navLinks } from "./navTree.js";
 
 const dataCache = new WeakMap();
 
-/** The link data of a template context; one object per build, so lib/links.js caches its index. */
+/**
+ * The link data of a template context. Eleventy deep-copies plain objects
+ * into each template's data but shares arrays, so the cache is keyed on the
+ * pagination arrays (pages.items, …): one data object, and so one lib/links.js
+ * index, per build rather than per template.
+ */
 export function linkData(ctx) {
   const c = ctx || {};
-  const key = [c.pages, c.articles, c.products].find((v) => v && typeof v === "object");
+  const key = [c.pages && c.pages.items, c.articles && c.articles.pages, c.products && c.products.pages, c.config && c.config.languages]
+    .find((v) => Array.isArray(v));
   if (key && dataCache.has(key)) return dataCache.get(key);
   const d = {
     pages: c.pages,

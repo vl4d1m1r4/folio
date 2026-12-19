@@ -109,3 +109,15 @@ test("sharedFieldView: what the input shows", () => {
     hint: undefined,
   });
 });
+
+test("translatedField: an empty link override falls back to the shared link", () => {
+  const block = {
+    config: { cta_url: "folio:page/1", href: "/x/", linkUrl: "/a/", label: "Shared" },
+    translations: { en: { cta_url: "", href: "", linkUrl: "", label: "" } },
+  };
+  assert.equal(translatedField(block, "home", "en", "cta_url"), "folio:page/1");
+  assert.equal(translatedField(block, "home", "en", "href"), "/x/");
+  assert.equal(translatedConfig(block, "home", "en", ["linkUrl"]).linkUrl, "/a/");
+  // Text stays an override even when empty.
+  assert.equal(translatedField(block, "home", "en", "label"), "");
+});

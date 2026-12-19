@@ -73,3 +73,29 @@ export function filterByTitle<T extends { title: string }>(items: T[], query: st
   if (!q) return items;
   return items.filter((i) => i.title.toLocaleLowerCase().includes(q));
 }
+
+/**
+ * What LinkField shows for value: a chip for a reference or an /uploads link
+ * while the field is not being edited, else the text input. Half-typed text
+ * stays text until the field loses focus.
+ */
+export function linkFieldView(value: string, editing: boolean): "ref" | "file" | "text" {
+  if (editing) return "text";
+  if (parseLinkRef(value)) return "ref";
+  if (uploadFilename(value)) return "file";
+  return "text";
+}
+
+/**
+ * Whether an item is not on the site yet: a page that isn't published, an
+ * article or product without a publish date or with one in the future.
+ */
+export function isUnpublished(
+  item: { is_published?: boolean; published_at?: string | null },
+  now: Date = new Date(),
+): boolean {
+  if ("is_published" in item && item.is_published !== undefined) return !item.is_published;
+  if (!item.published_at) return true;
+  const t = Date.parse(item.published_at);
+  return Number.isFinite(t) && t > now.getTime();
+}

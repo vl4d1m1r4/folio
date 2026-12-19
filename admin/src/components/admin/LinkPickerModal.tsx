@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type { Paginated } from "../../api/types";
-import { filterByTitle, makeLinkRef, titleFor } from "../../utils/linkRefs";
+import { filterByTitle, isUnpublished, makeLinkRef, titleFor } from "../../utils/linkRefs";
 import type { LinkRefKind } from "../../utils/linkRefs";
 
 type Tab = LinkRefKind | "file";
@@ -87,16 +87,19 @@ export function LinkPickerModal({ lang, defaultLang, onPick, onClose }: Props) {
 
   const pages = useQuery({
     queryKey: ["admin", "link-picker", "pages"],
+    staleTime: 60_000,
     queryFn: () => fetchAll(adminApi.listPages),
     enabled: tab === "page",
   });
   const articles = useQuery({
     queryKey: ["admin", "link-picker", "articles"],
+    staleTime: 60_000,
     queryFn: () => fetchAll(adminApi.listArticles),
     enabled: tab === "article",
   });
   const products = useQuery({
     queryKey: ["admin", "link-picker", "products"],
+    staleTime: 60_000,
     queryFn: () => fetchAll((p, l) => adminApi.listProducts(p, l)),
     enabled: tab === "product" && catalog,
   });
@@ -104,6 +107,7 @@ export function LinkPickerModal({ lang, defaultLang, onPick, onClose }: Props) {
   const files = useQuery({
     queryKey: ["admin", "media", "link-picker", fileQuery, filePage],
     queryFn: () => adminApi.listMedia(filePage, fileQuery),
+    staleTime: 60_000,
     enabled: tab === "file",
   });
 
@@ -111,15 +115,15 @@ export function LinkPickerModal({ lang, defaultLang, onPick, onClose }: Props) {
   let loading = false;
   let failed = false;
   if (tab === "page") {
-    list = rows(pages.data ?? [], lang, defaultLang, (p) => !p.is_published, "Page");
+    list = rows(pages.data ?? [], lang, defaultLang, (p) => isUnpublished(p), "Page");
     loading = pages.isLoading;
     failed = pages.isError;
   } else if (tab === "article") {
-    list = rows(articles.data ?? [], lang, defaultLang, (a) => !a.published_at, "Article");
+    list = rows(articles.data ?? [], lang, defaultLang, (a) => isUnpublished(a), "Article");
     loading = articles.isLoading;
     failed = articles.isError;
   } else if (tab === "product") {
-    list = rows(products.data ?? [], lang, defaultLang, (p) => !p.published_at, "Product");
+    list = rows(products.data ?? [], lang, defaultLang, (p) => isUnpublished(p), "Product");
     loading = products.isLoading;
     failed = products.isError;
   }

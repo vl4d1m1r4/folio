@@ -14,6 +14,13 @@ export function usesTranslations(mode: BuilderMode): boolean {
 }
 
 /**
+ * Link fields: config holds the value every language shares and
+ * translations[lang] overrides it; an empty override counts as none.
+ * Mirrors sharedLinkKeys in backend/internal/api/handlers/public.go.
+ */
+export const SHARED_LINK_KEYS: ReadonlySet<string> = new Set(["href", "cta_url", "linkUrl"]);
+
+/**
  * A block's text field as the site shows it: the active language's
  * translation, falling back to `config` (the backend merges translations over
  * config the same way, and older layouts may only have the config value).
@@ -29,7 +36,8 @@ export function translatedField(
 ): unknown {
   if (usesTranslations(mode)) {
     const v = block.translations?.[lang]?.[key];
-    if (v !== undefined) return v;
+    // An empty link override is no override (as the backend merges it).
+    if (v !== undefined && !(SHARED_LINK_KEYS.has(key) && v === "")) return v;
   }
   return block.config[key];
 }

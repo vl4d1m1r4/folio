@@ -10,7 +10,7 @@ import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
 import { buttonHref, durationText } from "../../../utils/productLinks";
-import { canvasHref } from "../../../utils/linkRefs";
+import { canvasHref, isLinkRef } from "../../../utils/linkRefs";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -2511,8 +2511,9 @@ function subnavTreeHtml(
             ? `<button type="button" class="folio-subnav-link folio-subnav-toggle folio-hover-link cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
             : `<span class="folio-subnav-link" style="color:${color};${ts}">${text}</span>`;
         } else {
+          // As the site: a reference (folio:article/7) opens in the same tab.
           const ext =
-            l.type === "external"
+            l.type === "external" && !isLinkRef(l.url)
               ? ` target="_blank" rel="noopener noreferrer"`
               : "";
           head = `<a class="folio-subnav-link folio-hover-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;

@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { adminApi, ApiError } from "../../api/client";
 import {
+  isUnpublished,
+  linkFieldView,
   linkKindLabel,
   parseLinkRef,
   titleFor,
@@ -13,6 +15,8 @@ import { LinkPickerModal } from "./LinkPickerModal";
 interface LinkLabel {
   text: string;
   missing: boolean;
+  /** The target exists but is not published: the site renders no link yet. */
+  draft: boolean;
 }
 
 /**
@@ -33,7 +37,7 @@ export function useLinkLabel(value: string, lang: string, defaultLang: string): 
             : ref.kind === "article"
               ? await adminApi.getArticle(ref.id)
               : await adminApi.getProduct(ref.id);
-        return item.translations;
+        return { translations: item.translations, draft: isUnpublished(item) };
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;
@@ -51,15 +55,19 @@ export function useLinkLabel(value: string, lang: string, defaultLang: string): 
   });
   if (ref) {
     const kind = linkKindLabel(ref.kind);
-    if (target.isLoading) return { text: `${kind} #${ref.id}…`, missing: false };
-    if (target.isError) return { text: `${kind} #${ref.id}${ref.fragment}`, missing: false };
-    if (!target.data) return { text: `Missing ${kind.toLowerCase()} #${ref.id}`, missing: true };
-    const title = titleFor(target.data, lang, defaultLang) || `#${ref.id}`;
-    return { text: `${kind}: ${title}${ref.fragment ? ` ${ref.fragment}` : ""}`, missing: false };
+    if (target.isLoading) return { text: `${kind} #${ref.id}…`, missing: false, draft: false };
+    if (target.isError) return { text: `${kind} #${ref.id}${ref.fragment}`, missing: false, draft: false };
+    if (!target.data) return { text: `Missing ${kind.toLowerCase()} #${ref.id}`, missing: true, draft: false };
+    const title = titleFor(target.data.translations, lang, defaultLang) || `#${ref.id}`;
+    return {
+      text: `${kind}: ${title}${ref.fragment ? ` ${ref.fragment}` : ""}`,
+      missing: false,
+      draft: target.data.draft,
+    };
   }
   if (file) {
     const found = media.data?.items.find((m) => m.filename === file);
-    return { text: `File: ${found?.original_name || file}`, missing: false };
+    return { text: `File: ${found?.original_name || file}`, missing: false, draft: false };
   }
   return null;
 }
@@ -88,6 +96,8 @@ const smallButton =
  * picked with "Pick…". A picked page, article or product is stored as a
  * reference (folio:page/3) that the site resolves per language and shown as
  * a chip ("Page: About us"); a picked file as its /uploads URL ("File: …").
+ * Typed text stays text until the field loses focus; clicking the chip
+ * edits its text form, e.g. to add an anchor (folio:page/3#team).
  */
 export function LinkField({
   value,
@@ -99,56 +109,82 @@ export function LinkField({
   "aria-label": ariaLabel,
 }: LinkFieldProps) {
   const [picking, setPicking] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const focusNext = useRef(false);
+  useEffect(() => {
+    if (editing && focusNext.current) {
+      focusNext.current = false;
+      inputRef.current?.focus();
+    }
+  }, [editing]);
   const { data: languages = [] } = useQuery({
     queryKey: ["languages"],
     queryFn: adminApi.getLanguages,
   });
   const defaultLang = languages.find((l) => l.default)?.code ?? languages[0]?.code ?? "en";
   const showLang = lang || defaultLang;
-  const chip = useLinkLabel(value, showLang, defaultLang);
+  const view = linkFieldView(value, editing);
+  const label = useLinkLabel(view === "text" ? "" : value, showLang, defaultLang);
+  const chip = view === "text" ? null : label;
   const shared = useLinkLabel(value ? "" : (placeholder ?? ""), showLang, defaultLang);
 
   return (
-    <div className={`flex items-center gap-1.5 min-w-0 ${className}`}>
-      {chip ? (
-        <span
-          title={value}
-          className={`flex-1 min-w-0 truncate px-2 py-1.5 border rounded text-sm ${
-            chip.missing
-              ? "border-(--color-warning) text-(--color-warning)"
-              : "border-(--color-border) bg-(--color-bg-surface)"
-          }`}
-        >
-          {chip.text}
-        </span>
-      ) : (
-        <input
-          type="text"
-          value={value}
-          aria-label={ariaLabel}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={shared ? shared.text : placeholder}
-          className={inputClassName}
-        />
-      )}
-      <button
-        type="button"
-        onClick={() => setPicking(true)}
-        className={smallButton}
-        title="Link to a page, article, product or file"
-      >
-        {chip ? "Change" : "Pick…"}
-      </button>
-      {chip && (
+    <div className={`min-w-0 ${className}`}>
+      <div className="flex items-center gap-1.5 min-w-0">
+        {chip ? (
+          <button
+            type="button"
+            title={`${value} — click to edit`}
+            onClick={() => {
+              focusNext.current = true;
+              setEditing(true);
+            }}
+            className={`flex-1 min-w-0 truncate text-left px-2 py-1.5 border rounded text-sm ${
+              chip.missing || chip.draft
+                ? "border-(--color-warning) text-(--color-warning)"
+                : "border-(--color-border) bg-(--color-bg-surface)"
+            }`}
+          >
+            {chip.text}
+          </button>
+        ) : (
+          <input
+            ref={inputRef}
+            type="text"
+            value={value}
+            aria-label={ariaLabel}
+            onFocus={() => setEditing(true)}
+            onBlur={() => setEditing(false)}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={shared ? shared.text : placeholder}
+            className={inputClassName}
+          />
+        )}
         <button
           type="button"
-          onClick={() => onChange("")}
-          className={`${smallButton} text-(--color-muted)`}
-          aria-label="Clear link"
-          title="Clear link"
+          onClick={() => setPicking(true)}
+          className={smallButton}
+          title="Link to a page, article, product or file"
         >
-          ×
+          {chip ? "Change" : "Pick…"}
         </button>
+        {chip && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            className={`${smallButton} text-(--color-muted)`}
+            aria-label="Clear link"
+            title="Clear link"
+          >
+            ×
+          </button>
+        )}
+      </div>
+      {chip?.draft && (
+        <p className="text-[11px] mt-1 text-(--color-warning)">
+          Draft — not linked until published
+        </p>
       )}
       {picking && (
         <LinkPickerModal
@@ -156,6 +192,7 @@ export function LinkField({
           defaultLang={defaultLang}
           onPick={(v) => {
             onChange(v);
+            setEditing(false);
             setPicking(false);
           }}
           onClose={() => setPicking(false)}
