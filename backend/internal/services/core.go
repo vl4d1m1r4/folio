@@ -89,6 +89,9 @@ type CoreConfig struct {
 	Builds          *builds.Manager
 	UploadDir       string
 	CommerceEnabled bool
+	// AfterShopSave resyncs the commerce catalog after a settings write that
+	// changed the shop currency or the languages; nil when commerce is off.
+	AfterShopSave func(ctx context.Context) error
 }
 
 // Core holds what every service shares: the repository, block schemas,
@@ -99,6 +102,7 @@ type Core struct {
 	builds          *builds.Manager
 	uploadDir       string
 	commerceEnabled bool
+	afterShopSave   func(ctx context.Context) error
 	// entities is filled by register during construction and only read
 	// afterwards, so it needs no lock.
 	entities map[changes.EntityType]entityKind
@@ -111,10 +115,12 @@ func NewCore(cfg CoreConfig) *Core {
 		builds:          cfg.Builds,
 		uploadDir:       cfg.UploadDir,
 		commerceEnabled: cfg.CommerceEnabled,
+		afterShopSave:   cfg.AfterShopSave,
 		entities:        map[changes.EntityType]entityKind{},
 	}
 	c.registerPages()
 	c.registerArticles()
+	c.registerSettings()
 	return c
 }
 

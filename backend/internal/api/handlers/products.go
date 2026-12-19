@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,10 +103,7 @@ func ShopOpen(repo *models.Repository) echo.MiddlewareFunc {
 	}
 }
 
-// currencyRe matches an ISO 4217 code as stored (uppercase).
-var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
-
-func validCurrency(code string) bool { return currencyRe.MatchString(code) }
+func validCurrency(code string) bool { return services.ValidCurrency(code) }
 
 // rebuildAndWait runs a rebuild and returns a warning message if it failed.
 func (h *ProductsHandler) rebuildAndWait() string {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -969,23 +970,38 @@ func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
-// blockPatternsKey holds the editor's saved block patterns. They are editor
-// data, saved mid-edit, so they must not make a builder's save stale.
-const blockPatternsKey = "block_patterns"
+// settingsStampExcluded are the settings keys that don't count towards the
+// global settings stamp: block_patterns is editor data saved mid-edit, and
+// agent_retention_days is set from Settings → Agents. Neither may make a
+// builder's or the settings page's save stale.
+var settingsStampExcluded = []string{"block_patterns", "agent_retention_days"}
 
-// GetSettingsMaxUpdatedAt returns MAX(updated_at) across all site_settings rows
-// (except block_patterns) as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
+// settingsMaxUpdatedAtQuery reads the global settings stamp; its arguments
+// are settingsStampExcluded.
+var settingsMaxUpdatedAtQuery = `SELECT MAX(updated_at) FROM site_settings WHERE key NOT IN (?` +
+	strings.Repeat(", ?", len(settingsStampExcluded)-1) + `)`
+
+func settingsStampArgs() []any {
+	args := make([]any, len(settingsStampExcluded))
+	for i, k := range settingsStampExcluded {
+		args[i] = k
+	}
+	return args
+}
+
+// GetSettingsMaxUpdatedAt returns MAX(updated_at) across the site_settings rows
+// (except settingsStampExcluded) as a datetime string ("2006-01-02 15:04:05"). Returns "" if there are none.
 func (r *Repository) GetSettingsMaxUpdatedAt(ctx context.Context) (string, error) {
 	var ns sql.NullString
-	err := r.q.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns)
+	err := r.q.QueryRowContext(ctx, settingsMaxUpdatedAtQuery, settingsStampArgs()...).Scan(&ns)
 	if err != nil {
 		return "", err
 	}
 	return ns.String, nil
 }
 
-// SetSettingIfFresh upserts a settings key only when MAX(updated_at) in site_settings
-// equals knownUpdatedAt, or when knownUpdatedAt is "" (first-ever write for any key).
+// SetSettingIfFresh upserts a settings key only when the global settings stamp
+// (see GetSettingsMaxUpdatedAt) equals knownUpdatedAt, or when knownUpdatedAt is "" (first-ever write for any key).
 // Returns ErrStaleWrite when the check fails.
 func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpdatedAt string) error {
 	return r.InTx(ctx, func(t *Repository) error {
@@ -993,7 +1009,7 @@ func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpd
 
 		if knownUpdatedAt != "" {
 			var ns sql.NullString
-			if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns); err != nil {
+			if err := tx.QueryRowContext(ctx, settingsMaxUpdatedAtQuery, settingsStampArgs()...).Scan(&ns); err != nil {
 				return err
 			}
 			if ns.String != knownUpdatedAt {

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/shop",
+  "title": "Shop",
+  "description": "Shop switches and defaults (Settings → Shop and Shop settings). Changing the currency or the languages resyncs the commerce catalog.",
+  "type": "object",
+  "required": ["currency"],
+  "properties": {
+    "catalog_enabled": { "type": "boolean", "description": "Show products on the site." },
+    "selling_enabled": {
+      "type": "boolean",
+      "description": "Sell online: cart, checkout and orders. Needs the catalog and the commerce service."
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$",
+      "description": "ISO 4217 code in upper case, e.g. EUR or MKD."
+    },
+    "default_vat_rate_bp": {
+      "type": "integer",
+      "description": "Default VAT rate in basis points (1800 = 18%)."
+    },
+    "owner_email": {
+      "type": "string",
+      "description": "Receives new-order emails; empty falls back to the site's contact email."
+    }
+  }
+}

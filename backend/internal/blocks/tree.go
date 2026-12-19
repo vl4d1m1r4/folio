@@ -213,6 +213,12 @@ func mapOrNil(m map[string]any) any {
 	return m
 }
 
+// MergePatch returns patch applied to a copy of target as an RFC 7386 JSON
+// merge patch: objects merge, a null member deletes, anything else replaces.
+func MergePatch(target, patch any) any {
+	return mergePatch(cloneValue(target), patch)
+}
+
 // mergePatch applies an RFC 7386 JSON merge patch to target, reusing target's
 // maps (callers pass a copy).
 func mergePatch(target, patch any) any {

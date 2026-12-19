@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/site",
+  "title": "Site",
+  "description": "Site identity (Settings → General). The site templates read the stored object as is, so keys beyond the listed ones are kept.",
+  "type": "object",
+  "properties": {
+    "name": { "type": "string", "description": "Site name, used in titles, the header and emails." },
+    "tagline": { "type": "string", "description": "Short line under the site name." },
+    "url": {
+      "type": "string",
+      "description": "Canonical site URL. Agents can't change it: set it in the admin (Settings → General) or with SITE_URL."
+    },
+    "bookingUrl": { "type": "string", "description": "Link of the call-to-action band buttons; empty hides them." },
+    "contactEmail": { "type": "string", "description": "Receives contact form submissions." },
+    "tags": {
+      "type": ["array", "null"],
+      "items": { "type": "string" },
+      "description": "Article tags the editor offers."
+    },
+    "favicon": { "type": "string", "description": "Favicon URL, usually /uploads/<file>; empty for none." },
+    "logo": { "type": "string", "description": "Logo URL, usually /uploads/<file>; empty for none." },
+    "description": { "type": "string", "description": "Default meta description." },
+    "goatcounterUrl": { "type": "string", "description": "GoatCounter endpoint; empty disables analytics." },
+    "ctaBandText": { "type": "string", "description": "Text of the built-in call-to-action band." },
+    "social": {
+      "type": ["object", "null"],
+      "description": "Legacy social profile URLs; social_links is what the blocks use.",
+      "properties": {
+        "twitter": { "type": "string" },
+        "linkedin": { "type": "string" },
+        "github": { "type": "string" }
+      }
+    }
+  }
+}

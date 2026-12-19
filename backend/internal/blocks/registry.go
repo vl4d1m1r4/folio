@@ -56,13 +56,17 @@ type TypeInfo struct {
 }
 
 const (
-	commonID   = "folio:common"
-	envelopeID = "folio:envelope"
-	typeIDBase = "folio:block/"
+	commonID      = "folio:common"
+	envelopeID    = "folio:envelope"
+	typeIDBase    = "folio:block/"
+	settingIDBase = "folio:setting/"
 )
 
-//go:embed schemas/*.json
+//go:embed schemas/*.json schemas/settings/*.json
 var schemaFS embed.FS
+
+// settingAliases maps settings keys that share another key's schema.
+var settingAliases = map[string]string{"footer_links": "nav_links"}
 
 // typeEntry is one loaded block type.
 type typeEntry struct {
@@ -82,9 +86,10 @@ type typeEntry struct {
 
 type translatableLoc struct{ key, loc string }
 
-// Registry holds the compiled block schemas.
+// Registry holds the compiled block schemas and the settings schemas.
 type Registry struct {
-	types map[string]*typeEntry
+	types    map[string]*typeEntry
+	settings map[string]*jsonschema.Schema
 }
 
 var defaultRegistry = sync.OnceValue(func() *Registry {
@@ -116,8 +121,9 @@ type schemaMeta struct {
 }
 
 // LoadFS loads schemas/_common.json, schemas/_envelope.json and every other
-// top-level schemas/*.json as a block type named after the file. Nothing in
-// subdirectories (such as schemas/settings/) is read.
+// top-level schemas/*.json as a block type named after the file, and every
+// schemas/settings/*.json, separately, as the shape of the settings key named
+// after the file (see ValidateSetting).
 func LoadFS(fsys fs.FS) (*Registry, error) {
 	common, err := readDoc(fsys, "schemas/_common.json", commonID)
 	if err != nil {
@@ -150,6 +156,9 @@ func LoadFS(fsys fs.FS) (*Registry, error) {
 	}
 
 	r := &Registry{types: map[string]*typeEntry{}}
+	if r.settings, err = loadSettings(fsys); err != nil {
+		return nil, err
+	}
 	for _, f := range files {
 		base := strings.TrimSuffix(path.Base(f), ".json")
 		if strings.HasPrefix(base, "_") {
@@ -180,6 +189,67 @@ func LoadFS(fsys fs.FS) (*Registry, error) {
 		}
 	}
 	return r, nil
+}
+
+// loadSettings compiles every schemas/settings/*.json with its own compiler,
+// so settings schemas can't reach the block schemas or the reverse.
+func loadSettings(fsys fs.FS) (map[string]*jsonschema.Schema, error) {
+	files, err := fs.Glob(fsys, "schemas/settings/*.json")
+	if err != nil {
+		return nil, err
+	}
+	c := newCompiler()
+	keys := make([]string, 0, len(files))
+	for _, f := range files {
+		key := strings.TrimSuffix(path.Base(f), ".json")
+		raw, err := readDoc(fsys, f, settingIDBase+key)
+		if err != nil {
+			return nil, err
+		}
+		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		if err := c.AddResource(settingIDBase+key, doc); err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		keys = append(keys, key)
+	}
+	out := make(map[string]*jsonschema.Schema, len(keys))
+	for _, key := range keys {
+		s, err := c.Compile(settingIDBase + key)
+		if err != nil {
+			return nil, fmt.Errorf("setting %s: %w", key, err)
+		}
+		out[key] = s
+	}
+	return out, nil
+}
+
+// settingName returns the schema name of a settings key.
+func settingName(key string) string {
+	if alias, ok := settingAliases[key]; ok {
+		return alias
+	}
+	return key
+}
+
+// ValidateSetting checks a settings value against the schema of its key, as
+// agents must write it. Issues come back as a *ValidationError with paths
+// such as theme.colors.accent. A key without a schema is an error.
+func (r *Registry) ValidateSetting(key string, value []byte) error {
+	s, ok := r.settings[settingName(key)]
+	if !ok {
+		return fmt.Errorf("no schema for setting %q", key)
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(value))
+	if err != nil {
+		return &ValidationError{Issues: []Issue{{key, "invalid JSON: " + err.Error()}}}
+	}
+	if issues := schemaIssues(s.Validate(inst), inst, key); len(issues) > 0 {
+		return &ValidationError{Issues: issues}
+	}
+	return nil
 }
 
 func newCompiler() *jsonschema.Compiler {

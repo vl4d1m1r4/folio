@@ -11,6 +11,7 @@ import (
 	"folio/internal/commerce"
 	"folio/internal/config"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
@@ -29,7 +30,7 @@ func (h *ProductsHandler) SetCatalogSyncer(s catalogSyncer) { h.syncer = s }
 
 // syncFailedMessage is the 502 text for a Folio write whose commerce push failed.
 func syncFailedMessage(err error) string {
-	return "Saved, but the shop could not be updated: " + err.Error() + ". Run Resync catalog in Shop settings."
+	return services.SyncFailedMessage(err)
 }
 
 // deleteSyncFailedMessage is the 502 text for a delete whose commerce push failed.

@@ -128,3 +128,48 @@ func TestBlockFloatOrderRejected(t *testing.T) {
 		t.Fatalf("order 2.0: %+v %v", b, err)
 	}
 }
+
+func TestValidateSetting(t *testing.T) {
+	r := testRegistry(t)
+	if err := r.ValidateSetting("demo-setting", []byte(`{"title":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
+	err := r.ValidateSetting("demo-setting", []byte(`{"title":1}`))
+	if err == nil || err.Error() != "demo-setting.title: must be string, got number" {
+		t.Fatalf("err = %v", err)
+	}
+	if err := r.ValidateSetting("demo-box", []byte(`{}`)); err == nil {
+		t.Fatal("a block type is not a setting")
+	}
+}
+
+func TestEmbeddedSettingSchemas(t *testing.T) {
+	r := Default()
+	for _, key := range []string{"site", "theme", "languages", "nav_links", "footer_links", "social_links", "shop", "custom_code", "ui_strings", "robots_txt"} {
+		if _, ok := r.settings[settingName(key)]; !ok {
+			t.Errorf("no schema for %s", key)
+		}
+	}
+	// The seeded and bundled values must pass.
+	for _, f := range []string{"../../../theme.json", "../../../themes/default.json", "../../../themes/dark.json", "../../../themes/minimal.json", "../../../themes/warm.json"} {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.ValidateSetting("theme", raw); err != nil {
+			t.Errorf("%s: %v", f, err)
+		}
+	}
+	seeded := map[string]string{
+		"site":         `{"name":"My Blog","tagline":"Thoughts, ideas, and more.","url":"https://yourblog.com","bookingUrl":"","contactEmail":"","tags":null,"social":{}}`,
+		"nav_links":    `[{"type":"builtin","label":"Home","url":"/","order":0},{"type":"builtin","label":"Articles","url":"/articles/","order":1}]`,
+		"footer_links": `[{"type":"builtin","label":"Home","url":"/","order":0}]`,
+		"social_links": `null`,
+		"languages":    `[{"code":"en","label":"English","dir":"","default":true}]`,
+	}
+	for key, v := range seeded {
+		if err := r.ValidateSetting(key, []byte(v)); err != nil {
+			t.Errorf("seeded %s: %v", key, err)
+		}
+	}
+}

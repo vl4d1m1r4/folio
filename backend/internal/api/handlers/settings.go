@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 
@@ -17,59 +16,39 @@ import (
 // SettingsHandler handles reading and writing site settings.
 type SettingsHandler struct {
 	repo            *models.Repository
+	core            *services.Core
 	emailProvider   string
 	emailConfigured bool
 	emailSvc        services.EmailSender
-	// afterShopSave resyncs the commerce catalog after a save that changed
-	// the shop currency or the languages; nil when commerce is off.
-	afterShopSave func(ctx context.Context) error
 }
 
 // SetAfterShopSave sets the hook run after a save that changed the shop
-// currency or the languages.
-func (h *SettingsHandler) SetAfterShopSave(fn func(ctx context.Context) error) { h.afterShopSave = fn }
-
-// NewSettingsHandler creates a new SettingsHandler.
-func NewSettingsHandler(repo *models.Repository, emailProvider string, emailConfigured bool, emailSvc services.EmailSender) *SettingsHandler {
-	return &SettingsHandler{repo: repo, emailProvider: emailProvider, emailConfigured: emailConfigured, emailSvc: emailSvc}
+// currency or the languages, on the handler's service core.
+func (h *SettingsHandler) SetAfterShopSave(fn func(ctx context.Context) error) {
+	h.core.SetAfterShopSave(fn)
 }
+
+// NewSettingsHandler creates a new SettingsHandler with its own service core;
+// main.go replaces it with the shared one through SetCore.
+func NewSettingsHandler(repo *models.Repository, emailProvider string, emailConfigured bool, emailSvc services.EmailSender) *SettingsHandler {
+	return &SettingsHandler{
+		repo: repo, core: newDefaultCore(repo, ""),
+		emailProvider: emailProvider, emailConfigured: emailConfigured, emailSvc: emailSvc,
+	}
+}
+
+// SetCore makes the handler use the shared service core.
+func (h *SettingsHandler) SetCore(core *services.Core) { h.core = core }
 
 // settingsKeys is the canonical set of top-level settings keys.
-var settingsKeys = []string{
-	"site",
-	"theme",
-	"nav_links",
-	"footer_links",
-	"social_links",
-	"home_sections",
-	"header_sections",
-	"footer_sections",
-	"article_sections",
-	"languages",
-	"ui_strings",
-	"custom_code",
-	"block_patterns",
-	"shop",
-	"product_sections",
-	"product_card",
-	"robots_txt",
-}
+var settingsKeys = services.SettingsKeys
 
 // GetSettings — GET /api/v1/admin/settings
 // Returns a JSON object whose keys are settings keys and values are already-parsed JSON.
 func (h *SettingsHandler) GetSettings(c echo.Context) error {
-	all, err := h.repo.GetAllSettings(c.Request().Context())
+	result, stamp, err := h.core.GetSettings(c.Request().Context())
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load settings")
-	}
-
-	result := make(map[string]json.RawMessage, len(settingsKeys)+1)
-	for _, k := range settingsKeys {
-		if v, ok := all[k]; ok && v != "" {
-			result[k] = json.RawMessage(v)
-		} else {
-			result[k] = json.RawMessage("null")
-		}
+		return respondServiceError(c, err, "failed to load settings")
 	}
 
 	// Computed read-only field — not stored in DB.
@@ -81,10 +60,6 @@ func (h *SettingsHandler) GetSettings(c echo.Context) error {
 	result["email_status"] = json.RawMessage(esRaw)
 
 	// Global version stamp for optimistic concurrency.
-	stamp, err := h.repo.GetSettingsMaxUpdatedAt(c.Request().Context())
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load settings version")
-	}
 	if stamp != "" {
 		stampJSON, _ := json.Marshal(stamp)
 		result["settings_updated_at"] = json.RawMessage(stampJSON)
@@ -108,86 +83,17 @@ func (h *SettingsHandler) PutSettings(c echo.Context) error {
 		delete(raw, "settings_updated_at")
 	}
 
-	allowed := make(map[string]struct{}, len(settingsKeys))
-	for _, k := range settingsKeys {
-		allowed[k] = struct{}{}
+	warning, err := h.core.PutSettings(adminContext(c), raw, knownUpdatedAt)
+	if err != nil {
+		return respondServiceError(c, err, "failed to save settings")
 	}
-
-	// Validate before writing anything so a rejected request stores nothing.
-	if v, ok := raw["shop"]; ok && string(v) != "null" {
-		var shop struct {
-			Currency   string `json:"currency"`
-			OwnerEmail string `json:"owner_email"`
-		}
-		if err := json.Unmarshal(v, &shop); err != nil {
-			return respondError(c, http.StatusUnprocessableEntity, "invalid shop settings")
-		}
-		if !validCurrency(shop.Currency) {
-			return respondError(c, http.StatusUnprocessableEntity, "currency must be a 3-letter ISO code")
-		}
-		if shop.OwnerEmail != "" && !validEmailAddress(shop.OwnerEmail) {
-			return respondError(c, http.StatusUnprocessableEntity, "owner email is not a valid address")
-		}
+	if warning != "" {
+		return c.JSON(http.StatusOK, map[string]string{
+			"message":          "settings saved",
+			"commerce_warning": warning,
+		})
 	}
-
-	ctx := c.Request().Context()
-	var catalogBefore string
-	if h.afterShopSave != nil {
-		catalogBefore = h.catalogInputs(ctx)
-	}
-	for k, v := range raw {
-		if _, ok := allowed[k]; !ok {
-			continue
-		}
-		if err := h.repo.SetSettingIfFresh(ctx, k, string(v), knownUpdatedAt); err != nil {
-			if errors.Is(err, models.ErrStaleWrite) {
-				return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-			}
-			return respondError(c, http.StatusInternalServerError, "failed to save setting: "+k)
-		}
-		// After first successful write the stamp is consumed — remaining keys in
-		// this same request are written unconditionally (same save operation).
-		knownUpdatedAt = ""
-	}
-
-	// The commerce catalog depends on the currency and the languages (variant
-	// titles). Resync only when one of them changed; the settings are saved
-	// either way, so a failure is a warning, not an error.
-	if h.afterShopSave != nil && h.catalogInputs(ctx) != catalogBefore {
-		if err := h.afterShopSave(context.WithoutCancel(ctx)); err != nil {
-			return c.JSON(http.StatusOK, map[string]string{
-				"message":          "settings saved",
-				"commerce_warning": syncFailedMessage(err),
-			})
-		}
-	}
-
 	return msgResponse(c, http.StatusOK, "settings saved")
-}
-
-// catalogInputs returns the stored settings the commerce catalog depends on
-// (shop currency and languages) in a canonical form for comparison.
-func (h *SettingsHandler) catalogInputs(ctx context.Context) string {
-	currency := ""
-	if raw, err := h.repo.GetSetting(ctx, "shop"); err == nil && raw != "" {
-		var shop struct {
-			Currency string `json:"currency"`
-		}
-		if json.Unmarshal([]byte(raw), &shop) == nil {
-			currency = shop.Currency
-		}
-	}
-	langs := ""
-	if raw, err := h.repo.GetSetting(ctx, "languages"); err == nil && raw != "" {
-		var v any
-		if json.Unmarshal([]byte(raw), &v) == nil {
-			b, _ := json.Marshal(v) // re-encoded so formatting changes don't count
-			langs = string(b)
-		} else {
-			langs = raw
-		}
-	}
-	return currency + "\x00" + langs
 }
 
 // SendTestEmail — POST /api/v1/admin/settings/test-email
