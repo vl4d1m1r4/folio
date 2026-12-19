@@ -832,9 +832,10 @@ func (r *Repository) UnsubscribeByEmail(ctx context.Context, email string) (bool
 
 func (r *Repository) CreateMediaFile(ctx context.Context, m MediaFile) (int64, error) {
 	res, err := r.q.ExecContext(ctx,
-		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename, source_key)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes, m.Width, m.Height, m.ThumbFilename, m.OGFilename,
+		nullIfEmpty(m.SourceKey),
 	)
 	if err != nil {
 		return 0, err
@@ -878,7 +879,7 @@ func (r *Repository) UpdateMediaVariants(ctx context.Context, id int64, width, h
 	return err
 }
 
-const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename`
+const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename, COALESCE(source_key, '')`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -886,7 +887,7 @@ func scanMediaRow(row rowScanner) (MediaFile, error) {
 	var mf MediaFile
 	var ua string
 	err := row.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua,
-		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename)
+		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename, &mf.SourceKey)
 	if err != nil {
 		return mf, err
 	}
@@ -922,6 +923,77 @@ func (r *Repository) GetMediaFile(ctx context.Context, id int64) (*MediaFile, er
 func (r *Repository) DeleteMediaFile(ctx context.Context, id int64) error {
 	_, err := r.q.ExecContext(ctx, `DELETE FROM media_files WHERE id = ?`, id)
 	return err
+}
+
+// FindMediaBySource returns the upload recorded under source key key, or nil.
+func (r *Repository) FindMediaBySource(ctx context.Context, key string) (*MediaFile, error) {
+	mf, err := scanMediaRow(r.q.QueryRowContext(ctx,
+		`SELECT `+mediaCols+` FROM media_files WHERE source_key = ?`, key))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &mf, nil
+}
+
+// SearchMediaFiles lists the media whose original name contains query
+// (case-insensitive for ASCII), newest first, with the total match count.
+func (r *Repository) SearchMediaFiles(ctx context.Context, query string, limit, offset int) ([]MediaFile, int, error) {
+	pattern := "%" + likeEscaper.Replace(query) + "%"
+	var total int
+	if err := r.q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM media_files WHERE original_name LIKE ? ESCAPE '\'`, pattern).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.q.QueryContext(ctx, `
+		SELECT `+mediaCols+`
+		FROM media_files WHERE original_name LIKE ? ESCAPE '\'
+		ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
+		pattern, limit, offset,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	result, err := scanMediaRows(rows)
+	return result, total, err
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// mediaReferenceColumns are the text columns the site renders that can name
+// an upload, as "table.column".
+var mediaReferenceColumns = []string{
+	"site_settings.value",
+	"page_translations.sections",
+	"page_translations.body",
+	"article_translations.body",
+	"articles.cover_image_path",
+	"product_images.path",
+	"product_translations.description",
+	"product_translations.excerpt",
+	"staff.image",
+	"staff_translations.description",
+}
+
+// MediaReferenced reports whether any rendered content mentions filename
+// (settings, pages, articles, products, staff). Upload names are UUIDs, so
+// a substring match does not confuse files.
+func (r *Repository) MediaReferenced(ctx context.Context, filename string) (bool, error) {
+	if filename == "" {
+		return false, nil
+	}
+	parts := make([]string, 0, len(mediaReferenceColumns))
+	args := make([]any, 0, len(mediaReferenceColumns))
+	for _, tc := range mediaReferenceColumns {
+		table, col, _ := strings.Cut(tc, ".")
+		parts = append(parts, `EXISTS (SELECT 1 FROM `+table+` WHERE instr(`+col+`, ?) > 0)`)
+		args = append(args, filename)
+	}
+	var found bool
+	err := r.q.QueryRowContext(ctx, `SELECT `+strings.Join(parts, " OR "), args...).Scan(&found)
+	return found, err
 }
 
 // ── Site Settings ─────────────────────────────────────────────────────────────

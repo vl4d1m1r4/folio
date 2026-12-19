@@ -3,7 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"image"
 	"log"
 	"net/http"
 	"os"
@@ -28,28 +28,52 @@ type AdminHandler struct {
 	repo      *models.Repository
 	cfg       *config.Config
 	uploadDir string
-	// optimize converts the main upload (cwebp in production).
+	// optimize converts the main upload and webp encodes thumbnails (cwebp
+	// in production). The handler's default core calls through them, so
+	// tests can swap them; a shared core (SetCore) uses its own.
 	optimize imageOptimizer
-	// webp encodes generated thumbnails (cwebp in production).
-	webp media.WebPEncoder
-	// quota refuses uploads past the storage limit; nil means unlimited.
-	quota *storageQuota
-	core  *services.Core
+	webp     media.WebPEncoder
+	core     *services.Core
 }
 
-// SetStorageQuota enables the storage limit for media uploads.
-func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.quota = q }
+// imageOptimizer and storageQuota are the service types, under the names
+// the handler tests use.
+type (
+	imageOptimizer = services.ImageOptimizer
+	storageQuota   = services.StorageQuota
+)
+
+// newStorageQuota is services.NewStorageQuota, for the handler tests.
+func newStorageQuota(limitBytes int64, files []string, uploadDir string) *storageQuota {
+	return services.NewStorageQuota(limitBytes, files, uploadDir)
+}
+
+// SetStorageQuota enables the storage limit for media uploads on the
+// handler's current core.
+func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.core.SetStorageQuota(q) }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
-	return &AdminHandler{
+	h := &AdminHandler{
 		repo:      repo,
 		cfg:       cfg,
 		uploadDir: uploadDir,
-		optimize:  optimizeImageWithCWebP,
+		optimize:  services.OptimizeImageWithCWebP,
 		webp:      media.CWebP,
-		core:      newDefaultCore(repo, uploadDir),
 	}
+	h.core = services.NewCore(services.CoreConfig{
+		Repo:      repo,
+		Blocks:    blocks.Default(),
+		Builds:    builds.Default(),
+		UploadDir: uploadDir,
+		MediaOptimize: func(data []byte, dstPath string, width, height int, resize bool) error {
+			return h.optimize(data, dstPath, width, height, resize)
+		},
+		MediaWebP: func(img image.Image, dstPath string, quality int) error {
+			return h.webp(img, dstPath, quality)
+		},
+	})
+	return h
 }
 
 // SetCore makes the handler use the shared service core.
@@ -299,7 +323,7 @@ func (h *AdminHandler) TriggerRebuild(c echo.Context) error {
 // ListMedia — GET /admin/media
 func (h *AdminHandler) ListMedia(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListMediaFiles(c.Request().Context(), limit, offset)
+	items, total, err := h.core.ListMedia(adminContext(c), "", limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to list media")
 	}
@@ -317,91 +341,17 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, "file is required")
 	}
-
-	if file.Size > maxUploadSize {
-		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
-	}
-
-	reserve := &quotaReservation{}
-
-	if h.quota != nil {
-		// The reservation is held until the handler returns: a failed
-		// upload releases it, a successful one Invalidates first so the
-		// re-measure takes over from it.
-		res, ok, err := h.quota.Reserve(file.Size)
-		defer res.Release()
-		reserve = res
-		if err != nil {
-			// Never block an upload on a measuring failure.
-			log.Printf("[media] storage quota check failed, allowing upload: %v", err)
-		} else if !ok {
-			return respondError(c, http.StatusRequestEntityTooLarge, "Storage limit reached. Delete media or buy more storage.")
-		}
-	}
-
 	src, err := file.Open()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to open upload")
 	}
 	defer src.Close()
 
-	stored, err := storeMediaUpload(src, file.Filename, h.uploadDir, h.optimize)
+	mf, _, _, err := h.core.UploadMedia(adminContext(c), src, file.Size, file.Filename, "")
 	if err != nil {
-		switch {
-		case errors.Is(err, errUploadTooLarge):
-			return respondError(c, http.StatusRequestEntityTooLarge, err.Error())
-		case errors.Is(err, errInvalidImage), errors.Is(err, errImageTooLarge):
-			return respondError(c, http.StatusUnsupportedMediaType, err.Error())
-		default:
-			log.Printf("[media] failed to store %q: %v", file.Filename, err)
-			return respondError(c, http.StatusInternalServerError, "failed to save file")
-		}
-	}
-
-	// Variants are best-effort: a failure here never fails the upload.
-	variants, err := media.Process(h.uploadDir, stored.Filename, h.webp)
-	if err != nil {
-		log.Printf("[media] variants for %q: %v", stored.Filename, err)
-	}
-	// Count what was written beyond the reserved input size (a larger
-	// re-encode, the thumbnail and OG variants) until the re-measure.
-	reserve.Add(stored.Size - file.Size + fileSizes(h.uploadDir, variants.ThumbFilename, variants.OGFilename))
-
-	mf := models.MediaFile{
-		Filename:      stored.Filename,
-		OriginalName:  file.Filename,
-		MimeType:      stored.MimeType,
-		SizeBytes:     stored.Size,
-		Width:         variants.Width,
-		Height:        variants.Height,
-		ThumbFilename: variants.ThumbFilename,
-		OGFilename:    variants.OGFilename,
-	}
-	id, err := h.repo.CreateMediaFile(c.Request().Context(), mf)
-	if err != nil {
-		media.RemoveFiles(h.uploadDir, stored.Filename, variants.ThumbFilename, variants.OGFilename)
-		return respondError(c, http.StatusInternalServerError, "failed to record media")
-	}
-	mf.ID = id
-	if h.quota != nil {
-		h.quota.Invalidate()
+		return respondServiceError(c, err, "failed to save file")
 	}
 	return c.JSON(http.StatusCreated, mf)
-}
-
-// fileSizes sums the sizes of the named files in dir, skipping empty names
-// and files that can't be read.
-func fileSizes(dir string, names ...string) int64 {
-	var total int64
-	for _, n := range names {
-		if n == "" {
-			continue
-		}
-		if info, err := os.Stat(filepath.Join(dir, filepath.Base(n))); err == nil {
-			total += info.Size()
-		}
-	}
-	return total
 }
 
 // DeleteMedia — DELETE /admin/media/:id
@@ -410,21 +360,8 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid media id")
 	}
-	mf, err := h.repo.GetMediaFile(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to find media")
-	}
-	if mf == nil {
-		return respondError(c, http.StatusNotFound, "not found")
-	}
-	// Delete the row first so a failed file removal never leaves a row
-	// pointing at missing files; leftover files are only logged.
-	if err := h.repo.DeleteMediaFile(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete media")
-	}
-	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
-	if h.quota != nil {
-		h.quota.Invalidate()
+	if err := h.core.DeleteMedia(adminContext(c), id); err != nil {
+		return respondServiceError(c, err, "failed to delete media")
 	}
 	return c.NoContent(http.StatusNoContent)
 }

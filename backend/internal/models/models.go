@@ -124,6 +124,9 @@ type MediaFile struct {
 	// Generated variants in the upload dir ('' when none).
 	ThumbFilename string `json:"thumb_filename"`
 	OGFilename    string `json:"og_filename"`
+	// SourceKey identifies an agent upload's source ("url:<url>" or
+	// "sha256:<hex>") so a repeat returns this row; '' for admin uploads.
+	SourceKey string `json:"-"`
 }
 
 // ── Custom Pages ─────────────────────────────────────────────────────────────

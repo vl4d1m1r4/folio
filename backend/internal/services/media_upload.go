@@ -1,4 +1,4 @@
-package handlers
+package services
 
 import (
 	"bytes"
@@ -41,7 +41,7 @@ type storedMedia struct {
 	Path     string
 }
 
-type imageOptimizer func(data []byte, dstPath string, width, height int, resize bool) error
+type ImageOptimizer func(data []byte, dstPath string, width, height int, resize bool) error
 
 func optimizedDimensions(width, height int) (int, int) {
 	if width <= 0 || height <= 0 {
@@ -89,7 +89,7 @@ func saveOriginalUpload(data []byte, originalName, contentType, uploadDir string
 	}, nil
 }
 
-func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer imageOptimizer) (storedMedia, error) {
+func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer ImageOptimizer) (storedMedia, error) {
 	data, err := io.ReadAll(io.LimitReader(src, maxUploadSize+1))
 	if err != nil {
 		return storedMedia{}, fmt.Errorf("read upload: %w", err)
@@ -137,7 +137,7 @@ func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer i
 	}, nil
 }
 
-func optimizeImageWithCWebP(data []byte, dstPath string, width, height int, resize bool) error {
+func OptimizeImageWithCWebP(data []byte, dstPath string, width, height int, resize bool) error {
 	input, err := os.CreateTemp(filepath.Dir(dstPath), "folio-upload-*")
 	if err != nil {
 		return fmt.Errorf("create optimizer input: %w", err)

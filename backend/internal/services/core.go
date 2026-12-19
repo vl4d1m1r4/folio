@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"folio/internal/actor"
 	"folio/internal/blocks"
 	"folio/internal/builds"
 	"folio/internal/changes"
+	"folio/internal/media"
 	"folio/internal/models"
 )
 
@@ -92,6 +95,14 @@ type CoreConfig struct {
 	// AfterShopSave resyncs the commerce catalog after a settings write that
 	// changed the shop currency or the languages; nil when commerce is off.
 	AfterShopSave func(ctx context.Context) error
+	// MediaOptimize converts uploaded JPEG/PNG to WebP; nil means cwebp.
+	MediaOptimize ImageOptimizer
+	// MediaWebP encodes thumbnails; nil means cwebp.
+	MediaWebP media.WebPEncoder
+	// StorageQuota refuses uploads past the storage limit; nil means none.
+	StorageQuota *StorageQuota
+	// Fetcher downloads URL uploads; nil means NewURLFetcher().
+	Fetcher *URLFetcher
 }
 
 // Core holds what every service shares: the repository, block schemas,
@@ -103,6 +114,13 @@ type Core struct {
 	uploadDir       string
 	commerceEnabled bool
 	afterShopSave   func(ctx context.Context) error
+	mediaOptimize   ImageOptimizer
+	mediaWebP       media.WebPEncoder
+	quota           atomic.Pointer[StorageQuota]
+	fetcher         *URLFetcher
+	// mediaRemovals holds the files of uploads an undo deleted, keyed by
+	// entity key, until the undo commits (see registerMedia).
+	mediaRemovals sync.Map
 	// entities is filled by register during construction and only read
 	// afterwards, so it needs no lock.
 	entities map[changes.EntityType]entityKind
@@ -116,11 +134,25 @@ func NewCore(cfg CoreConfig) *Core {
 		uploadDir:       cfg.UploadDir,
 		commerceEnabled: cfg.CommerceEnabled,
 		afterShopSave:   cfg.AfterShopSave,
+		mediaOptimize:   cfg.MediaOptimize,
+		mediaWebP:       cfg.MediaWebP,
+		fetcher:         cfg.Fetcher,
 		entities:        map[changes.EntityType]entityKind{},
 	}
+	if c.mediaOptimize == nil {
+		c.mediaOptimize = OptimizeImageWithCWebP
+	}
+	if c.mediaWebP == nil {
+		c.mediaWebP = media.CWebP
+	}
+	if c.fetcher == nil {
+		c.fetcher = NewURLFetcher()
+	}
+	c.quota.Store(cfg.StorageQuota)
 	c.registerPages()
 	c.registerArticles()
 	c.registerSettings()
+	c.registerMedia()
 	return c
 }
 

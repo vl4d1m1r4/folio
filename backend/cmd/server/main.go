@@ -244,6 +244,7 @@ func main() {
 	authH := handlers.NewAuthHandler(repo, jwtSecret)
 	publicH := handlers.NewPublicHandler(repo, cfg)
 	adminH := handlers.NewAdminHandler(repo, cfg, uploadDir)
+	var storageQuota *services.StorageQuota
 	if v := os.Getenv("STORAGE_QUOTA_MB"); v != "" {
 		mb, err := strconv.ParseInt(v, 10, 64)
 		switch {
@@ -254,7 +255,7 @@ func main() {
 			if c := getEnv("COMMERCE_DB_PATH", ""); c != "" {
 				files = append(files, c, c+"-wal", c+"-shm")
 			}
-			adminH.SetStorageQuota(handlers.NewStorageQuota(mb<<20, files, uploadDir))
+			storageQuota = services.NewStorageQuota(mb<<20, files, uploadDir)
 		}
 	}
 	contactH := handlers.NewContactHandler(repo, emailSvc, contactEmail, cfg)
@@ -277,6 +278,7 @@ func main() {
 		UploadDir:       uploadDir,
 		CommerceEnabled: commerceCfg.Enabled,
 		AfterShopSave:   afterShopSave,
+		StorageQuota:    storageQuota,
 	})
 	adminH.SetCore(core)
 	pagesH.SetCore(core)
