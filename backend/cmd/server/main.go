@@ -385,7 +385,9 @@ func main() {
 	admin := api.Group("/admin", sameOrigin, jwtMiddleware.JWTMiddleware(jwtSecret, repo.AdminSessionCutoff))
 
 	// Own account. Endpoints that check a password or code share the login
-	// rate limit, so a stolen session can't brute-force them.
+	// per-IP rate limit, and the handlers also count wrong passwords and
+	// codes per username (codes in the same bucket as login's second step),
+	// so a stolen session can't guess on from many IPs either.
 	admin.GET("/account", authH.GetAccount)
 	admin.PUT("/account/password", authH.ChangePassword, loginLimit)
 	admin.POST("/account/2fa/setup", authH.SetupTwoFactor)

@@ -364,3 +364,116 @@ func TestAccount_RegenerateRecoveryCodes(t *testing.T) {
 		t.Errorf("new recovery code: status %d, body %s", r.Code, r.Body)
 	}
 }
+
+// accountLimitEnv mounts the login and account routes on one AuthHandler,
+// as main.go does, so the failure limiters are shared.
+func accountLimitEnv(t *testing.T) (*echo.Echo, *models.Repository, *AuthHandler) {
+	t.Helper()
+	_, repo := newAuthTestEnv(t)
+	h := NewAuthHandler(repo, testJWTSecret)
+	e := echo.New()
+	e.POST("/api/v1/auth/login/2fa", h.LoginTwoFactor)
+	admin := e.Group("/api/v1/admin", middleware.JWTMiddleware(testJWTSecret, repo.AdminSessionCutoff))
+	admin.PUT("/account/password", h.ChangePassword)
+	admin.POST("/account/2fa/enable", h.EnableTwoFactor)
+	admin.POST("/account/2fa/recovery-codes", h.RegenerateRecoveryCodes)
+	admin.POST("/account/2fa/disable", h.DisableTwoFactor)
+	return e, repo, h
+}
+
+func confirmReq(e *echo.Echo, session, path, password, code string) *httptest.ResponseRecorder {
+	return doReq(e, http.MethodPost, "/api/v1/admin/account/2fa/"+path,
+		jsonBody(map[string]string{"password": password, "code": code}), withCookie(session))
+}
+
+const msgTooMany = "too many attempts, try again later"
+
+// Wrong codes on the account endpoints count against the per-username
+// second-factor limit shared with login: after mfaMaxFails, even the right
+// code gets 429, and login's second step is blocked too.
+func TestAccount_WrongCodesAreLimited(t *testing.T) {
+	e, repo, h := accountLimitEnv(t)
+	codes := enable2FA(t, repo)
+	s := oldSession(t)
+	for i := 0; i < mfaMaxFails; i++ {
+		if rec := confirmReq(e, s, "disable", "secret-pass", "NOPE-NOPE1"); rec.Code != http.StatusBadRequest {
+			t.Fatalf("wrong code %d: status %d, body %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	rec := confirmReq(e, s, "disable", "secret-pass", codes[0])
+	if rec.Code != http.StatusTooManyRequests || errorBody(rec) != msgTooMany {
+		t.Fatalf("after %d wrong codes: status %d, body %s", mfaMaxFails, rec.Code, rec.Body)
+	}
+	if !h.mfaFails.Blocked("admin") {
+		t.Fatal("login's second step should be blocked as well")
+	}
+	// The blocked attempt did not consume the recovery code or turn 2FA off.
+	if u, _ := repo.GetAdminByUsername(context.Background(), "admin"); !u.TOTPEnabled {
+		t.Fatal("2fa was turned off while blocked")
+	}
+	if n, _ := repo.CountRecoveryCodes(context.Background(), 1); n != len(codes) {
+		t.Fatalf("recovery codes left = %d, want %d", n, len(codes))
+	}
+}
+
+// Wrong current passwords count against a per-username limit: after
+// mfaMaxFails, even the right password gets 429.
+func TestAccount_WrongPasswordsAreLimited(t *testing.T) {
+	e, repo, _ := accountLimitEnv(t)
+	enable2FA(t, repo)
+	s := oldSession(t)
+	for i := 0; i < mfaMaxFails; i++ {
+		if rec := changePassword(e, s, "wrong-pass", "brand-new-pass"); rec.Code != http.StatusBadRequest {
+			t.Fatalf("wrong password %d: status %d, body %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	rec := changePassword(e, s, "secret-pass", "brand-new-pass")
+	if rec.Code != http.StatusTooManyRequests || errorBody(rec) != msgTooMany {
+		t.Fatalf("after %d wrong passwords: status %d, body %s", mfaMaxFails, rec.Code, rec.Body)
+	}
+	// Wrong passwords on the 2FA endpoints count too.
+	if rec := confirmReq(e, s, "disable", "secret-pass", "NOPE-NOPE1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("disable while password-blocked: status %d, body %s", rec.Code, rec.Body)
+	}
+}
+
+// A success resets the failures it proved: a verified code resets the code
+// count, a verified password the password count. A password change does not
+// reset the code count, or a session holding the password could keep
+// guessing codes by changing it in between.
+func TestAccount_SuccessResetsLimit(t *testing.T) {
+	e, repo, _ := accountLimitEnv(t)
+	codes := enable2FA(t, repo)
+	s := oldSession(t)
+	for i := 0; i < mfaMaxFails-1; i++ {
+		confirmReq(e, s, "recovery-codes", "secret-pass", "NOPE-NOPE1")
+		changePassword(e, s, "wrong-pass", "brand-new-pass")
+	}
+	rec := confirmReq(e, s, "recovery-codes", "secret-pass", codes[0])
+	if rec.Code != http.StatusOK {
+		t.Fatalf("regenerate: status %d, body %s", rec.Code, rec.Body)
+	}
+	for i := 0; i < mfaMaxFails-1; i++ {
+		if rec := confirmReq(e, s, "recovery-codes", "secret-pass", "NOPE-NOPE1"); rec.Code != http.StatusBadRequest {
+			t.Fatalf("after reset, wrong code %d: status %d", i+1, rec.Code)
+		}
+		if rec := changePassword(e, s, "wrong-pass", "brand-new-pass"); rec.Code != http.StatusBadRequest {
+			t.Fatalf("after reset, wrong password %d: status %d", i+1, rec.Code)
+		}
+	}
+	// A password change resets the password count only.
+	rec = changePassword(e, s, "secret-pass", "brand-new-pass")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("change password: status %d, body %s", rec.Code, rec.Body)
+	}
+	s = respSessionCookie(rec).Value
+	if rec := changePassword(e, s, "wrong-pass", "another-new-pass"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("wrong password after change: status %d", rec.Code)
+	}
+	if rec := confirmReq(e, s, "disable", "brand-new-pass", "NOPE-NOPE1"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("10th wrong code: status %d", rec.Code)
+	}
+	if rec := confirmReq(e, s, "disable", "brand-new-pass", "NOPE-NOPE1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("11th code attempt: status %d, want 429", rec.Code)
+	}
+}

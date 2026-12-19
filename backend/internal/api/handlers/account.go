@@ -21,6 +21,7 @@ import (
 const (
 	msgWrongPassword   = "current password is incorrect"
 	msgInvalidCode     = "invalid code"
+	msgTooManyAttempts = "too many attempts, try again later"
 	msg2FAAlreadyOn    = "2fa is already on"
 	msg2FAOff          = "2fa is off"
 	msgNo2FAPending    = "no 2fa setup in progress"
@@ -69,6 +70,23 @@ func passwordMatches(u *models.AdminUser, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil
 }
 
+// accountBlocked reports whether u has used up its wrong passwords, or with
+// codes as well its wrong second-factor codes (shared with login). Checked
+// before anything is verified, so a blocked guess can't burn a valid code.
+func (h *AuthHandler) accountBlocked(u *models.AdminUser, codes bool) bool {
+	return h.pwFails.Blocked(u.Username) || (codes && h.mfaFails.Blocked(u.Username))
+}
+
+// checkPassword verifies the current password, counting a wrong one against
+// u's password failures.
+func (h *AuthHandler) checkPassword(u *models.AdminUser, password string) bool {
+	if passwordMatches(u, password) {
+		return true
+	}
+	h.pwFails.Fail(u.Username)
+	return false
+}
+
 type accountResponse struct {
 	Username          string `json:"username"`
 	TOTPEnabled       bool   `json:"totp_enabled"`
@@ -102,13 +120,17 @@ func (h *AuthHandler) ChangePassword(c echo.Context) error {
 	if u == nil {
 		return err
 	}
+	if h.accountBlocked(u, false) {
+		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
+	}
 	var req changePasswordRequest
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if !passwordMatches(u, req.CurrentPassword) {
+	if !h.checkPassword(u, req.CurrentPassword) {
 		return respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
+	h.pwFails.Reset(u.Username)
 	switch {
 	case utf8.RuneCountInString(req.NewPassword) < minPasswordLength:
 		return respondError(c, http.StatusBadRequest, "new password must be at least 10 characters")
@@ -188,18 +210,24 @@ func (h *AuthHandler) EnableTwoFactor(c echo.Context) error {
 	if u.TOTPSecret == "" {
 		return respondError(c, http.StatusConflict, msgNo2FAPending)
 	}
+	if h.accountBlocked(u, true) {
+		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
+	}
 	var req enableTwoFactorRequest
 	if err := c.Bind(&req); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
 	// A leftover or stolen session must not enroll its own authenticator.
-	if !passwordMatches(u, req.CurrentPassword) {
+	if !h.checkPassword(u, req.CurrentPassword) {
 		return respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
+	h.pwFails.Reset(u.Username)
 	step, ok := totp.Verify(u.TOTPSecret, req.Code, time.Now())
 	if !ok {
+		h.mfaFails.Fail(u.Username)
 		return respondError(c, http.StatusBadRequest, msgInvalidCode)
 	}
+	h.mfaFails.Reset(u.Username)
 	display, hashes, err := totp.NewRecoveryCodes()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "internal error")
@@ -226,26 +254,34 @@ type passwordAndCodeRequest struct {
 }
 
 // confirmPasswordAndCode re-authenticates a 2FA-enabled admin with the
-// password plus a TOTP or recovery code (consuming it). On false the error
+// password plus a TOTP or recovery code (consuming it). Wrong ones count
+// against the per-username limits; once blocked it answers 429 before
+// checking anything. On false the error
 // response is already written: return the second value as is.
 func (h *AuthHandler) confirmPasswordAndCode(c echo.Context, u *models.AdminUser) (bool, error) {
 	if !u.TOTPEnabled {
 		return false, respondError(c, http.StatusConflict, msg2FAOff)
 	}
+	if h.accountBlocked(u, true) {
+		return false, respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
+	}
 	var req passwordAndCodeRequest
 	if err := c.Bind(&req); err != nil {
 		return false, respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if !passwordMatches(u, req.Password) {
+	if !h.checkPassword(u, req.Password) {
 		return false, respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
+	h.pwFails.Reset(u.Username)
 	ok, err := h.checkSecondFactor(c.Request().Context(), u, req.Code)
 	if err != nil {
 		return false, respondError(c, http.StatusInternalServerError, "internal error")
 	}
 	if !ok {
+		h.mfaFails.Fail(u.Username)
 		return false, respondError(c, http.StatusBadRequest, msgInvalidCode)
 	}
+	h.mfaFails.Reset(u.Username)
 	return true, nil
 }
 

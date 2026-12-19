@@ -19,8 +19,14 @@ type AuthHandler struct {
 	repo      *models.Repository
 	jwtSecret string
 	tokenTTL  time.Duration
-	// mfaFails counts wrong second-factor codes per username at login.
+	// mfaFails counts wrong second-factor codes per username, at login and
+	// on the account endpoints: one budget per secret, whichever endpoint
+	// guesses it. Only a verified code resets it.
 	mfaFails *middleware.FailureLimiter
+	// pwFails counts wrong current passwords on the account endpoints per
+	// username (same limits). Kept apart from mfaFails so that a password
+	// change, which resets it, can't reset the code count.
+	pwFails *middleware.FailureLimiter
 }
 
 // mfaTTL bounds the gap between the password step and the second factor.
@@ -28,8 +34,9 @@ const mfaTTL = 5 * time.Minute
 
 const msgLoginExpired = "login expired, sign in again"
 
-// At most mfaMaxFails wrong codes per username within mfaFailWindow at the
-// second login step; the IP rate limit alone would let a botnet guess on.
+// At most mfaMaxFails wrong codes (and, on the account endpoints, wrong
+// passwords) per username within mfaFailWindow; the IP rate limit alone
+// would let a botnet guess on.
 const (
 	mfaMaxFails   = 10
 	mfaFailWindow = 15 * time.Minute
@@ -41,6 +48,7 @@ func NewAuthHandler(repo *models.Repository, jwtSecret string) *AuthHandler {
 		jwtSecret: jwtSecret,
 		tokenTTL:  24 * time.Hour,
 		mfaFails:  middleware.NewFailureLimiter(mfaMaxFails, mfaFailWindow),
+		pwFails:   middleware.NewFailureLimiter(mfaMaxFails, mfaFailWindow),
 	}
 }
 
