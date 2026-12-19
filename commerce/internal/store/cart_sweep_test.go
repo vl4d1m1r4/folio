@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -202,5 +203,29 @@ func TestDeleteStaleCarts_EmptyCarts(t *testing.T) {
 		if !cartExists(t, st, id) {
 			t.Errorf("%s cart was deleted", name)
 		}
+	}
+}
+
+// A cart the sweeper deleted between the cookie lookup and the write is
+// "no cart": an add reports ErrNotFound (the handler starts a new cart) and
+// a hold starts a new cart itself, instead of failing the foreign key.
+func TestSweptCart_AddAndHold(t *testing.T) {
+	st, c := bookingShop(t)
+	seedShop(t, st, nil)
+	ctx := context.Background()
+	gone := emptyCart(t, st, "h-gone", clock)
+	if _, err := st.DB.Exec(`DELETE FROM carts WHERE id = ?`, gone); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddToCart(ctx, gone, 40, 1, clock); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("add to a deleted cart: %v, want ErrNotFound", err)
+	}
+	h, err := st.HoldSlot(ctx, holdIn(gone, 1, c.ID, skopje(t, "2026-12-16", "17:30"), "key-swept-cart-1"))
+	if err != nil {
+		t.Fatalf("hold on a deleted cart: %v", err)
+	}
+	// (SQLite may reuse the deleted id; the token marks a new cart.)
+	if h.CartToken == "" || !cartExists(t, st, h.CartID) {
+		t.Fatalf("hold = %+v, want a new cart with a token", h)
 	}
 }

@@ -220,13 +220,19 @@ func (h cartHandler) add(c echo.Context) error {
 	if err != nil {
 		return cartError(c, err)
 	}
+	if id != 0 {
+		err = h.st.AddToCart(ctx, id, body.VariantID, body.Qty, h.clock())
+		if errors.Is(err, store.ErrNotFound) {
+			id = 0 // swept since the cookie was read: start a new cart
+		} else if err != nil {
+			return cartError(c, err)
+		}
+	}
 	if id == 0 {
 		// The cart is created with its first line, so a rejected add leaves none.
 		if id, token, err = h.st.AddToNewCart(ctx, body.VariantID, body.Qty, h.clock()); err != nil {
 			return cartError(c, err)
 		}
-	} else if err := h.st.AddToCart(ctx, id, body.VariantID, body.Qty, h.clock()); err != nil {
-		return cartError(c, err)
 	}
 	return h.respond(c, id, token)
 }

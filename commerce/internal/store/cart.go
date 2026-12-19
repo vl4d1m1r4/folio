@@ -332,7 +332,8 @@ func checkQty(vs VariantState, qty int) error {
 }
 
 // AddToCart adds qty to the line (creating it) after checking sellability and
-// stock for the resulting quantity.
+// stock for the resulting quantity. A cart that no longer exists (swept since
+// its cookie was read) is ErrNotFound.
 func (s *Store) AddToCart(ctx context.Context, cartID, variantID int64, qty int, at time.Time) error {
 	if qty < 1 || qty > MaxLineQty {
 		return ErrInvalidQuantity
@@ -435,6 +436,13 @@ func changeLineTx(ctx context.Context, tx *sql.Tx, cartID, variantID int64, at t
 		_, err = tx.ExecContext(ctx, `UPDATE cart_items SET qty = ?
 			WHERE cart_id = ? AND variant_id = ? AND appointment_id IS NULL`, qty, cartID, variantID)
 	} else {
+		// The sweeper may have deleted the (empty) cart since the cookie was
+		// looked up: report "no cart" rather than fail the foreign key.
+		if ok, err := cartExists(ctx, tx, cartID); err != nil {
+			return err
+		} else if !ok {
+			return ErrNotFound
+		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO cart_items (cart_id, variant_id, qty, seen_price_minor, seen_available, added_at)
 			VALUES (?, ?, ?, ?, 1, ?)`, cartID, variantID, qty, vs.UnitPriceMinor, at.UTC().Format(time.RFC3339))
 	}
@@ -477,4 +485,13 @@ func (s *Store) MarkCartSeen(ctx context.Context, cartID int64, lines []CartLine
 		return nil
 	}
 	return tx.Commit()
+}
+
+// cartExists reports whether cart id is still there.
+func cartExists(ctx context.Context, q rowsQueryer, id int64) (bool, error) {
+	var n int
+	if err := q.QueryRowContext(ctx, `SELECT COUNT(*) FROM carts WHERE id = ?`, id).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
