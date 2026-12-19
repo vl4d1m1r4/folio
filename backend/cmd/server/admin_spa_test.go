@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v4"
@@ -75,5 +76,59 @@ func TestUploadsNoSniff(t *testing.T) {
 	e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/uploads/missing.webp", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing: %d", rec.Code)
+	}
+}
+
+// Everything under /uploads is sandboxed (an SVG or HTML file opened
+// directly runs no script with the admin's origin), except PDFs, which the
+// browsers' viewers can't show under a CSP sandbox.
+func TestUploadsSandboxed(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"a.png":   "\x89PNG\r\n\x1a\n",
+		"b.svg":   `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		"c.html":  "<script>alert(1)</script>",
+		"d.pdf":   "%PDF-1.4\n",
+		"e.PDF":   "%PDF-1.4\n",
+		"f.woff2": "wOF2",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e := echo.New()
+	registerUploads(e, dir)
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	for _, path := range []string{"/uploads/a.png", "/uploads/b.svg", "/uploads/c.html", "/uploads/f.woff2", "/uploads/missing.png", "/uploads/c.html?x=.pdf", "/uploads/c%2Ehtml"} {
+		rec := get(path)
+		if got := rec.Header().Get("Content-Security-Policy"); got != uploadsCSP {
+			t.Errorf("%s: CSP = %q", path, got)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", path, got)
+		}
+	}
+	if !strings.HasPrefix(uploadsCSP, "sandbox;") {
+		t.Fatalf("uploadsCSP = %q", uploadsCSP)
+	}
+	if rec := get("/uploads/b.svg"); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/svg+xml" {
+		t.Errorf("svg: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	for _, path := range []string{"/uploads/d.pdf", "/uploads/e.PDF", "/uploads/d%2Epdf"} {
+		rec := get(path)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/pdf" {
+			t.Errorf("%s: %d %q", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != "" {
+			t.Errorf("%s: CSP = %q, want none", path, got)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s: X-Content-Type-Options = %q", path, got)
+		}
 	}
 }

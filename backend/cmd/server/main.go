@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -633,15 +634,51 @@ func registerAgentRoutes(e *echo.Echo, api *echo.Group, d mcpserver.Deps) {
 	api.POST("/agent-uploads/:ticket", echo.WrapHandler(mcpserver.UploadHandler(d)), jwtMiddleware.RateLimit(30))
 }
 
+// uploadsCSP isolates every upload but PDFs: /uploads shares an origin with
+// /api and /admin, so an SVG or HTML file opened directly must not run
+// script there. sandbox gives the document an opaque origin and no script;
+// the rest still lets an SVG show its inline styles, data: and same-origin
+// images and fonts. A CSP on an image, stylesheet or font response does not
+// affect the page that loads it, so <img>, background-image and the
+// uploaded @font-face fonts are unaffected (fonts need no CORS/CORP change:
+// same-origin on the site, and the global CORS middleware already answers
+// the admin canvas's opaque-origin iframe).
+const uploadsCSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self'"
+
 // registerUploads serves the media files at /uploads with nosniff, so a
 // browser never runs an upload as a type other than the one its extension
-// gives (uploads share an origin with /api).
+// gives, and with uploadsCSP.
+//
+// PDFs (by extension, which is also what sets their application/pdf type)
+// get nosniff only. Chromium shows a PDF by synthesizing a document that
+// embeds its PDF viewer plugin; that document takes the response's CSP, and
+// a sandboxed document can't load plugins (there is no sandbox token to
+// allow them), while default-src/object-src 'none' blocks the embed itself.
+// Firefox's pdf.js viewer is likewise broken by a sandbox on the PDF
+// response. So any CSP here breaks the built-in viewers. That is safe to
+// leave off: the viewers run a PDF (and its JavaScript, if at all) outside
+// the page's origin, and nosniff keeps a .pdf from being read as anything
+// else.
 func registerUploads(e *echo.Echo, dir string) {
 	g := e.Group("/uploads", func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
-			c.Response().Header().Set("X-Content-Type-Options", "nosniff")
+			h := c.Response().Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			if !isPDFUpload(c.Param("*")) {
+				h.Set("Content-Security-Policy", uploadsCSP)
+			}
 			return next(c)
 		}
 	})
 	g.Static("/", dir)
+}
+
+// isPDFUpload reports whether the static handler will serve the wildcard
+// path p as a .pdf file: it is unescaped and cleaned the same way.
+func isPDFUpload(p string) bool {
+	p, err := url.PathUnescape(p)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(path.Ext(path.Clean("/"+p)), ".pdf")
 }
