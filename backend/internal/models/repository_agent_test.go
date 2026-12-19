@@ -289,3 +289,47 @@ func TestRotateRefreshRejectsExpiredAndCutoff(t *testing.T) {
 		t.Fatalf("before session cutoff: %v", err)
 	}
 }
+
+func TestRotateRefreshSessionCutoffBoundary(t *testing.T) {
+	conn, repo, uid := agentTestRepo(t)
+	ctx := context.Background()
+	gid := newGrant(t, repo, uid)
+	future := time.Now().Add(time.Hour)
+	id, err := repo.CreateAgentToken(ctx, models.AgentToken{Kind: models.TokenOAuthRefresh, TokenHash: hashOf("r"), Scopes: "content", UserID: uid, GrantID: gid, ExpiresAt: &future})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The cutoff equals the refresh token's created_at.
+	if _, err := conn.Exec(`UPDATE admin_users SET sessions_valid_after =
+		strftime('%Y-%m-%d %H:%M:%S', (SELECT created_at FROM agent_tokens WHERE id = ?)) WHERE id = ?`, id, uid); err != nil {
+		t.Fatal(err)
+	}
+	nt := func(h string) models.AgentToken { return models.AgentToken{TokenHash: hashOf(h)} }
+	if _, err := repo.RotateRefresh(ctx, hashOf("r"), time.Now(), nt("1"), nt("2")); !errors.Is(err, models.ErrRefreshInvalid) {
+		t.Fatalf("cutoff == created_at: %v", err)
+	}
+}
+
+func TestListsIncludeOwnerUsername(t *testing.T) {
+	conn, repo, uid := agentTestRepo(t)
+	ctx := context.Background()
+	res, err := conn.Exec(`INSERT INTO admin_users (username, password_hash) VALUES ('bob', 'h')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, _ := res.LastInsertId()
+	for i, u := range []int64{uid, bob} {
+		if _, err := repo.CreateAgentToken(ctx, models.AgentToken{Kind: models.TokenPAT, Name: "t", TokenHash: hashOf(string(rune('a' + i))), Scopes: "content", UserID: u}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pats, err := repo.ListPATs(ctx)
+	if err != nil || len(pats) != 2 || pats[0].Username != "bob" || pats[1].Username != "admin" {
+		t.Fatalf("ListPATs owners = %+v, %v", pats, err)
+	}
+	newGrant(t, repo, bob)
+	grants, err := repo.ListGrants(ctx)
+	if err != nil || len(grants) != 1 || grants[0].Username != "bob" {
+		t.Fatalf("ListGrants owners = %+v, %v", grants, err)
+	}
+}

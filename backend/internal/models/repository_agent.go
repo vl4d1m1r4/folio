@@ -18,8 +18,10 @@ const (
 // AgentToken is one agent credential. Only the hex SHA-256 of the token is
 // stored. GrantID is 0 for a PAT. Scopes is a space-separated scope list.
 type AgentToken struct {
-	ID                               int64
-	Kind, Name, TokenHash, Scopes    string
+	ID                            int64
+	Kind, Name, TokenHash, Scopes string
+	// Username is the owning admin's username (ListPATs only).
+	Username                         string
 	UserID, GrantID                  int64
 	CreatedAt                        time.Time
 	ExpiresAt, LastUsedAt, RevokedAt *time.Time
@@ -36,8 +38,10 @@ type AgentGrant struct {
 	ID                                     int64
 	ClientID, ClientName, Scopes, Resource string
 	UserID                                 int64
-	CreatedAt                              time.Time
-	LastUsedAt, RevokedAt                  *time.Time
+	// Username is the owning admin's username (ListGrants only).
+	Username              string
+	CreatedAt             time.Time
+	LastUsedAt, RevokedAt *time.Time
 }
 
 // OAuthClient is a dynamically registered public OAuth client.
@@ -60,7 +64,8 @@ type OAuthCode struct {
 // RotateRefresh errors.
 var (
 	// ErrRefreshInvalid: unknown, expired, revoked or not a refresh token,
-	// its grant is revoked, or it predates the user's session cutoff.
+	// its grant is revoked, or it was created at or before the user's session
+	// cutoff.
 	ErrRefreshInvalid = errors.New("invalid refresh token")
 	// ErrRefreshReused: an already rotated refresh token was presented; the
 	// whole grant has been revoked.
@@ -134,12 +139,14 @@ func (r *Repository) GetAgentTokenByHash(ctx context.Context, hash string) (*Age
 	return &t, nil
 }
 
-// ListPATs returns the personal tokens that are not revoked, newest first.
-// TokenHash is left empty.
+// ListPATs returns every admin's personal tokens that are not revoked,
+// newest first, with the owner's username. TokenHash is left empty. Admins
+// are peers, so tokens are managed site-wide.
 func (r *Repository) ListPATs(ctx context.Context) ([]AgentToken, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, name, scopes, user_id, created_at, expires_at, last_used_at FROM agent_tokens
-		  WHERE kind = 'pat' AND revoked_at IS NULL ORDER BY id DESC`)
+		`SELECT t.id, t.name, t.scopes, t.user_id, u.username, t.created_at, t.expires_at, t.last_used_at
+		   FROM agent_tokens t JOIN admin_users u ON u.id = t.user_id
+		  WHERE t.kind = 'pat' AND t.revoked_at IS NULL ORDER BY t.id DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +156,7 @@ func (r *Repository) ListPATs(ctx context.Context) ([]AgentToken, error) {
 		t := AgentToken{Kind: TokenPAT}
 		var created string
 		var expires, lastUsed sql.NullString
-		if err := rows.Scan(&t.ID, &t.Name, &t.Scopes, &t.UserID, &created, &expires, &lastUsed); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Scopes, &t.UserID, &t.Username, &created, &expires, &lastUsed); err != nil {
 			return nil, err
 		}
 		t.CreatedAt = parseDateTime(created)
@@ -204,12 +211,13 @@ func (r *Repository) CreateGrant(ctx context.Context, g AgentGrant) (int64, erro
 	return res.LastInsertId()
 }
 
-// ListGrants returns the grants that are not revoked, with their client's
-// name, newest first.
+// ListGrants returns every admin's grants that are not revoked, with their
+// client's name and the owner's username, newest first.
 func (r *Repository) ListGrants(ctx context.Context) ([]AgentGrant, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT g.id, g.client_id, c.client_name, g.scopes, g.resource, g.user_id, g.created_at, g.last_used_at
+		`SELECT g.id, g.client_id, c.client_name, g.scopes, g.resource, g.user_id, u.username, g.created_at, g.last_used_at
 		   FROM agent_grants g JOIN oauth_clients c ON c.client_id = g.client_id
+		   JOIN admin_users u ON u.id = g.user_id
 		  WHERE g.revoked_at IS NULL ORDER BY g.id DESC`)
 	if err != nil {
 		return nil, err
@@ -220,7 +228,7 @@ func (r *Repository) ListGrants(ctx context.Context) ([]AgentGrant, error) {
 		var g AgentGrant
 		var created string
 		var lastUsed sql.NullString
-		if err := rows.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.Scopes, &g.Resource, &g.UserID, &created, &lastUsed); err != nil {
+		if err := rows.Scan(&g.ID, &g.ClientID, &g.ClientName, &g.Scopes, &g.Resource, &g.UserID, &g.Username, &created, &lastUsed); err != nil {
 			return nil, err
 		}
 		g.CreatedAt = parseDateTime(created)
@@ -281,7 +289,7 @@ func (r *Repository) RotateRefresh(ctx context.Context, oldHash string, now time
 			return nil
 		}
 		if (old.ExpiresAt != nil && !now.Before(*old.ExpiresAt)) ||
-			(old.SessionsValidAfter != nil && old.CreatedAt.Before(*old.SessionsValidAfter)) {
+			(old.SessionsValidAfter != nil && !old.CreatedAt.After(*old.SessionsValidAfter)) {
 			return ErrRefreshInvalid
 		}
 		res, err := tx.q.ExecContext(ctx,

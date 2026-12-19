@@ -24,6 +24,11 @@ func TestCanonical(t *testing.T) {
 		{"empty not configured", "", "", "", "setting", false},
 		{"custom stored", "", "https://blog.example.org/", "https://blog.example.org", "setting", true},
 		{"stored with path", "", "https://example.org/blog", "https://example.org/blog", "setting", true},
+		{"env with query ignored", "https://env.example.com/?a=1", "https://stored.example.com", "https://stored.example.com", "setting", true},
+		{"env with fragment ignored", "https://env.example.com/#x", "https://stored.example.com", "https://stored.example.com", "setting", true},
+		{"env with empty query ignored", "https://env.example.com?", "https://stored.example.com", "https://stored.example.com", "setting", true},
+		{"env with userinfo ignored", "https://u:p@env.example.com", "https://stored.example.com", "https://stored.example.com", "setting", true},
+		{"stored with query not configured", "", "https://blog.example.org/?x", "", "setting", false},
 	} {
 		url, source, ok := Canonical(tc.env, tc.stored)
 		if url != tc.url || source != tc.source || ok != tc.ok {

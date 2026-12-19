@@ -46,6 +46,9 @@ func TestCreatePATHandler(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(rec.Body.String(), `"owner":"admin"`) {
+		t.Fatalf("create response lacks the owner: %s", rec.Body)
+	}
 	if !strings.HasPrefix(created.Token, agentauth.PATPrefix) || created.Name != "ci" ||
 		strings.Join(created.Scopes, " ") != "content design" || created.ExpiresAt == nil {
 		t.Fatalf("created = %+v", created)
@@ -76,7 +79,7 @@ func TestCreatePATHandler(t *testing.T) {
 	}
 	var list []map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &list)
-	if len(list) != 1 || list[0]["name"] != "ci" || list[0]["last_used_at"] != nil {
+	if len(list) != 1 || list[0]["name"] != "ci" || list[0]["owner"] != "admin" || list[0]["last_used_at"] != nil {
 		t.Fatalf("list = %s", body)
 	}
 
@@ -154,7 +157,7 @@ func TestAgentGrantsHandler(t *testing.T) {
 	rec := doReq(e, http.MethodGet, "/api/v1/admin/agents/grants", "", withCookie(session))
 	var grants []map[string]any
 	json.Unmarshal(rec.Body.Bytes(), &grants)
-	if rec.Code != http.StatusOK || len(grants) != 1 || grants[0]["client_name"] != "Claude" {
+	if rec.Code != http.StatusOK || len(grants) != 1 || grants[0]["client_name"] != "Claude" || grants[0]["owner"] != "admin" {
 		t.Fatalf("grants: %d %s", rec.Code, rec.Body)
 	}
 	if s, _ := grants[0]["scopes"].([]any); len(s) != 2 {

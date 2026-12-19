@@ -290,3 +290,30 @@ func TestVerifyTouchesAtMostOncePerMinute(t *testing.T) {
 		t.Fatalf("not touched after 61 s: %q, %q", tok3, grant3)
 	}
 }
+
+// setCutoffToCreatedAt sets the user's session cutoff to the token's own
+// created_at plus offset seconds.
+func setCutoffToCreatedAt(t *testing.T, conn *sql.DB, uid, tokenID int64, offset int) {
+	t.Helper()
+	if _, err := conn.Exec(`UPDATE admin_users SET sessions_valid_after =
+		strftime('%Y-%m-%d %H:%M:%S', (SELECT created_at FROM agent_tokens WHERE id = ?), ? || ' seconds') WHERE id = ?`,
+		tokenID, offset, uid); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVerifySessionCutoffBoundary(t *testing.T) {
+	conn, repo, uid := testDB(t)
+	ctx := context.Background()
+	plain, id := issuePAT(t, repo, uid, nil)
+
+	// A cutoff one second before the token was created leaves it valid.
+	setCutoffToCreatedAt(t, conn, uid, id, -1)
+	if _, err := Verify(ctx, repo, plain, time.Now(), ""); err != nil {
+		t.Fatalf("cutoff before created_at: %v", err)
+	}
+	// A cutoff in the token's own second revokes it.
+	setCutoffToCreatedAt(t, conn, uid, id, 0)
+	cred, err := Verify(ctx, repo, plain, time.Now(), "")
+	wantInvalid(t, cred, err)
+}

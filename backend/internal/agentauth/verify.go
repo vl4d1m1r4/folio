@@ -40,8 +40,9 @@ const touchInterval = time.Minute
 // MCP resource (<canonical>/mcp), or "" when the canonical URL is not
 // configured; an OAuth access token is accepted only for the resource its
 // grant was issued for. Only PATs and OAuth access tokens are accepted.
-// A token is rejected when it is unknown, revoked, expired, created before
-// its user's session cutoff, or its grant is revoked. All rejections are
+// A token is rejected when it is unknown, revoked, expired, created at or
+// before its user's session cutoff (both are whole seconds, so a token made
+// in the cutoff's second is revoked too), or its grant is revoked. All rejections are
 // ErrInvalidToken; the token itself is never logged.
 func Verify(ctx context.Context, repo *models.Repository, token string, now time.Time, resource string) (*Credential, error) {
 	var prefix string
@@ -63,7 +64,7 @@ func Verify(ctx context.Context, repo *models.Repository, token string, now time
 	}
 	if t.RevokedAt != nil ||
 		(t.ExpiresAt != nil && !now.Before(*t.ExpiresAt)) ||
-		(t.SessionsValidAfter != nil && t.CreatedAt.Before(*t.SessionsValidAfter)) {
+		(t.SessionsValidAfter != nil && !t.CreatedAt.After(*t.SessionsValidAfter)) {
 		return nil, ErrInvalidToken
 	}
 

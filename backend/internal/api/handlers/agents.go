@@ -56,6 +56,7 @@ type patResponse struct {
 	ID         int64      `json:"id"`
 	Name       string     `json:"name"`
 	Scopes     []string   `json:"scopes"`
+	Owner      string     `json:"owner"`
 	CreatedAt  time.Time  `json:"created_at"`
 	ExpiresAt  *time.Time `json:"expires_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
@@ -75,7 +76,7 @@ func scopeList(s string) []string {
 }
 
 func toPATResponse(t models.AgentToken) patResponse {
-	return patResponse{ID: t.ID, Name: t.Name, Scopes: scopeList(t.Scopes), CreatedAt: t.CreatedAt,
+	return patResponse{ID: t.ID, Name: t.Name, Scopes: scopeList(t.Scopes), Owner: t.Username, CreatedAt: t.CreatedAt,
 		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt}
 }
 
@@ -145,6 +146,7 @@ func (h *AgentsHandler) CreateToken(c echo.Context) error {
 	if err != nil || stored == nil {
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
+	stored.Username = user.Username
 	return c.JSON(http.StatusCreated, createdPATResponse{Token: plain, patResponse: toPATResponse(*stored)})
 }
 
@@ -169,6 +171,7 @@ type grantResponse struct {
 	ClientID   string     `json:"client_id"`
 	ClientName string     `json:"client_name"`
 	Scopes     []string   `json:"scopes"`
+	Owner      string     `json:"owner"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 }
@@ -182,7 +185,7 @@ func (h *AgentsHandler) ListGrants(c echo.Context) error {
 	out := make([]grantResponse, 0, len(grants))
 	for _, g := range grants {
 		out = append(out, grantResponse{ID: g.ID, ClientID: g.ClientID, ClientName: g.ClientName,
-			Scopes: scopeList(g.Scopes), CreatedAt: g.CreatedAt, LastUsedAt: g.LastUsedAt})
+			Scopes: scopeList(g.Scopes), Owner: g.Username, CreatedAt: g.CreatedAt, LastUsedAt: g.LastUsedAt})
 	}
 	return c.JSON(http.StatusOK, out)
 }

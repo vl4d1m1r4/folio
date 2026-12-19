@@ -20,14 +20,16 @@ import (
 const Placeholder = "https://yourblog.com"
 
 // Normalize trims whitespace and trailing slashes and returns the result if
-// it is an absolute http(s) URL with a host, else "".
+// it is an absolute http(s) URL with a host and no userinfo, query or
+// fragment, else "".
 func Normalize(raw string) string {
 	v := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if v == "" {
 		return ""
 	}
 	u, err := url.Parse(v)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(v, "#") {
 		return ""
 	}
 	return v
