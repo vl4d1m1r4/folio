@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/slideshow",
+  "x-label": "Slideshow",
+  "x-purpose": "A carousel. Each child block is one slide, shown one at a time with arrows, dots, swipe and optional autoplay. Slides are laid over each other at the slideshow's full size, so the slideshow must have a fixed height (default h-96). Make each slide a Container (height h-full) so its content and background fill the slide.",
+  "x-use-when": [
+    "A rotating banner or testimonial strip where only one slide shows at a time",
+    "A full-width image carousel: one Container per slide with a backgroundImage, or an Image block (height h-full)",
+    "Autoplaying announcements: set autoAdvance (ms) and hide the arrows or dots as the design needs"
+  ],
+  "x-avoid-when": [
+    "Showing several items at once: use a Container with wrap, or a Gallery for photos",
+    "Content that must all be visible without interaction, since slides after the first are hidden until shown",
+    "A slideshow with no fixed height (h-auto): the slides are absolutely positioned and it collapses to nothing"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": true,
+    "types": [
+      "*"
+    ],
+    "x-note": "Each child is a slide; use Containers so a slide can hold several blocks. Hidden children (visible: false) are skipped."
+  },
+  "x-example": {
+    "id": "slideshow-1766000010000-sl1de",
+    "type": "slideshow",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "height": "h-96",
+      "autoAdvance": 5000,
+      "transition": "fade",
+      "showArrows": false
+    },
+    "children": [
+      {
+        "id": "container-176600000100-s1a1b",
+        "type": "container",
+        "visible": true,
+        "order": 0,
+        "config": {
+          "direction": "col",
+          "align": "center",
+          "justify": "center",
+          "height": "h-full",
+          "backgroundColor": "var(--color-bg-surface)"
+        },
+        "children": [
+          {
+            "id": "text-176600000101-s1c2d",
+            "type": "text",
+            "visible": true,
+            "order": 0,
+            "config": {
+              "tag": "h2",
+              "textAlign": "center",
+              "content": "First slide"
+            },
+            "translations": {
+              "en": {
+                "content": "First slide"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "container-176600000200-s2a1b",
+        "type": "container",
+        "visible": true,
+        "order": 1,
+        "config": {
+          "direction": "col",
+          "align": "center",
+          "justify": "center",
+          "height": "h-full",
+          "backgroundColor": "var(--color-accent)"
+        },
+        "children": [
+          {
+            "id": "text-176600000201-s2c2d",
+            "type": "text",
+            "visible": true,
+            "order": 0,
+            "config": {
+              "tag": "h2",
+              "textAlign": "center",
+              "content": "Second slide"
+            },
+            "translations": {
+              "en": {
+                "content": "Second slide"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "elementId": {
+          "$ref": "folio:common#/$defs/elementId"
+        },
+        "customClass": {
+          "$ref": "folio:common#/$defs/customClass"
+        },
+        "width": {
+          "type": "string",
+          "default": "w-full",
+          "description": "w-full, w-1/2, w-1/3, w-1/4, w-page (max-w-5xl, centered) or w-screen (100vw); or a CSS length such as \"600px\"."
+        },
+        "height": {
+          "type": "string",
+          "default": "h-96",
+          "description": "Slides are stacked absolutely, so the slideshow needs a fixed height: h-48 (12rem), h-64 (16rem), h-96 (24rem), h-screen (100vh); or a CSS length such as \"500px\". h-auto collapses it."
+        },
+        "direction": {
+          "enum": [
+            "horizontal",
+            "vertical"
+          ],
+          "default": "horizontal",
+          "description": "Axis the slides move along; also changes the arrow glyphs and the dots' position."
+        },
+        "transition": {
+          "enum": [
+            "slide",
+            "fade",
+            "scale"
+          ],
+          "default": "slide",
+          "description": "Transition between slides."
+        },
+        "duration": {
+          "type": "number",
+          "default": 500,
+          "description": "Transition duration in milliseconds.",
+          "minimum": 0
+        },
+        "easing": {
+          "enum": [
+            "ease",
+            "ease-in",
+            "ease-out",
+            "ease-in-out",
+            "linear"
+          ],
+          "default": "ease-in-out",
+          "description": "CSS easing of the transition."
+        },
+        "autoAdvance": {
+          "type": "number",
+          "default": 0,
+          "description": "Milliseconds between automatic slide changes; 0 = no autoplay.",
+          "minimum": 0
+        },
+        "loop": {
+          "type": "boolean",
+          "default": true,
+          "description": "Wrap around from the last slide to the first."
+        },
+        "showArrows": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show previous/next arrow buttons."
+        },
+        "showDots": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the dot indicators."
+        },
+        "swipe": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow touch swipe / drag to change slides."
+        }
+      }
+    }
+  }
+}
