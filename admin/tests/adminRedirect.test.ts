@@ -27,7 +27,16 @@ test("falls back to /admin for anything else", () => {
     "javascript:alert(1)",
     " /admin",
     "/admin/\nfoo",
+    "/admin/../x",
+    "/admin/..",
+    "/admin/%2e%2e/api/v1/x",
+    "/admin/articles/../../x",
   ]) {
     assert.equal(adminRedirectTarget(bad), "/admin", String(bad));
   }
+});
+
+test("resolves dot segments that stay inside /admin", () => {
+  assert.equal(adminRedirectTarget("/admin/articles/../pages"), "/admin/pages");
+  assert.equal(adminRedirectTarget("/admin/./oauth/authorize?x=1#h"), "/admin/oauth/authorize?x=1#h");
 });
