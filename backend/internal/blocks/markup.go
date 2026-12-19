@@ -134,10 +134,22 @@ func scriptReason(key, s string) string {
 		if strings.ContainsAny(s, `"<>`) {
 			return fmt.Sprintf(`%s must not contain ", < or >`, key)
 		}
-		if key == "customStyle" {
+		switch key {
+		case "elementId":
+			if reservedID(s) {
+				return reservedIDReason(s)
+			}
+		case "customClass":
+			if hasFixedClass(s) {
+				return fixedReason
+			}
+		case "customStyle":
 			n := normalizeURL(s)
 			if strings.Contains(n, "expression(") || strings.Contains(n, "javascript:") {
 				return "customStyle must not contain expression( or javascript:"
+			}
+			if hasFixedPosition(s) {
+				return fixedReason
 			}
 		}
 		return ""
@@ -191,8 +203,11 @@ func scriptScheme(s string) string {
 // post to the admin API (a same-origin <form> passes the SameOrigin check).
 // The raw-text and template elements are refused too: browsers and parsers
 // disagree on where their text ends, which hides markup from any checker.
+// <link> loads a stylesheet into the page (and the unsandboxed admin
+// preview), which can restyle or overlay it and read input values through
+// attribute selectors.
 var blockedElements = map[string]bool{
-	"script": true, "object": true, "embed": true, "base": true, "form": true,
+	"script": true, "object": true, "embed": true, "base": true, "form": true, "link": true,
 	"style": true, "xmp": true, "plaintext": true, "noembed": true, "noframes": true,
 	"noscript": true, "template": true, "title": true, "textarea": true,
 }
@@ -299,6 +314,10 @@ func elementReason(tag string, attrs []html.Attribute) string {
 			return "a <meta http-equiv> element"
 		case name == "iframe" && k == "src" && !isHTTPURL(a.Val):
 			return "an <iframe> whose src is not an http(s) URL"
+		case k == "id" && reservedID(a.Val):
+			return reservedIDReason(a.Val)
+		case k == "class" && hasFixedClass(a.Val), k == "style" && hasFixedPosition(a.Val):
+			return fixedReason
 		}
 		if scheme := scriptScheme(a.Val); scheme != "" {
 			return fmt.Sprintf("a %s URL in the %s attribute of <%s>", scheme, k, name)
@@ -314,4 +333,52 @@ func elementReason(tag string, attrs []html.Attribute) string {
 func isHTTPURL(s string) bool {
 	n := normalizeURL(s)
 	return strings.HasPrefix(n, "https://") || strings.HasPrefix(n, "http://")
+}
+
+// reservedID reports whether id is one the site's own scripts look up with
+// getElementById (folio-shop, folio-search, gallery-img, article-cover, …).
+// An element with such an id placed in content comes first in the document
+// and would be read in place of the real one ("DOM clobbering"); the shop
+// and search configs carry the URLs their buttons open.
+func reservedID(id string) bool {
+	v := strings.ToLower(strings.TrimSpace(id))
+	for _, p := range []string{"folio-", "gallery-", "unsubscribe-"} {
+		if strings.HasPrefix(v, p) {
+			return true
+		}
+	}
+	return v == "article-cover"
+}
+
+func reservedIDReason(id string) string {
+	return fmt.Sprintf("the id %q, which the site's own scripts use (ids starting with folio-, gallery- or unsubscribe-, and article-cover, are reserved)", id)
+}
+
+// fixedReason: a fixed element can cover the whole page (or the admin's
+// article preview) with a lookalike sign-in form or a fake checkout.
+const fixedReason = "a fixed-position element (position: fixed or the fixed class), which can cover the page"
+
+// fixedPosition matches position:fixed in a style value, whatever the
+// spacing, case or comments.
+var fixedPosition = regexp.MustCompile(`(?i)position\s*:\s*fixed`)
+
+func hasFixedPosition(style string) bool {
+	return fixedPosition.MatchString(cssCommentRe.ReplaceAllString(style, ""))
+}
+
+var cssCommentRe = regexp.MustCompile(`/\*[\s\S]*?\*/`)
+
+// hasFixedClass reports whether a class list holds Tailwind's fixed
+// utility, with or without variants (md:fixed) or the important mark
+// (!fixed).
+func hasFixedClass(classes string) bool {
+	for _, c := range strings.Fields(classes) {
+		if i := strings.LastIndex(c, ":"); i >= 0 {
+			c = c[i+1:]
+		}
+		if strings.TrimPrefix(c, "!") == "fixed" {
+			return true
+		}
+	}
+	return false
 }

@@ -52,6 +52,20 @@ func TestScriptHitsRejects(t *testing.T) {
 		{"customClass", `a<b`, `customClass must not contain`},
 		{"customStyle", `width:expression(alert(1))`, "expression("},
 		{"customStyle", `background:url(javascript:alert(1))`, "javascript:"},
+		// DOM clobbering: content must not reuse the ids the site's scripts read.
+		{"elementId", `folio-search`, "reserved"},
+		{"elementId", ` Folio-Shop`, "reserved"},
+		{"elementId", `gallery-img`, "reserved"},
+		{"elementId", `article-cover`, "reserved"},
+		{"content", `<div id="folio-shop" hidden>{"urls":{"checkout":"javascript:x"}}</div>`, "reserved"},
+		{"content", `<span ID=unsubscribe-form>x</span>`, "reserved"},
+		// Overlays and foreign stylesheets.
+		{"content", `<link rel="stylesheet" href="https://evil.example/x.css">`, "<link> element"},
+		{"content", `<iframe src="https://evil.example" style="position: FIXED;inset:0"></iframe>`, "fixed-position"},
+		{"content", `<div style="position:/**/fixed">x</div>`, "fixed-position"},
+		{"content", `<div class="md:!fixed inset-0">x</div>`, "fixed-position"},
+		{"customClass", `fixed inset-0 z-50`, "fixed-position"},
+		{"customStyle", `position :fixed; top:0`, "fixed-position"},
 	} {
 		hits := ScriptHits("config", map[string]any{tc.key: tc.val})
 		if len(hits) != 1 || !strings.Contains(hits[0].Message, tc.want) || !strings.Contains(hits[0].Message, ScriptScopeHint) ||
@@ -74,6 +88,10 @@ func TestScriptHitsAllows(t *testing.T) {
 		{"customStyle", `box-shadow: 0 2px 8px rgba(0,0,0,.1); font-family: 'Inter'`},
 		{"elementId", `contact`},
 		{"customClass", `md:grid-cols-[1fr_2fr] site-intro`},
+		{"customClass", `sticky top-0 fixed-width`},
+		{"customStyle", `position: sticky; top: 0`},
+		{"elementId", `folio`},
+		{"content", `<p id="pricing" class="relative">Fixed price</p>`},
 		{"linkUrl", `/about#team`},
 		{"backgroundImage", `/uploads/a.webp`},
 	} {

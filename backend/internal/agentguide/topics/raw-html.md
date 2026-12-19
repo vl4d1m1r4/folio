@@ -63,8 +63,9 @@ could act as the logged-in owner. Unless your connection holds the `code`
 scope, a write that adds any of the following is refused with a 422 that names
 the field and says "script-capable markup needs the code scope":
 
-- `<script>`, `<object>`, `<embed>`, `<base>`, `<form>` or `<meta http-equiv>`
-  elements;
+- `<script>`, `<object>`, `<embed>`, `<base>`, `<form>`, `<link>` or
+  `<meta http-equiv>` elements (load fonts and stylesheets through the theme or
+  the custom code instead);
 - `<style>`, `<title>`, `<textarea>`, `<noscript>`, `<template>`, `<xmp>`,
   `<noembed>`, `<noframes>` and `<plaintext>` (also inside SVG: label an icon
   with `aria-label` instead of an SVG `<title>`; style it with `customClass` and
@@ -80,7 +81,13 @@ the field and says "script-capable markup needs the code scope":
   color field (`link_color`, `color`, …);
 - `"`, `<` or `>` in `elementId`, `customClass` or `customStyle`, and
   `expression(` or `javascript:` in `customStyle` (use single quotes in CSS,
-  e.g. `font-family: 'Inter'`).
+  e.g. `font-family: 'Inter'`);
+- an `elementId` or `id` attribute the site's own scripts use: anything
+  starting with `folio-`, `gallery-` or `unsubscribe-`, and `article-cover`;
+- a fixed-position element: `position: fixed` in `customStyle` or a `style`
+  attribute, or the `fixed` class (also `md:fixed`, `!fixed`) in
+  `customClass` or a `class` attribute. Such an element can cover the whole
+  page. `sticky` is allowed; a floating button or banner needs the custom code.
 
 This holds for every block write (insert, update, replace, copied trees,
 section trees, block patterns), article texts, product descriptions and
