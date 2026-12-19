@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
@@ -12,6 +12,7 @@ import {
   type OAuthErrorBody,
 } from "../../api/agents";
 import { useAuth } from "../../contexts/AuthContext";
+import { submitGuard } from "../../utils/submitGuard";
 
 // The OAuth consent page: /oauth/authorize sends the browser here with the
 // client's query. A signed-in admin approves (possibly with fewer scopes) or
@@ -144,6 +145,13 @@ function ConsentForm({ info, search }: { info: OAuthAuthorizeInfo; search: strin
       agentsApi.oauthDecide(search, approve, approve ? scopes : []),
     onSuccess: (res) => setLeaving(goTo(res.redirect_to)),
   });
+  // One decision at a time: a double click would otherwise send two and
+  // mint two codes.
+  const guard = useRef(submitGuard()).current;
+  const submit = (approve: boolean) => {
+    if (!guard.claim()) return;
+    decide.mutate(approve, { onError: () => guard.release() });
+  };
 
   const toggle = (s: AgentScope) =>
     setScopes((cur) =>
@@ -225,7 +233,7 @@ function ConsentForm({ info, search }: { info: OAuthAuthorizeInfo; search: strin
           type="button"
           className={secondaryBtn}
           disabled={busy}
-          onClick={() => decide.mutate(false)}
+          onClick={() => submit(false)}
         >
           Deny
         </button>
@@ -233,7 +241,7 @@ function ConsentForm({ info, search }: { info: OAuthAuthorizeInfo; search: strin
           type="button"
           className={primaryBtn}
           disabled={busy || scopes.length === 0}
-          onClick={() => decide.mutate(true)}
+          onClick={() => submit(true)}
         >
           Approve
         </button>
