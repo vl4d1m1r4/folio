@@ -108,3 +108,34 @@ test("openCurrent defaults to true", () => {
   assert.equal(navItems(links, "mk", "/mk/stanbeni/", {}).at(1).open, true);
   assert.equal(navItems(links, "mk", "/mk/stanbeni/", { openCurrent: true })[1].open, true);
 });
+
+test("external links may hold references", async () => {
+  const { navLinks, navLinkTarget } = await import("./navTree.js");
+  const data = {
+    languages: [{ code: "en", default: true }, { code: "mk" }],
+    pages: { byLang: {} },
+    articles: { byLang: { en: [{ id: 7, lang_code: "en", slug: "hello" }], mk: [{ id: 7, lang_code: "mk", slug: "zdravo" }] } },
+    products: { byLang: {} },
+  };
+  const list = [
+    { type: "external", label: "News", url: "folio:article/7#c", order: 0 },
+    { type: "external", label: "Gone", url: "folio:product/1", order: 1 },
+    { type: "external", label: "Menu", url: "/uploads/menu.pdf", order: 2 },
+    { type: "group", label: "G", url: "", order: 3, children: [{ type: "external", label: "N", url: "folio:article/7", order: 0 }] },
+  ];
+  const items = navItems(list, "mk", "/mk/articles/zdravo.html", { links: data });
+  assert.equal(items[0].href, "/mk/articles/zdravo.html#c");
+  assert.equal(items[0].external, false);
+  assert.equal(items[1].href, null);
+  assert.equal(items[2].href, "/uploads/menu.pdf");
+  assert.equal(items[2].external, true);
+  assert.equal(items[3].children[0].current, true);
+  assert.equal(items[3].open, true);
+
+  const decorated = navLinks(list, "en", data);
+  assert.equal(decorated[0].href, "/en/articles/hello.html#c");
+  assert.equal(decorated[3].children[0].href, "/en/articles/hello.html");
+  assert.equal(list[0].href, undefined, "input not modified");
+  assert.deepEqual(navLinkTarget({ type: "page", url: "/about/" }, "en"), { href: "/en/about/", external: false });
+  assert.deepEqual(navLinkTarget({ type: "group" }, "en"), { href: null, external: false });
+});

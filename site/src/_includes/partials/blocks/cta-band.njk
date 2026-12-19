@@ -1,4 +1,6 @@
 {% if b.config.cta_url or site.bookingUrl %}
+{#- A reference (folio:page/3) resolves per language; one to nothing renders the button without a link. -#}
+{%- set _cta = (b.config.cta_url | default(site.bookingUrl)) | resolveLink(lang) -%}
 {%- if _inContainer -%}
 <div class="text-center w-full{% if b.config.customClass %} {{ b.config.customClass | escape }}{% endif %}"{% if b.config.elementId %} id="{{ b.config.elementId }}"{% endif %}{% if b.config.customStyle %} style="{{ b.config.customStyle }}"{% endif %}>
   <h2 class="text-3xl font-bold mb-4" style="color: var(--color-text);">{{ b.config.headline | default("Ready to get started?") }}</h2>
@@ -6,11 +8,11 @@
     <p class="mb-8" style="color: var(--color-muted);">{{ b.config.body }}</p>
   {% endif %}
   <div class="flex flex-wrap justify-center gap-4">
-    <a href="{{ b.config.cta_url | default(site.bookingUrl) }}" rel="noopener noreferrer"
+    {% if _cta %}<a href="{{ _cta }}" rel="noopener noreferrer"{% else %}<span{% endif %}
        class="px-6 py-3 font-semibold transition-colors text-white"
        style="background: var(--color-accent); border-radius: var(--radius-button);">
       {{ b.config.cta_label | default("Book a call") }}
-    </a>
+    {% if _cta %}</a>{% else %}</span>{% endif %}
   </div>
 </div>
 {%- else -%}
@@ -21,11 +23,11 @@
       <p class="mb-8" style="color: var(--color-muted);">{{ b.config.body }}</p>
     {% endif %}
     <div class="flex flex-wrap justify-center gap-4">
-      <a href="{{ b.config.cta_url | default(site.bookingUrl) }}" rel="noopener noreferrer"
+      {% if _cta %}<a href="{{ _cta }}" rel="noopener noreferrer"{% else %}<span{% endif %}
          class="px-6 py-3 font-semibold transition-colors text-white"
          style="background: var(--color-accent); border-radius: var(--radius-button);">
         {{ b.config.cta_label | default("Book a call") }}
-      </a>
+      {% if _cta %}</a>{% else %}</span>{% endif %}
     </div>
   </div>
 </section>

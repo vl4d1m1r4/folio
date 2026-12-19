@@ -20,7 +20,7 @@
           "additionalProperties": { "type": "string" },
           "description": "Per-language label overrides, keyed by language code."
         },
-        "url": { "type": "string", "description": "Target for builtin and external links; empty for page, divider and group." },
+        "url": { "type": "string", "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$", "description": "Target for builtin and external links; empty for page, divider and group. An external link may hold a reference instead of a URL: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) opens that page, article or product in the visitor's language, in the same tab; a file links by its /uploads/<filename> URL. A reference to something deleted renders as a plain label." },
         "page_id": { "type": ["integer", "null"], "description": "The custom page's id, for type page." },
         "order": { "type": "integer", "description": "Position among its siblings." },
         "children": {

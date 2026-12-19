@@ -10,6 +10,7 @@ import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
 import { buttonHref, durationText } from "../../../utils/productLinks";
+import { canvasHref, isLinkRef } from "../../../utils/linkRefs";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -1405,7 +1406,7 @@ function marginClass(val: unknown, prefix: string): string {
  */
 function siteTextElement(c: Record<string, unknown>, content: string): string {
   const tagCfg = c.tag as string;
-  const tag = ["h1", "h2", "h3", "h4", "span", "code", "time"].includes(tagCfg)
+  const tag = ["h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tagCfg)
     ? tagCfg
     : "p";
   const cls: string[] = [];
@@ -2038,7 +2039,7 @@ function textToHtml(
     (translatedField(block, mode, activeLang, "content") as string) ?? "";
 
   const tag = (c.tag as string) || "p";
-  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "code"].includes(tag)
+  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tag)
     ? tag
     : "p";
   const fontSize = (c.fontSize as number | null) || null;
@@ -2150,10 +2151,9 @@ function buttonToHtml(
   const label = (translatedField(block, mode, lang, "label") as string) || "Button";
   // As button.njk: "Link to this product" inside a product context.
   // The link can differ per language, as the site merges translations[lang].
-  const href = buttonHref(
-    translatedConfig(block, mode, lang, ["href"]),
-    productCtx,
-    lang,
+  // A reference (folio:page/3) shows as "#": links don't navigate here.
+  const href = canvasHref(
+    buttonHref(translatedConfig(block, mode, lang, ["href"]), productCtx, lang),
   );
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
@@ -2252,7 +2252,7 @@ function imageToHtml(
   const c = translatedConfig(block, mode, activeLang, ["alt", "linkUrl"]);
   const src = (c.src as string) || "";
   const alt = escAttr((c.alt as string) || "");
-  const linkUrl = (c.linkUrl as string) || "";
+  const linkUrl = canvasHref((c.linkUrl as string) || "");
   const objectFit = (c.objectFit as string) || "cover";
   const borderRadius = (c.borderRadius as number) || 0;
   const width = (c.width as string) || "w-full";
@@ -2511,8 +2511,9 @@ function subnavTreeHtml(
             ? `<button type="button" class="folio-subnav-link folio-subnav-toggle folio-hover-link cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
             : `<span class="folio-subnav-link" style="color:${color};${ts}">${text}</span>`;
         } else {
+          // As the site: a reference (folio:article/7) opens in the same tab.
           const ext =
-            l.type === "external"
+            l.type === "external" && !isLinkRef(l.url)
               ? ` target="_blank" rel="noopener noreferrer"`
               : "";
           head = `<a class="folio-subnav-link folio-hover-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;

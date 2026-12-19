@@ -9,19 +9,39 @@ import (
 	"folio/internal/models"
 )
 
-// siteDefaultLang is the default of the "languages" setting, else of
-// config.yaml (cfg may be nil), else "en".
-func siteDefaultLang(ctx context.Context, repo *models.Repository, cfg *config.Config) string {
+// siteLanguages are the stored "languages" setting, else those of
+// config.yaml (cfg may be nil), else none.
+func siteLanguages(ctx context.Context, repo *models.Repository, cfg *config.Config) []config.Language {
 	if raw, err := repo.GetSetting(ctx, "languages"); err == nil && raw != "" && raw != "null" {
 		var stored []config.Language
 		if json.Unmarshal([]byte(raw), &stored) == nil && len(stored) > 0 {
-			return (&config.Config{Languages: stored}).DefaultLanguage().Code
+			return stored
 		}
 	}
 	if cfg != nil {
-		return cfg.DefaultLanguage().Code
+		return cfg.Languages
+	}
+	return nil
+}
+
+// siteDefaultLang is the default of the "languages" setting, else of
+// config.yaml (cfg may be nil), else "en".
+func siteDefaultLang(ctx context.Context, repo *models.Repository, cfg *config.Config) string {
+	if langs := siteLanguages(ctx, repo, cfg); len(langs) > 0 {
+		return (&config.Config{Languages: langs}).DefaultLanguage().Code
 	}
 	return "en"
+}
+
+// visitorLang is lang when it is one of the site's languages, else the
+// site's default language.
+func visitorLang(ctx context.Context, repo *models.Repository, cfg *config.Config, lang string) string {
+	for _, l := range siteLanguages(ctx, repo, cfg) {
+		if lang != "" && l.Code == lang {
+			return lang
+		}
+	}
+	return siteDefaultLang(ctx, repo, cfg)
 }
 
 // storedUIStrings returns the stored ui_strings by language; non-string
@@ -60,6 +80,11 @@ func ownerEmailStrings(ctx context.Context, repo *models.Repository, cfg *config
 type siteInfo struct {
 	Name         string `json:"name"`
 	ContactEmail string `json:"contactEmail"`
+	// ContactConfirmation: whether a contact form visitor gets a copy of
+	// their message (off unless the owner turns it on).
+	ContactConfirmation struct {
+		Enabled bool `json:"enabled"`
+	} `json:"contactConfirmation"`
 }
 
 // siteSetting reads the stored "site" setting; a missing or broken one

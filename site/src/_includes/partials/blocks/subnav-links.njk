@@ -4,7 +4,8 @@
 {%- set layout = cfg.layout or "vertical" -%}
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}
 {%- set childrenMode = cfg.children or "hide" -%}
-{%- set sourceLinks = footer.byLang[lang] if source === "footer" else nav.byLang[lang] -%}
+{#- href/external per link: references (folio:article/7) resolve per language (lib/navTree.js navLinks). -#}
+{%- set sourceLinks = (footer.byLang[lang] if source === "footer" else nav.byLang[lang]) | navLinks(lang) -%}
 {#- gap: Tailwind gap step (like the row block's gapX); unset keeps the old spacing. -#}
 {%- set gapN = cfg | subnavGap -%}
 {%- set hasGap = gapN !== null -%}
@@ -94,10 +95,10 @@
           <li>
             {% if item.type === "group" %}
               <span style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</span>
-            {% elif item.type === "builtin" or item.type === "page" %}
-              <a href="/{{ lang }}{{ item.url }}" class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+            {% elif item.href %}
+              <a href="{{ item.href }}"{% if item.external %} target="_blank" rel="noopener noreferrer"{% endif %} class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
             {% else %}
-              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+              <span class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</span>
             {% endif %}
           </li>
         {% endif %}

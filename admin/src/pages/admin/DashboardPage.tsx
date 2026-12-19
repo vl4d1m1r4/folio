@@ -12,6 +12,7 @@ import {
   Settings,
 } from "lucide-react";
 import { adminApi } from "../../api/client";
+import ContactEmailWarning from "../../components/admin/ContactEmailWarning";
 import type { Article } from "../../api/types";
 
 function timeAgo(dateStr: string): string {
@@ -304,6 +305,8 @@ export default function DashboardPage() {
                 View all
               </Link>
             </div>
+
+            <ContactEmailWarning compact />
 
             {contactsQ.isLoading ? (
               <p className="text-sm text-(--color-muted)">Loading…</p>

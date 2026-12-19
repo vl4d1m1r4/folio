@@ -64,9 +64,6 @@ a way the owner can't maintain.
   attributes (`onclick`…), `<style>`/`<title>`/`<form>` elements, `javascript:`
   URLs and iframes without an `https://` source are refused in blocks, articles, products and settings
   (`get_guide("raw-html")` lists exactly what).
-- **A Text block has no `div` element** (only p, h1–h4, span, code and
-  time). Build structure from Containers; keep markup inside a Text block
-  inline.
 - **Rich text, article bodies and product descriptions** are edited with the
   admin's rich-text editor, which drops markup it doesn't know (SVG, iframes,
   classes). Keep them to paragraphs, headings, lists, links, images and simple
@@ -88,9 +85,9 @@ a way the owner can't maintain.
   company and phone, email and message) and the Newsletter sign-up. No other
   fields, no file uploads, no other form types. For anything else, link to or
   embed an outside form service in a Text block.
-- **The contact form sends no confirmation to the visitor**, and the owner's
-  notification has no Reply-To. Mail is sent only once the developer has set
-  up an email provider (`get_guide("secrets")`).
+- **The visitor confirmation email is the owner's choice** (off by default,
+  Settings → Email in the admin); agents can't turn it on. Mail is sent only
+  once the developer has set up an email provider (`get_guide("secrets")`).
 
 ## Media
 

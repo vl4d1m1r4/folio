@@ -156,3 +156,16 @@ func TestStoredValueShapesValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestTextBlockAcceptsSpanAndDiv(t *testing.T) {
+	for _, tag := range []string{"span", "div"} {
+		bs := parseBlocks(t, `[{"id":"t1","type":"text","visible":true,"order":0,"config":{"tag":"`+tag+`","content":"x"}}]`)
+		if _, err := Default().ValidateTree(bs, ValidateOptions{Mode: ModeHome, Strict: true}); err != nil {
+			t.Errorf("tag %s rejected: %v", tag, err)
+		}
+	}
+	bs := parseBlocks(t, `[{"id":"t1","type":"text","visible":true,"order":0,"config":{"tag":"section","content":"x"}}]`)
+	if _, err := Default().ValidateTree(bs, ValidateOptions{Mode: ModeHome, Strict: true}); err == nil {
+		t.Error("tag section accepted")
+	}
+}

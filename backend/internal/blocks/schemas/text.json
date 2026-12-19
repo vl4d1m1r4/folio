@@ -54,11 +54,12 @@
             "h3",
             "h4",
             "span",
+            "div",
             "code",
             "time"
           ],
           "default": "p",
-          "description": "HTML element. The admin offers p, h1-h4 and code; span and time are also rendered. Pick headings by document structure (one h1 per page), not size: set fontSize for size."
+          "description": "HTML element. The admin offers p, h1-h4, span (inline), div (block) and code; time is also rendered. span and div default to 1rem like p. Pick headings by document structure (one h1 per page), not size: set fontSize for size."
         },
         "content": {
           "type": "string",

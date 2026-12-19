@@ -99,6 +99,18 @@ var Defaults = map[string]string{
 	"email_test_subject":                  "Test email from {site}",
 	"email_test_intro":                    "This is a test email sent from your site's admin panel.",
 	"email_test_success":                  "If you received it, email delivery works.",
+	"email_contact_confirmation_subject":  "We received your message",
+	"email_contact_confirmation_intro":    "Thank you for your message. We will get back to you soon.",
+}
+
+// LanguageDefaults are built-in translations of some email strings, used
+// before the stored ui_strings of that language (an owner's translation
+// wins) and after those of the languages it falls back to.
+var LanguageDefaults = map[string]map[string]string{
+	"mk": {
+		"email_contact_confirmation_subject": "Ја добивме вашата порака",
+		"email_contact_confirmation_intro":   "Ви благодариме за пораката. Ќе ви одговориме наскоро.",
+	},
 }
 
 //go:embed templates/*.html
@@ -108,7 +120,7 @@ var files embed.FS
 var templates = map[string]*template.Template{}
 
 func init() {
-	for _, name := range []string{"contact", "test"} {
+	for _, name := range []string{"contact", "contact_confirmation", "test"} {
 		templates[name] = template.Must(template.New(name).ParseFS(files, "templates/layout.html", "templates/"+name+".html"))
 	}
 	templates["order"] = template.Must(template.New("order").ParseFS(files,
@@ -143,6 +155,9 @@ func Strings(lang, defaultLang string, stored map[string]map[string]string) map[
 		}
 	}
 	for _, l := range layers {
+		for k, v := range LanguageDefaults[l] {
+			out[k] = v
+		}
 		for k := range Defaults {
 			if v := stored[l][k]; v != "" {
 				out[k] = v
@@ -487,6 +502,31 @@ func RenderContact(m Contact, s map[string]string) (subj, body string, err error
 		}
 	}
 	body, err = render("contact", d)
+	if err != nil {
+		return "", "", err
+	}
+	return d.Subject, body, nil
+}
+
+// contactConfirmationData is what templates/contact_confirmation.html is
+// executed with. It holds nothing the visitor typed.
+type contactConfirmationData struct {
+	T       map[string]string
+	Subject string
+}
+
+// RenderContactConfirmation returns the subject and HTML body of the
+// confirmation a visitor gets for their contact form message. It holds only
+// the owner's texts and the site name (site, for the subject's {site}),
+// never anything the visitor sent: the form must not relay their words to
+// the address they typed. A {name} left in a stored subject is dropped.
+func RenderContactConfirmation(site string, s map[string]string) (subj, body string, err error) {
+	t := texts(s)
+	d := contactConfirmationData{
+		T:       t,
+		Subject: subject(t["email_contact_confirmation_subject"], map[string]string{"site": site, "name": ""}),
+	}
+	body, err = render("contact_confirmation", d)
 	if err != nil {
 		return "", "", err
 	}

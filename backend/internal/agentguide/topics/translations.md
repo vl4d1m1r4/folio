@@ -64,8 +64,10 @@ by config key:
   one value for every language, notably an **Image's `src`** and **Gallery
   items**.
 - **Links and alt texts are usually shared**: `config.href` (a Button),
-  `config.alt` and `config.linkUrl` (an Image) are the value every language
-  uses. Give a language its own value only where it differs, as an override
+  `config.alt` and `config.linkUrl` (an Image) and `config.cta_url` (Hero, CTA
+  band) are the value every language uses. For a page, article or product of
+  the site, a shared reference such as `folio:page/3` is the simplest: it
+  resolves to each language's own URL (`get_guide("composition")`). Give a language its own value only where it differs, as an override
   in `translations[lang]`; the admin does the same (edits in the default
   language change `config`, edits in another language set or clear that
   language's override). A button whose English page has another slug:
@@ -76,7 +78,8 @@ by config key:
  "translations": {"mk": {"label": "Контакт"}, "en": {"label": "Contact", "href": "/en/contact/"}}}
 ```
 
-- Without an override, the shared `config.href` serves every language:
+- Without an override, a shared URL (not a reference) serves every language
+  as written:
   - On the home page (`/mk/`, `/en/`), a relative link such as `projects/`
     opens each language's own page, provided the page has the same slug in
     every language.
@@ -108,7 +111,9 @@ the default language's text, or else the English one.
 
 Navigation and footer items take a `label` and per-language `labels`; a
 `{"type": "page", "page_id": 3}` item links to that page's URL in each
-language:
+language. An `external` item whose `url` is a reference (`folio:article/7`,
+`folio:product/2`) links to an article or product the same way, in the same
+tab:
 
 ```json
 [

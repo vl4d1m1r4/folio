@@ -53,9 +53,10 @@
         },
         "href": {
           "type": "string",
+          "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$",
           "default": "",
           "x-translatable": true,
-          "description": "Link target: a URL, a path (/en/contact.html) or an anchor (#contact). \"\" renders href=\"#\". Ignored when linkToProduct applies. In section trees (home, header, footer) and article/product layouts, config.href is the value every language shares and translations[lang].href overrides it for one language; in a page tree it lives in config.href."
+          "description": "Link target: a reference, a URL, a path (/en/contact.html) or an anchor (#contact). Prefer a reference for the site's own content: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) links each language to its own translation (the default language's when it has none) and renders no link once the target is deleted; a file links by its /uploads/<filename> URL. An unresolvable reference renders the button as plain text (no link). \"\" renders href=\"#\". Ignored when linkToProduct applies. In section trees (home, header, footer) and article/product layouts, config.href is the value every language shares and translations[lang].href overrides it for one language; in a page tree it lives in config.href."
         },
         "linkToProduct": {
           "type": "boolean",

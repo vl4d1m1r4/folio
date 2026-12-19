@@ -194,6 +194,8 @@ export interface SiteSettingsData {
   url: string;
   bookingUrl: string;
   contactEmail: string;
+  /** Owner setting: send contact form visitors a short thank-you email (the owner's texts only, no copy of their message). */
+  contactConfirmation?: { enabled: boolean };
   tags: string[];
   favicon: string;
   logo: string;
@@ -676,4 +678,13 @@ export interface TwoFactorSetup {
   secret: string;
   otpauth_url: string;
   qr_png_base64: string;
+}
+
+/** GET /admin/contacts/email-status: can contact notifications be sent? */
+export interface ContactEmailStatus {
+  provider: string;
+  /** The email provider has credentials. */
+  configured: boolean;
+  /** A contact address (Settings → Email or CONTACT_EMAIL) is set. */
+  recipient_set: boolean;
 }

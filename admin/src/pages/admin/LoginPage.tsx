@@ -2,9 +2,11 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { adminRedirectTarget } from "../../utils/adminRedirect";
+import { useSiteIdentity } from "../../hooks/useSiteIdentity";
 
 export default function LoginPage() {
   const { login, completeTwoFactor } = useAuth();
+  const brand = useSiteIdentity();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [username, setUsername] = useState("");
@@ -45,7 +47,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-(--color-bg)">
       <div className="bg-(--color-bg-surface) rounded-lg shadow p-8 w-full max-w-sm border border-(--color-border)">
-        <h1 className="text-2xl font-bold mb-6 text-center">Blog Admin</h1>
+        <h1 className="text-2xl font-bold mb-6 text-center">{brand}</h1>
         <form onSubmit={handleSubmit} className="space-y-4">
           {step === "password" ? (
             <>

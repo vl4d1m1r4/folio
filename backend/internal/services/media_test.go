@@ -219,6 +219,13 @@ func TestListMediaSearch(t *testing.T) {
 	if total != 2 || len(items) != 1 {
 		t.Fatalf("paged search = %d items, total %d", len(items), total)
 	}
+	// The stored file name finds its upload too (the admin's link field
+	// names a /uploads/<filename> link by its original name).
+	stored := items[0].Filename
+	items, total, _ = c.ListMedia(ctx, stored, 50, 0)
+	if total != 1 || len(items) != 1 || items[0].Filename != stored {
+		t.Fatalf("search by stored name %q = %+v, total %d", stored, items, total)
+	}
 }
 
 func TestMediaReferenced(t *testing.T) {

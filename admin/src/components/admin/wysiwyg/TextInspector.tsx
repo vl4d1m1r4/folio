@@ -29,6 +29,8 @@ const TAG_OPTIONS = [
   { value: "h2", label: "Heading 2" },
   { value: "h3", label: "Heading 3" },
   { value: "h4", label: "Heading 4" },
+  { value: "span", label: "Span (inline)" },
+  { value: "div", label: "Div (block)" },
   { value: "code", label: "Code" },
 ];
 

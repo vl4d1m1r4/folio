@@ -47,7 +47,7 @@ func addDesignTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addTool(s, scopes, actor.Design, &mcp.Tool{
 		Name: "set_links",
-		Description: "Replace a whole link list. nav and footer items are {type: builtin|page|external|divider|group, label, labels?: {lang: text}, url?, page_id?, children?}; " +
+		Description: "Replace a whole link list. nav and footer items are {type: builtin|page|external|divider|group, label, labels?: {lang: text}, url?, page_id?, children?}; an external item's url may be a reference (folio:page/<id>, folio:article/<id>, folio:product/<id>) that links each language to its own translation. " +
 			"social items are {platform, url}. get_links first when you only change part of it. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in setLinksIn) (linksOut, error) { return setLinks(ctx, d, in) })
 

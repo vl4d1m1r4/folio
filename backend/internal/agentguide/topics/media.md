@@ -71,9 +71,9 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
 
 - Image: `src`, `alt`, `aspectRatio` (e.g. `"3 / 2"`) and `objectFit` (`cover`
   crops, `contain` letterboxes) make consistent cards from pictures of
-  different shapes. `linkUrl` links the picture, and `eager: true` loads it at
-  once (only the first large picture of a page); the admin's inspector has no
-  field for either yet.
+  different shapes. `linkUrl` links the picture (the inspector's "Link"
+  field), and `eager: true` loads it at once (only the first large picture of
+  a page; no admin field yet).
 - In section trees an Image's `src` is one value for every language, while
   its `alt` and `linkUrl` can differ per language in `translations[lang]`
   (`get_guide("translations")`). `imgWidth` and `imgHeight` (the picture's
@@ -83,7 +83,9 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
 ## PDFs and downloads
 
 - Upload a PDF (a menu, a price list, a brochure) and link its `media.url`
-  (`/uploads/<uuid>.pdf`) from a Button's `href` or an `<a href>` in a Text
-  block. Browsers open it in their PDF viewer. Name the link for what the
+  (`/uploads/<uuid>.pdf`) from a Button's `href`, an Image's `linkUrl`, a Hero
+  or CTA band `cta_url`, an `external` nav item or an `<a href>` in a Text
+  block. Use the plain URL, not a reference: upload file names never change.
+  The admin's link field shows it as "File: <original name>". Browsers open it in their PDF viewer. Name the link for what the
   file is ("Download the menu (PDF)").
 - Don't put a PDF in an Image block: it is not a picture.

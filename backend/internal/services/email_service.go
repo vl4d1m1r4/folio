@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/mail"
 	"net/smtp"
 	"net/url"
 	"strings"
@@ -22,6 +23,50 @@ import (
 // EmailSender is the common interface for all email transport implementations.
 type EmailSender interface {
 	SendEmail(ctx context.Context, to, subject, htmlBody string) error
+}
+
+// EmailOptions are the optional parts of a message.
+type EmailOptions struct {
+	// ReplyTo is the Reply-To address. Pass it through ReplyToAddress first:
+	// a value that isn't a single plain address is dropped.
+	ReplyTo string
+}
+
+// optionsSender is an EmailSender that also takes EmailOptions; both
+// providers are one.
+type optionsSender interface {
+	SendEmailWithOptions(ctx context.Context, to, subject, htmlBody string, opts EmailOptions) error
+}
+
+// SendEmailWithOptions sends through s with opts when s supports them, else
+// as a plain SendEmail (test fakes, other senders).
+func SendEmailWithOptions(ctx context.Context, s EmailSender, to, subject, htmlBody string, opts EmailOptions) error {
+	if o, ok := s.(optionsSender); ok {
+		return o.SendEmailWithOptions(ctx, to, subject, htmlBody, opts)
+	}
+	return s.SendEmail(ctx, to, subject, htmlBody)
+}
+
+// ReplyToAddress returns raw as a Reply-To address, or "" on any doubt: it
+// must be one plain ASCII addr-spec (no display name, no list), at most 254
+// bytes, without control characters, that net/mail parses back to itself. The
+// result is safe to put in a mail header.
+func ReplyToAddress(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 254 {
+		return ""
+	}
+	// ASCII only: no control characters, no Unicode (NEL, IDN, …).
+	for i := 0; i < len(raw); i++ {
+		if b := raw[i]; b < 0x20 || b >= 0x7f {
+			return ""
+		}
+	}
+	a, err := mail.ParseAddress(raw)
+	if err != nil || a.Name != "" || a.Address != raw || strings.ContainsAny(a.Address, "\r\n<>,;\"") {
+		return ""
+	}
+	return a.Address
 }
 
 // logSkipped records a send skipped because the provider has no credentials.
@@ -101,16 +146,12 @@ func (s *MSGraphEmailService) getToken(ctx context.Context) (string, error) {
 // SendEmail sends an HTML email via Microsoft Graph.
 // Returns nil immediately if no credentials are configured.
 func (s *MSGraphEmailService) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
-	if s.tenantID == "" && s.clientID == "" {
-		logSkipped(to, subject)
-		return nil
-	}
+	return s.SendEmailWithOptions(ctx, to, subject, htmlBody, EmailOptions{})
+}
 
-	token, err := s.getToken(ctx)
-	if err != nil {
-		return fmt.Errorf("email: acquire token: %w", err)
-	}
-
+// msGraphPayload is the sendMail request body. An invalid opts.ReplyTo is
+// left out.
+func msGraphPayload(to, subject, htmlBody string, opts EmailOptions) ([]byte, error) {
 	type addr struct{ Address string }
 	type recipient struct{ EmailAddress addr }
 	type body struct {
@@ -121,6 +162,7 @@ func (s *MSGraphEmailService) SendEmail(ctx context.Context, to, subject, htmlBo
 		Subject      string
 		Body         body
 		ToRecipients []recipient
+		ReplyTo      []recipient `json:"replyTo,omitempty"`
 	}
 	type payload struct{ Message message }
 
@@ -129,8 +171,25 @@ func (s *MSGraphEmailService) SendEmail(ctx context.Context, to, subject, htmlBo
 		Body:         body{ContentType: "HTML", Content: htmlBody},
 		ToRecipients: []recipient{{EmailAddress: addr{Address: to}}},
 	}}
+	if rt := ReplyToAddress(opts.ReplyTo); rt != "" {
+		p.Message.ReplyTo = []recipient{{EmailAddress: addr{Address: rt}}}
+	}
+	return json.Marshal(p)
+}
 
-	raw, err := json.Marshal(p)
+// SendEmailWithOptions is SendEmail with EmailOptions.
+func (s *MSGraphEmailService) SendEmailWithOptions(ctx context.Context, to, subject, htmlBody string, opts EmailOptions) error {
+	if s.tenantID == "" && s.clientID == "" {
+		logSkipped(to, subject)
+		return nil
+	}
+
+	token, err := s.getToken(ctx)
+	if err != nil {
+		return fmt.Errorf("email: acquire token: %w", err)
+	}
+
+	raw, err := msGraphPayload(to, subject, htmlBody, opts)
 	if err != nil {
 		return err
 	}
@@ -181,13 +240,17 @@ func NewSMTPEmailService(host, port, user, pass, sender string) EmailSender {
 const smtpDefaultTimeout = 30 * time.Second
 
 // buildSMTPMessage returns the RFC 5322 message. A non-ASCII subject is
-// RFC 2047 encoded; an ASCII one is left as is.
-func buildSMTPMessage(sender, to, subject, htmlBody string) []byte {
+// RFC 2047 encoded; an ASCII one is left as is. An invalid replyTo is left
+// out.
+func buildSMTPMessage(sender, to, subject, htmlBody, replyTo string) []byte {
 	// Format addresses as "addr <addr>" as required by Gmail and other strict MTAs.
 	fmtAddr := func(a string) string { return a + " <" + a + ">" }
 	var msg strings.Builder
 	msg.WriteString("From: " + fmtAddr(sender) + "\r\n")
 	msg.WriteString("To: " + fmtAddr(to) + "\r\n")
+	if rt := ReplyToAddress(replyTo); rt != "" {
+		msg.WriteString("Reply-To: <" + rt + ">\r\n")
+	}
 	msg.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", subject) + "\r\n")
 	msg.WriteString("MIME-Version: 1.0\r\n")
 	msg.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n")
@@ -201,6 +264,11 @@ func buildSMTPMessage(sender, to, subject, htmlBody string) []byte {
 // bounded by ctx's deadline (30 s when it has none) and stops when ctx is
 // cancelled.
 func (s *SMTPEmailService) SendEmail(ctx context.Context, to, subject, htmlBody string) error {
+	return s.SendEmailWithOptions(ctx, to, subject, htmlBody, EmailOptions{})
+}
+
+// SendEmailWithOptions is SendEmail with EmailOptions.
+func (s *SMTPEmailService) SendEmailWithOptions(ctx context.Context, to, subject, htmlBody string, opts EmailOptions) error {
 	if s.host == "" {
 		logSkipped(to, subject)
 		return nil
@@ -212,7 +280,7 @@ func (s *SMTPEmailService) SendEmail(ctx context.Context, to, subject, htmlBody 
 	}
 	deadline, _ := ctx.Deadline()
 	addr := net.JoinHostPort(s.host, s.port)
-	raw := buildSMTPMessage(s.sender, to, subject, htmlBody)
+	raw := buildSMTPMessage(s.sender, to, subject, htmlBody, opts.ReplyTo)
 
 	implicitTLS := s.port == "465"
 	var conn net.Conn
