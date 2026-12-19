@@ -73,6 +73,14 @@ export function ButtonInspector({
     usesTranslations(mode)
       ? onTransChange("label", v)
       : onConfigChange("label", v);
+  // So is the link: each language can point to its own page.
+  const href =
+    (translatedField({ config: c, translations }, mode, activeLang, "href") as
+      string | undefined) ?? "";
+  const setHref = (v: string) =>
+    usesTranslations(mode)
+      ? onTransChange("href", v)
+      : onConfigChange("href", v);
   return (
     <div>
       <div className="px-4 py-3 border-b border-(--color-border) bg-(--color-bg-surface)">
@@ -119,8 +127,8 @@ export function ButtonInspector({
               <p className="text-[11px] text-(--color-muted) mb-1.5">URL</p>
               <input
                 type="text"
-                value={(c.href as string) ?? ""}
-                onChange={(e) => onConfigChange("href", e.target.value)}
+                value={href}
+                onChange={(e) => setHref(e.target.value)}
                 placeholder="https://... or #section"
                 className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
               />

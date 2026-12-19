@@ -159,7 +159,11 @@ export function InspectorPanel({
         {block.type === "image" && (
           <ImageInspector
             config={block.config}
+            translations={(block as HomeBlock).translations}
+            mode={mode}
+            activeLang={activeLang}
             onConfigChange={cfgChange}
+            onTransChange={transChange}
             themeColors={themeColors}
           />
         )}

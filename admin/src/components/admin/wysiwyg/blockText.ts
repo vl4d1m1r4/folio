@@ -33,3 +33,22 @@ export function translatedField(
   }
   return block.config[key];
 }
+
+/**
+ * The block's config with the given keys taken from the active language, as
+ * {@link translatedField} reads them. Used where a renderer reads several
+ * fields from one config object (links and alt text, for example).
+ */
+export function translatedConfig(
+  block: {
+    config: Record<string, unknown>;
+    translations?: Record<string, Record<string, unknown>>;
+  },
+  mode: BuilderMode,
+  lang: string,
+  keys: readonly string[],
+): Record<string, unknown> {
+  const out = { ...block.config };
+  for (const k of keys) out[k] = translatedField(block, mode, lang, k);
+  return out;
+}

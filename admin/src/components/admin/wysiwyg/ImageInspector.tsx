@@ -7,9 +7,16 @@ import {
   CustomStyleSection,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
+import { translatedField, usesTranslations } from "./blockText";
+import type { BuilderMode } from "./blockText";
+import { parseIntrinsicSize } from "./imageSize";
 
 interface ImageInspectorProps {
   config: Record<string, unknown>;
+  translations?: Record<string, Record<string, unknown>>;
+  mode: BuilderMode;
+  activeLang: string;
+  onTransChange: (key: string, value: string) => void;
   onConfigChange: (key: string, value: unknown) => void;
   themeColors?: Record<string, string>;
 }
@@ -21,9 +28,19 @@ const numInput =
 
 export function ImageInspector({
   config: c,
+  translations,
+  mode,
+  activeLang,
+  onTransChange,
   onConfigChange,
 }: ImageInspectorProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  // Alt text is per language in the builders that translate text.
+  const alt =
+    (translatedField({ config: c, translations }, mode, activeLang, "alt") as
+      string | undefined) ?? "";
+  const setAlt = (v: string) =>
+    usesTranslations(mode) ? onTransChange("alt", v) : onConfigChange("alt", v);
 
   return (
     <div>
@@ -70,8 +87,8 @@ export function ImageInspector({
           <p className={sLabel}>Alt Text</p>
           <input
             type="text"
-            value={(c.alt as string) ?? ""}
-            onChange={(e) => onConfigChange("alt", e.target.value)}
+            value={alt}
+            onChange={(e) => setAlt(e.target.value)}
             placeholder="Describe the image…"
             className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
           />
@@ -115,6 +132,40 @@ export function ImageInspector({
               </select>
             </div>
           </div>
+        </div>
+
+        {/* Intrinsic size */}
+        <div className="py-3">
+          <p className={sLabel}>Intrinsic Size</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ["imgWidth", "Width (px)"],
+                ["imgHeight", "Height (px)"],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-[11px] text-(--color-muted) mb-1">
+                  {label}
+                </label>
+                <div className={numInput}>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={typeof c[key] === "number" ? (c[key] as number) : ""}
+                    onChange={(e) =>
+                      onConfigChange(key, parseIntrinsicSize(e.target.value))
+                    }
+                    className="flex-1 min-w-0 bg-transparent border-none text-sm outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-(--color-muted) mt-1">
+            Intrinsic size; reserves space while the image loads.
+          </p>
         </div>
 
         {/* Object fit */}
