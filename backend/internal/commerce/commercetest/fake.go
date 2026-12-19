@@ -54,6 +54,9 @@ type Fake struct {
 	nextID    int64
 	nextRule  int64
 	failures  map[string][]failure // "METHOD pattern" → queued failures
+	// flagged is what calendar and rules updates answer as the appointments
+	// they left outside open time (see SetFlagged).
+	flagged []int64
 }
 
 // New starts a fake that accepts secret as its bearer token; it is closed
@@ -148,6 +151,21 @@ func (f *Fake) SetLiveAppointments(id int64, n int) {
 	if c, ok := f.calendars[id]; ok {
 		c.LiveAppointments = n
 	}
+}
+
+// SetFlagged makes every later calendar or rules update answer ids as the
+// appointments it left outside open time (commerce's "flagged").
+func (f *Fake) SetFlagged(ids ...int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.flagged = append([]int64(nil), ids...)
+}
+
+func (f *Fake) flaggedIDs() []int64 {
+	if f.flagged == nil {
+		return []int64{}
+	}
+	return append([]int64(nil), f.flagged...)
 }
 
 // Rules returns a calendar's stored rules as JSON (with ids and positions).
@@ -273,7 +291,7 @@ func (f *Fake) updateCalendar(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		commerce.Calendar
 		Flagged []int64 `json:"flagged"`
-	}{*c, []int64{}})
+	}{*c, f.flaggedIDs()})
 }
 
 func (f *Fake) deleteCalendar(w http.ResponseWriter, r *http.Request) {
@@ -322,7 +340,7 @@ func (f *Fake) putRules(w http.ResponseWriter, r *http.Request) {
 		rules[i] = in
 	}
 	f.rules[c.ID] = rules
-	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "flagged": []int64{}})
+	writeJSON(w, http.StatusOK, map[string]any{"rules": rules, "flagged": f.flaggedIDs()})
 }
 
 func (f *Fake) getSettings(w http.ResponseWriter, _ *http.Request) {

@@ -241,8 +241,11 @@ func (c *Core) registerBooking() {
 			if err := json.Unmarshal(before, &s); err != nil {
 				return "", fmt.Errorf("calendar %d snapshot: %w", id, err)
 			}
-			_, _, err = api.UpdateCalendar(ctx, id, s.Name, s.TimeZone)
-			return "", bookingError(err)
+			_, flagged, err := api.UpdateCalendar(ctx, id, s.Name, s.TimeZone)
+			if err != nil {
+				return "", bookingError(err)
+			}
+			return flaggedNote(fmt.Sprintf("calendar %d", id), flagged), nil
 		},
 	})
 	c.register(changes.CalendarRules, entityKind{
@@ -281,8 +284,11 @@ func (c *Core) registerBooking() {
 			if err != nil {
 				return "", err
 			}
-			_, _, err = api.PutRules(ctx, id, before)
-			return "", bookingError(err)
+			_, flagged, err := api.PutRules(ctx, id, before)
+			if err != nil {
+				return "", bookingError(err)
+			}
+			return flaggedNote(fmt.Sprintf("the rules of calendar %d", id), flagged), nil
 		},
 	})
 	c.register(changes.BookingSettings, entityKind{
@@ -312,6 +318,20 @@ func (c *Core) registerBooking() {
 	})
 }
 
+// flaggedNote is the undo note for the appointments a restore of what left
+// outside open time (commerce's "flagged"), or "" when there are none. A
+// normal write returns them to its caller; an undo must not drop them.
+func flaggedNote(what string, flagged []int64) string {
+	if len(flagged) == 0 {
+		return ""
+	}
+	ids := make([]string, len(flagged))
+	for i, id := range flagged {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	return fmt.Sprintf("restoring %s left appointment(s) %s outside open time; check them in the admin", what, strings.Join(ids, ", "))
+}
+
 // writeRemote runs call, a write to a commerce entity. With a change set on
 // the actor it reads ref's before state first and its after state once call
 // succeeded, then records both in one short transaction; the HTTP calls never
@@ -334,6 +354,12 @@ func (c *Core) writeRemote(ctx context.Context, ref changes.Ref, call func() err
 	if !ok || !k.remote {
 		return fmt.Errorf("services: %q is not a remote entity type", ref.Type)
 	}
+	// Refuse before calling commerce, so a write into a set an undo closed
+	// changes nothing. Undo closes sets under bookingMu, which this holds, so
+	// the set can't close between here and the record.
+	if err := c.checkSetWritable(ctx, c.repo, setID); err != nil {
+		return err
+	}
 	before, exists, err := k.state(ctx, c.repo, ref.Key)
 	if err != nil {
 		return err
@@ -344,7 +370,19 @@ func (c *Core) writeRemote(ctx context.Context, ref changes.Ref, call func() err
 	if err := call(); err != nil {
 		return err
 	}
-	return c.recordRemote(ctx, setID, ref, before, exists)
+	return c.recordRemoteWrite(ctx, setID, ref, before, exists)
+}
+
+// checkSetWritable is Writer.checkSet for the commerce writes, which run
+// outside a Folio write transaction.
+func (c *Core) checkSetWritable(ctx context.Context, r *models.Repository, setID string) error {
+	if err := r.CheckChangeSetWritable(ctx, setID); err != nil {
+		if errors.Is(err, models.ErrChangeSetUnavailable) {
+			return ChangeSetUnavailable(setID)
+		}
+		return internalError("failed to load the change set", err)
+	}
+	return nil
 }
 
 // unknownAfterHash marks an after state that couldn't be read; it matches no
@@ -354,7 +392,20 @@ const unknownAfterHash = "unknown"
 // recordRemote records ref's before (first touch only) and its current
 // after-hash in setID. It runs after the remote write succeeded, so a failure
 // to read the after state is logged rather than reported as a failed write.
+// Undo uses it to record its own (already closed) set.
 func (c *Core) recordRemote(ctx context.Context, setID string, ref changes.Ref, before []byte, exists bool) error {
+	return c.recordRemoteEntity(ctx, setID, ref, before, exists, false)
+}
+
+// recordRemoteWrite is recordRemote for an agent's write: the set must
+// still be writable, and an entity the set already holds is tainted when
+// before (its state just before this write) isn't the set's last after
+// state, as Writer.Track does.
+func (c *Core) recordRemoteWrite(ctx context.Context, setID string, ref changes.Ref, before []byte, exists bool) error {
+	return c.recordRemoteEntity(ctx, setID, ref, before, exists, true)
+}
+
+func (c *Core) recordRemoteEntity(ctx context.Context, setID string, ref changes.Ref, before []byte, exists, write bool) error {
 	hash := unknownAfterHash
 	if after, aExists, err := c.entities[ref.Type].state(ctx, c.repo, ref.Key); err != nil {
 		log.Printf("[services] change set %s: read %s:%s after write: %v", setID, ref.Type, ref.Key, err)
@@ -362,8 +413,19 @@ func (c *Core) recordRemote(ctx context.Context, setID string, ref changes.Ref, 
 		hash = changes.Hash(after, aExists)
 	}
 	err := c.repo.InTx(ctx, func(tx *models.Repository) error {
-		if _, err := tx.RecordEntityBefore(ctx, setID, string(ref.Type), ref.Key, before, exists); err != nil {
+		if write {
+			if err := c.checkSetWritable(ctx, tx, setID); err != nil {
+				return err
+			}
+		}
+		first, err := tx.RecordEntityBefore(ctx, setID, string(ref.Type), ref.Key, before, exists)
+		if err != nil {
 			return err
+		}
+		if write && !first {
+			if err := tx.TaintEntityIfChanged(ctx, setID, string(ref.Type), ref.Key, changes.Hash(before, exists)); err != nil {
+				return err
+			}
 		}
 		if err := tx.SetEntityAfterHash(ctx, setID, string(ref.Type), ref.Key, hash); err != nil {
 			return err
@@ -399,13 +461,19 @@ func (c *Core) CreateCalendar(ctx context.Context, name, tz string) (commerce.Ca
 	}
 	c.bookingMu.Lock()
 	defer c.bookingMu.Unlock()
+	setID := actor.From(ctx).ChangeSetID
+	if setID != "" {
+		// As in writeRemote: refuse before commerce creates anything.
+		if err := c.checkSetWritable(ctx, c.repo, setID); err != nil {
+			return commerce.Calendar{}, WriteResult{}, err
+		}
+	}
 	cal, err := api.CreateCalendar(ctx, name, tz)
 	if err != nil {
 		return commerce.Calendar{}, WriteResult{}, bookingError(err)
 	}
-	setID := actor.From(ctx).ChangeSetID
 	if setID != "" {
-		if err := c.recordRemote(ctx, setID, calendarRef(cal.ID), nil, false); err != nil {
+		if err := c.recordRemoteWrite(ctx, setID, calendarRef(cal.ID), nil, false); err != nil {
 			return cal, WriteResult{}, err
 		}
 	}

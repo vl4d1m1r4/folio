@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 )
@@ -18,12 +19,15 @@ type ChangeSet struct {
 
 // ChangeEntity is one entity a change set touched: its state before the
 // set's first write to it, and the hash of its state after the last one.
+// Tainted is set when something outside the set changed it between two of
+// the set's writes, so Before no longer holds only the set's own work.
 type ChangeEntity struct {
 	Type, Key    string
 	Before       []byte
 	BeforeExists bool
 	AfterHash    string
 	Seq          int
+	Tainted      bool
 }
 
 func nullIfEmpty(s string) any {
@@ -144,10 +148,48 @@ func (r *Repository) SetEntityAfterHash(ctx context.Context, setID, typ, key, ha
 	return err
 }
 
+// TaintEntityIfChanged marks the entity tainted when currentHash, its state
+// just before a new write of set setID, differs from the after-hash the
+// set's previous write stored: someone else changed it in between. An entity
+// with no after-hash yet (recorded earlier in this same transaction) is left
+// alone.
+func (r *Repository) TaintEntityIfChanged(ctx context.Context, setID, typ, key, currentHash string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE change_set_entities SET tainted = 1
+		 WHERE change_set_id = ? AND entity_type = ? AND entity_key = ?
+		   AND after_hash != '' AND after_hash != ?`,
+		setID, typ, key, currentHash)
+	return err
+}
+
+// ErrChangeSetUnavailable is returned by CheckChangeSetWritable for a set
+// that is closed, undone or gone.
+var ErrChangeSetUnavailable = errors.New("change set is not open")
+
+// CheckChangeSetWritable fails with ErrChangeSetUnavailable unless set id
+// exists, is open and has not been undone. Writes call it inside their
+// transaction, so a set closed by an undo can't take a write that was
+// checked before the undo started.
+func (r *Repository) CheckChangeSetWritable(ctx context.Context, id string) error {
+	var status string
+	var undoneBy sql.NullString
+	err := r.q.QueryRowContext(ctx, `SELECT status, undone_by FROM change_sets WHERE id = ?`, id).Scan(&status, &undoneBy)
+	if err == sql.ErrNoRows {
+		return ErrChangeSetUnavailable
+	}
+	if err != nil {
+		return err
+	}
+	if status != "open" || undoneBy.Valid && undoneBy.String != "" {
+		return ErrChangeSetUnavailable
+	}
+	return nil
+}
+
 // ListChangeEntities returns the set's entities in the order first touched.
 func (r *Repository) ListChangeEntities(ctx context.Context, setID string) ([]ChangeEntity, error) {
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT entity_type, entity_key, before_json, before_exists, after_hash, seq
+		`SELECT entity_type, entity_key, before_json, before_exists, after_hash, seq, tainted
 		 FROM change_set_entities WHERE change_set_id = ? ORDER BY seq`, setID)
 	if err != nil {
 		return nil, err
@@ -157,10 +199,11 @@ func (r *Repository) ListChangeEntities(ctx context.Context, setID string) ([]Ch
 	for rows.Next() {
 		var e ChangeEntity
 		var before sql.NullString
-		var exists int
-		if err := rows.Scan(&e.Type, &e.Key, &before, &exists, &e.AfterHash, &e.Seq); err != nil {
+		var exists, tainted int
+		if err := rows.Scan(&e.Type, &e.Key, &before, &exists, &e.AfterHash, &e.Seq, &tainted); err != nil {
 			return nil, err
 		}
+		e.Tainted = tainted != 0
 		if before.Valid {
 			e.Before = []byte(before.String)
 		}

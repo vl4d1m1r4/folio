@@ -216,6 +216,26 @@ type Writer struct {
 	setID   string
 	tracked []changes.Ref
 	seen    map[changes.Ref]bool
+	// setOK is true once the set was found writable in this transaction.
+	setOK bool
+}
+
+// checkSet fails with ChangeSetUnavailable unless the write's set is still
+// open and not undone. The MCP tools check the set before the write, but an
+// undo may close it in between; checking again inside the write's
+// transaction (which SQLite serializes with the undo's) closes that gap.
+func (w *Writer) checkSet() error {
+	if w.setOK {
+		return nil
+	}
+	if err := w.Repo.CheckChangeSetWritable(w.ctx, w.setID); err != nil {
+		if errors.Is(err, models.ErrChangeSetUnavailable) {
+			return ChangeSetUnavailable(w.setID)
+		}
+		return internalError("failed to load the change set", err)
+	}
+	w.setOK = true
+	return nil
 }
 
 func (w *Writer) kind(ref changes.Ref) (entityKind, error) {
@@ -236,12 +256,20 @@ func (w *Writer) remember(ref changes.Ref) {
 // Track snapshots ref's current state as its before, the first time the
 // change set touches it. Call it before modifying the entity. Without a
 // change set it does nothing.
+//
+// On a later touch the before is kept, so the current state must still be
+// the set's own last write: if it isn't (the admin or another set changed
+// the entity in between), the entity is marked tainted and undo refuses it,
+// since restoring the first-touch before would silently drop that change.
 func (w *Writer) Track(ref changes.Ref) error {
 	if w.setID == "" || w.seen[ref] {
 		return nil
 	}
 	k, err := w.kind(ref)
 	if err != nil {
+		return err
+	}
+	if err := w.checkSet(); err != nil {
 		return err
 	}
 	state, exists, err := k.state(w.ctx, w.Repo, ref.Key)
@@ -251,8 +279,14 @@ func (w *Writer) Track(ref changes.Ref) error {
 	if !exists {
 		state = nil
 	}
-	if _, err := w.Repo.RecordEntityBefore(w.ctx, w.setID, string(ref.Type), ref.Key, state, exists); err != nil {
+	first, err := w.Repo.RecordEntityBefore(w.ctx, w.setID, string(ref.Type), ref.Key, state, exists)
+	if err != nil {
 		return err
+	}
+	if !first {
+		if err := w.Repo.TaintEntityIfChanged(w.ctx, w.setID, string(ref.Type), ref.Key, changes.Hash(state, exists)); err != nil {
+			return err
+		}
 	}
 	w.remember(ref)
 	return nil
@@ -265,6 +299,9 @@ func (w *Writer) Created(ref changes.Ref) error {
 		return nil
 	}
 	if _, err := w.kind(ref); err != nil {
+		return err
+	}
+	if err := w.checkSet(); err != nil {
 		return err
 	}
 	if _, err := w.Repo.RecordEntityBefore(w.ctx, w.setID, string(ref.Type), ref.Key, nil, false); err != nil {
@@ -329,4 +366,15 @@ func (c *Core) rebuild(ctx context.Context, legacy bool) (int64, <-chan error) {
 		reason = "agent"
 	}
 	return m.Trigger(reason)
+}
+
+// ChangeSetUnavailableCode is the error code of a write into a change set
+// that is closed, undone or gone.
+const ChangeSetUnavailableCode = "change_set_unavailable"
+
+// ChangeSetUnavailable refuses a write into change set id, which is closed,
+// undone, gone or another credential's.
+func ChangeSetUnavailable(id string) *Error {
+	return &Error{Status: http.StatusConflict, Code: ChangeSetUnavailableCode,
+		Message: fmt.Sprintf("change set %s is closed or belongs to another connection; call begin_change", id)}
 }

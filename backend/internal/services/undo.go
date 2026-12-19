@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -172,19 +173,30 @@ func (c *Core) Undo(ctx context.Context, setID string) (UndoResult, error) {
 			folio = append(folio, e)
 		}
 	}
+	// No booking write may slip in between reading the commerce state and
+	// restoring it. The lock is taken before the set is closed, even for a
+	// set with no commerce entity yet: a commerce write checks that its set
+	// is open under this lock before calling commerce, so it either runs
+	// before the close (and the re-list below sees it) or is refused.
+	c.bookingMu.Lock()
+	defer c.bookingMu.Unlock()
 	if err := c.repo.CloseChangeSet(ctx, setID); err != nil {
 		return UndoResult{}, internalError("failed to close the change set", err)
 	}
 
-	// No booking write may slip in between reading the commerce state and
-	// restoring it.
-	if len(remote) > 0 {
-		c.bookingMu.Lock()
-		defer c.bookingMu.Unlock()
-	}
 	conflict := &ConflictError{}
+	// A tainted entity was changed outside the set between two of its
+	// writes: its before would undo that change too.
+	for _, e := range ents {
+		if e.Tainted {
+			conflict.add(entityRef(e), fmt.Sprintf("%s %s was also changed outside this change set while it was open", e.Type, e.Key))
+		}
+	}
 	now, deleteCals, err := c.readRemoteForUndo(ctx, remote, conflict)
 	if err != nil {
+		return UndoResult{}, err
+	}
+	if err := c.checkProductAppointments(ctx, folio, conflict); err != nil {
 		return UndoResult{}, err
 	}
 
@@ -214,18 +226,34 @@ func (c *Core) Undo(ctx context.Context, setID string) (UndoResult, error) {
 		if cur.UndoneBy != "" {
 			return Conflict("already undone")
 		}
+		// A write that committed after the entities were listed (before the
+		// set was closed) is not in ents: refuse rather than miss it.
+		again, err := w.Repo.ListChangeEntities(ctx, setID)
+		if err != nil {
+			return internalError("failed to load the change set", err)
+		}
+		if !sameEntities(again, ents) {
+			return Conflict("the change set changed while it was being undone; try the undo again")
+		}
 		if err := w.Repo.CreateChangeSet(ctx, models.ChangeSet{
 			ID: undoID, Label: "Undo: " + set.Label, Owner: owner, UserID: a.UserID, Kind: "undo", Undoes: setID,
 		}); err != nil {
 			return internalError("failed to record the undo", err)
 		}
+		current := map[changes.Ref][]byte{}
 		for _, e := range folio {
+			if e.Tainted {
+				continue
+			}
 			state, exists, err := c.entities[changes.EntityType(e.Type)].state(ctx, w.Repo, e.Key)
 			if err != nil {
 				return internalError("failed to read the current state", err)
 			}
 			if changes.Hash(state, exists) != e.AfterHash {
-				conflict.Entities = append(conflict.Entities, entityRef(e))
+				conflict.add(entityRef(e), "")
+			}
+			if exists {
+				current[entityRef(e)] = state
 			}
 		}
 		if len(conflict.Entities) > 0 {
@@ -245,6 +273,14 @@ func (c *Core) Undo(ctx context.Context, setID string) (UndoResult, error) {
 				res.Notes = append(res.Notes, note)
 			}
 			res.Restored = append(res.Restored, ref)
+		}
+		// The restored catalog must pass the booking rules the normal
+		// writes enforce; undo is all or nothing, so a violation refuses it.
+		if err := checkRestoredBooking(ctx, w.Repo, folio, current, conflict); err != nil {
+			return err
+		}
+		if len(conflict.Entities) > 0 {
+			return conflict
 		}
 		// A calendar the set created is deleted only if nothing in Folio
 		// still points at it once the Folio entities are restored.
@@ -302,6 +338,9 @@ func (c *Core) readRemoteForUndo(ctx context.Context, remote []models.ChangeEnti
 	var deleteCals []int64
 	for _, e := range remote {
 		ref := entityRef(e)
+		if e.Tainted {
+			continue // already a conflict
+		}
 		state, exists, err := c.entities[ref.Type].state(ctx, c.repo, e.Key)
 		if err != nil {
 			return nil, nil, err
@@ -373,7 +412,10 @@ func (c *Core) restoreRemote(ctx context.Context, undoID string, remote []models
 	for _, e := range order {
 		ref := entityRef(e)
 		k := c.entities[ref.Type]
-		_, err := k.restore(ctx, c.repo, e.Key, e.Before, e.BeforeExists)
+		note, err := k.restore(ctx, c.repo, e.Key, e.Before, e.BeforeExists)
+		if note != "" {
+			res.Notes = append(res.Notes, note)
+		}
 		cur := now[ref]
 		if rerr := c.recordRemote(ctx, undoID, ref, cur.state, cur.exists); rerr != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s %s: could not be recorded in the undo change set", ref.Type, ref.Key))
@@ -468,6 +510,179 @@ func (c *Core) PurgeChangeSets(ctx context.Context) error {
 	}
 	if n > 0 {
 		log.Printf("[services] purged %d change set(s) older than %d days", n, days)
+	}
+	return nil
+}
+
+// add records ref as a conflict, once, with reason when it isn't "".
+func (e *ConflictError) add(ref changes.Ref, reason string) {
+	if !slices.Contains(e.Entities, ref) {
+		e.Entities = append(e.Entities, ref)
+	}
+	if reason != "" {
+		e.Reasons = append(e.Reasons, reason)
+	}
+}
+
+// sameEntities reports whether two listings of a set's entities match.
+func sameEntities(a, b []models.ChangeEntity) bool {
+	return slices.EqualFunc(a, b, func(x, y models.ChangeEntity) bool {
+		return x.Type == y.Type && x.Key == y.Key && x.AfterHash == y.AfterHash && x.Tainted == y.Tainted
+	})
+}
+
+func productCalendarIDs(b *models.ProductBooking) []int64 {
+	if b == nil {
+		return nil
+	}
+	ids := make([]int64, len(b.Calendars))
+	for i, c := range b.Calendars {
+		ids[i] = c.CalendarID
+	}
+	return ids
+}
+
+// checkProductAppointments adds to conflict the products whose restore
+// would stop offering a calendar (deleting a product the set created, or
+// taking off a calendar the set added) while that calendar has upcoming
+// appointments, which customers may have booked through the product.
+// Commerce counts appointments per calendar only, so an appointment for
+// another product on the same calendar also refuses the undo; erring that
+// way never strands a customer's booking. Orders are not checked: the
+// commerce client has no route to them, and an order keeps its own copy of
+// what was bought. A product that changed since the set is left to the
+// transaction's conflict check. It runs before the transaction, since it
+// calls commerce.
+func (c *Core) checkProductAppointments(ctx context.Context, folio []models.ChangeEntity, conflict *ConflictError) error {
+	type dropped struct {
+		ref  changes.Ref
+		cals []int64
+	}
+	var drops []dropped
+	for _, e := range folio {
+		if e.Type != string(changes.Product) || e.Tainted {
+			continue
+		}
+		ref := entityRef(e)
+		state, exists, err := c.entities[changes.Product].state(ctx, c.repo, e.Key)
+		if err != nil {
+			return internalError("failed to read the current state", err)
+		}
+		if !exists || changes.Hash(state, exists) != e.AfterHash {
+			continue
+		}
+		var cur, before productState
+		if err := json.Unmarshal(state, &cur); err != nil {
+			return internalError("failed to read the current state", err)
+		}
+		if e.BeforeExists {
+			if err := json.Unmarshal(e.Before, &before); err != nil {
+				return internalError("the undo failed; nothing was restored", fmt.Errorf("product %s snapshot: %w", e.Key, err))
+			}
+		}
+		keep := productCalendarIDs(before.Booking)
+		var gone []int64
+		for _, id := range productCalendarIDs(cur.Booking) {
+			if !slices.Contains(keep, id) {
+				gone = append(gone, id)
+			}
+		}
+		if len(gone) > 0 {
+			drops = append(drops, dropped{ref, gone})
+		}
+	}
+	if len(drops) == 0 {
+		return nil
+	}
+	cals, err := c.ListCalendars(ctx)
+	if errors.Is(err, ErrBookingDisabled) {
+		return nil // no commerce, so no appointments
+	}
+	if err != nil {
+		return err
+	}
+	live := map[int64]int{}
+	for _, cal := range cals {
+		live[cal.ID] = cal.LiveAppointments
+	}
+	for _, d := range drops {
+		for _, id := range d.cals {
+			if n := live[id]; n > 0 {
+				conflict.add(d.ref, fmt.Sprintf("product %s is bookable on calendar %d, which has %d upcoming appointment(s) that may be bookings of it; cancel or move them in the admin first", d.ref.Key, id, n))
+			}
+		}
+	}
+	return nil
+}
+
+// checkRestoredBooking runs, on the restored catalog, the checks the staff
+// and product writes make: a calendar that a person-step product offers
+// keeps a staff profile (DeleteStaff, UpdateStaff), and a restored
+// person-step product has a profile for each of its calendars
+// (checkBookingStaff). current holds the pre-restore state of the folio
+// entities that existed. It runs after every restore, so entities restored
+// together (a product and the profile it needs) are judged as a whole.
+func checkRestoredBooking(ctx context.Context, r *models.Repository, folio []models.ChangeEntity, current map[changes.Ref][]byte, conflict *ConflictError) error {
+	var staff map[int64]models.Staff
+	loadStaff := func() error {
+		if staff != nil {
+			return nil
+		}
+		var err error
+		staff, err = r.StaffByCalendar(ctx)
+		if err != nil {
+			return internalError("failed to load staff", err)
+		}
+		return nil
+	}
+	for _, e := range folio {
+		ref := entityRef(e)
+		if ref.Type == changes.Staff {
+			prev, ok := current[ref]
+			if !ok {
+				continue // it didn't exist, so it left no calendar
+			}
+			var s staffState
+			if err := json.Unmarshal(prev, &s); err != nil {
+				return internalError("failed to read the current state", err)
+			}
+			if err := loadStaff(); err != nil {
+				return err
+			}
+			if _, ok := staff[s.CalendarID]; ok {
+				continue // the calendar still (or again) has a profile
+			}
+			inUse, err := r.CalendarInPersonStepUse(ctx, s.CalendarID)
+			if err != nil {
+				return internalError("failed to check staff use", err)
+			}
+			if inUse {
+				conflict.add(ref, fmt.Sprintf("staff %s: calendar %d is offered by a product that asks the customer to choose a person, so its profile can't be removed or moved; remove the calendar from that product first", e.Key, s.CalendarID))
+			}
+		}
+	}
+	for _, e := range folio {
+		if e.Type != string(changes.Product) || !e.BeforeExists {
+			continue
+		}
+		id, err := parseEntityID(e.Key)
+		if err != nil {
+			return internalError("the undo failed; nothing was restored", err)
+		}
+		p, err := r.GetProductByID(ctx, id)
+		if err != nil {
+			return internalError("failed to load product", err)
+		}
+		if p == nil {
+			continue
+		}
+		if err := checkBookingStaff(ctx, r, *p); err != nil {
+			se, ok := AsError(err)
+			if !ok || se.Status != http.StatusUnprocessableEntity {
+				return err
+			}
+			conflict.add(entityRef(e), fmt.Sprintf("product %s can't be restored: %s", e.Key, se.Message))
+		}
 	}
 	return nil
 }
