@@ -146,9 +146,10 @@ func addUploadTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 		Description: "Get a one-time link to upload a file from the local disk (a logo or photo in the project folder): " +
 			"run the returned curl command from your shell, with <path> replaced by the file's path, so the bytes never pass through you. " +
 			"The link works once and expires in 10 minutes; request a new one per file. " +
-			"If upload_url is absent, prefix upload_path with the origin (scheme, host and port) of the Folio MCP URL you are connected to. " +
 			"The curl response is the same JSON as upload_media's (media.url, existed, change_set_id, alt), with the same rules: JPEG, PNG, WebP or GIF only, repeats return the first upload. " +
-			"At most 20 unused links per connection. For a public image use upload_media with url instead. Pass change_set_id from begin_change.",
+			"upload_url is built from the site's public address: if it is absent, or you reach Folio on another origin (localhost, a tunnel), prefix upload_path with the origin (scheme, host and port) of the Folio MCP URL you are connected to instead. " +
+			"A connection may hold 20 unused links; further requests are refused until some are used or expire. " +
+			"For a public image use upload_media with url instead. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in requestUploadIn) (requestUploadOut, error) {
 		return requestUpload(ctx, d, in)
 	})
@@ -240,10 +241,6 @@ func writeUploadError(w http.ResponseWriter, status int, msg string) int {
 // serveUpload handles one upload and returns the credential owner (when the
 // ticket was valid) and the status sent.
 func serveUpload(w http.ResponseWriter, r *http.Request, d Deps) (string, int) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		return "", writeUploadError(w, http.StatusMethodNotAllowed, "POST the file as multipart/form-data")
-	}
 	if d.Tickets == nil {
 		return "", writeUploadError(w, http.StatusNotFound, ticketNotFound)
 	}
@@ -252,14 +249,8 @@ func serveUpload(w http.ResponseWriter, r *http.Request, d Deps) (string, int) {
 		return "", writeUploadError(w, http.StatusNotFound, ticketNotFound)
 	}
 	ctx := r.Context()
-	live, err := agentauth.StillLive(ctx, d.Repo, t.TokenID, t.Created, d.Tickets.clock())
-	if err != nil {
-		log.Printf("[agent upload] %s: check credential: %v", t.Owner, err)
-		return t.Owner, writeUploadError(w, http.StatusInternalServerError, "failed to check the credential")
-	}
-	if !live {
-		return t.Owner, writeUploadError(w, http.StatusUnauthorized,
-			"the connection that requested this upload link was revoked or expired; reconnect and request a new link")
+	if status := checkLive(w, r, d, t); status != 0 {
+		return t.Owner, status
 	}
 	if !t.Scopes.Has(actor.Content) {
 		return t.Owner, writeUploadError(w, http.StatusForbidden, "uploads need the content scope")
@@ -272,6 +263,11 @@ func serveUpload(w http.ResponseWriter, r *http.Request, d Deps) (string, int) {
 	}
 	if t.Filename != "" {
 		name = t.Filename
+	}
+	// The body may have streamed for a while: a credential revoked
+	// meanwhile must not get its upload stored.
+	if status := checkLive(w, r, d, t); status != 0 {
+		return t.Owner, status
 	}
 
 	ctx = actor.With(ctx, actor.Actor{Kind: actor.Agent, UserID: t.UserID, Owner: t.Owner, Scopes: t.Scopes})
@@ -287,6 +283,21 @@ func serveUpload(w http.ResponseWriter, r *http.Request, d Deps) (string, int) {
 		return t.Owner, writeUploadError(w, http.StatusInternalServerError, "failed to save file")
 	}
 	return t.Owner, writeJSON(w, http.StatusOK, out)
+}
+
+// checkLive answers 401 (or 500) unless the ticket's credential is still
+// live, and returns the status sent, or 0 when it is live.
+func checkLive(w http.ResponseWriter, r *http.Request, d Deps, t uploadTicket) int {
+	live, err := agentauth.StillLive(r.Context(), d.Repo, t.TokenID, t.Created, d.Tickets.clock())
+	if err != nil {
+		log.Printf("[agent upload] %s: check credential: %v", t.Owner, err)
+		return writeUploadError(w, http.StatusInternalServerError, "failed to check the credential")
+	}
+	if !live {
+		return writeUploadError(w, http.StatusUnauthorized,
+			"the connection that requested this upload link was revoked or expired; reconnect and request a new link")
+	}
+	return 0
 }
 
 // readUploadFile reads the one file in the multipart field "file". A

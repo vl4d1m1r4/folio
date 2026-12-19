@@ -9,7 +9,10 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -355,5 +358,48 @@ func TestUploadNeverLogsTicket(t *testing.T) {
 		if strings.Contains(logged, tk) {
 			t.Fatalf("log contains a secret: %q", logged)
 		}
+	}
+}
+
+// revokeOnRead revokes a token on the first read of the body, i.e. after
+// the handler's first credential check and while the body streams.
+type revokeOnRead struct {
+	io.ReadCloser
+	once   sync.Once
+	revoke func()
+}
+
+func (b *revokeOnRead) Read(p []byte) (int, error) {
+	b.once.Do(b.revoke)
+	return b.ReadCloser.Read(p)
+}
+
+func TestUploadCredentialRevokedWhileStreaming(t *testing.T) {
+	e := newEnv(t, 0, 0, nil)
+	tok, id := e.pat("content")
+	link := requestUploadOK(t, e.client(tok), map[string]any{})
+
+	var revoked atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = &revokeOnRead{ReadCloser: r.Body, revoke: func() {
+			ok, err := e.repo.RevokeAgentToken(context.Background(), id)
+			revoked.Store(ok && err == nil)
+		}}
+		UploadHandler(e.deps).ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	up := e.up
+	e.up = srv
+	t.Cleanup(func() { e.up = up })
+
+	status, _, raw := e.postFile(link.UploadPath, "file", "a.png", pngBytes(t))
+	if !revoked.Load() {
+		t.Fatal("the body was never read")
+	}
+	if status != http.StatusUnauthorized {
+		t.Fatalf("revoked mid-upload = %d %s, want 401", status, raw)
+	}
+	if n, _, _ := e.repo.ListMediaFiles(context.Background(), 10, 0); len(n) != 0 {
+		t.Fatalf("media stored: %+v", n)
 	}
 }

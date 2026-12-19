@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -307,13 +308,7 @@ func main() {
 	// clients can't spoof it. When that address is a Cloudflare edge, use
 	// CF-Connecting-IP instead. Used by the rate limiter.
 	e.IPExtractor = jwtMiddleware.CloudflareIPExtractor(echo.ExtractIPFromXFFHeader())
-	e.Use(middleware.LoggerWithConfig(middleware.LoggerConfig{
-		// The upload link's path is its credential; UploadHandler logs a
-		// redacted line instead.
-		Skipper: func(c echo.Context) bool {
-			return strings.HasPrefix(c.Request().URL.Path, mcpserver.UploadPathPrefix)
-		},
-	}))
+	e.Use(accessLogger(nil))
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
@@ -485,10 +480,10 @@ func main() {
 	oauthSrv := &agentauth.OAuthServer{Repo: repo, Now: time.Now, SiteName: siteName(repo)}
 	oauthSrv.Register(e, admin, jwtMiddleware.RateLimit(10))
 
-	// MCP server for agents (spec §5): bearer tokens only, no SameOrigin
-	// (bearer credentials are not ambient), rate-limited per credential.
+	// MCP server for agents (spec §5) and request_upload's one-time upload
+	// links: see registerAgentRoutes.
 	blockReg := blocks.Default()
-	mcpDeps := mcpserver.Deps{
+	registerAgentRoutes(e, api, mcpserver.Deps{
 		Core:            core,
 		Repo:            repo,
 		Blocks:          blockReg,
@@ -497,12 +492,7 @@ func main() {
 		CommerceEnabled: commerceCfg.Enabled,
 		Version:         version,
 		Tickets:         mcpserver.NewUploadTickets(),
-	}
-	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(mcpDeps)))
-	// One-time upload links from request_upload: the ticket in the path is
-	// the credential (not ambient), so no JWT and no SameOrigin. The access
-	// log skips this path so the ticket is never logged.
-	api.POST("/agent-uploads/:ticket", echo.WrapHandler(mcpserver.UploadHandler(mcpDeps)), jwtMiddleware.RateLimit(30))
+	})
 
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)
@@ -619,6 +609,28 @@ func backfillUIStrings(stored, defaults string) (string, bool) {
 		return stored, false
 	}
 	return string(b), true
+}
+
+// accessLogger is the request log. It skips the one-time upload links,
+// whose path is their credential; UploadHandler logs a redacted line
+// instead. out nil logs to stdout.
+func accessLogger(out io.Writer) echo.MiddlewareFunc {
+	return middleware.LoggerWithConfig(middleware.LoggerConfig{
+		Skipper: func(c echo.Context) bool {
+			return strings.HasPrefix(c.Request().URL.Path, mcpserver.UploadPathPrefix)
+		},
+		Output: out,
+	})
+}
+
+// registerAgentRoutes mounts the MCP server at /mcp (bearer tokens only, no
+// SameOrigin: bearer credentials are not ambient; rate-limited per
+// credential) and the one-time upload links from request_upload on api
+// (the ticket in the path is the credential, so no JWT and no SameOrigin;
+// 30 per minute per IP). d.Tickets is shared by both.
+func registerAgentRoutes(e *echo.Echo, api *echo.Group, d mcpserver.Deps) {
+	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(d)))
+	api.POST("/agent-uploads/:ticket", echo.WrapHandler(mcpserver.UploadHandler(d)), jwtMiddleware.RateLimit(30))
 }
 
 // registerUploads serves the media files at /uploads with nosniff, so a

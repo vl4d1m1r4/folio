@@ -9,10 +9,13 @@ way in by where the picture is:
   and run the `curl` command it returns from your shell, with `<path>` replaced
   by the file's path: `curl -sS -F 'file=@./assets/logo.png' '<upload_url>'`.
   The bytes go straight to Folio, not through you. The link works **once** and
-  expires in **10 minutes**: request one per file. If the response has no
-  `upload_url`, put the origin of the Folio MCP URL you are connected to in
-  front of `upload_path` (e.g. `http://localhost:8080` + `upload_path`). curl
-  prints the same JSON `upload_media()` returns.
+  expires in **10 minutes**: request one per file. A connection may hold **20
+  unused links**; further requests are refused until some are used or expire.
+  `upload_url` is built from the site's public address. If the response has
+  none, or you reach Folio on another origin (localhost, a tunnel), put the
+  origin of the Folio MCP URL you are connected to in front of `upload_path`
+  instead (e.g. `http://localhost:8080` + `upload_path`). curl prints the same
+  JSON `upload_media()` returns.
 - **A public image online**: `upload_media()` with `url` (a public http(s)
   address).
 - **base64** in `upload_media()` (the bytes, or a `data:` URL) only for tiny
