@@ -329,19 +329,7 @@ func main() {
 	e.Static("/uploads", uploadDir)
 
 	// Admin UI — React SPA served from /admin/* with index.html fallback
-	adminHandler := func(c echo.Context) error {
-		subPath := filepath.Clean("/" + c.Param("*"))
-		target := filepath.Join(adminDistDir, subPath)
-		// Prevent path traversal outside adminDistDir
-		rel, relErr := filepath.Rel(adminDistDir, target)
-		if relErr != nil || strings.HasPrefix(rel, "..") {
-			return echo.ErrForbidden
-		}
-		if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
-			return c.File(target)
-		}
-		return c.File(filepath.Join(adminDistDir, "index.html"))
-	}
+	adminHandler := adminSPAHandler(adminDistDir)
 	e.GET("/admin", adminHandler)
 	e.GET("/admin/*", adminHandler)
 
@@ -547,6 +535,29 @@ func main() {
 
 // siteName returns the stored site name, the OAuth protected resource's
 // display name.
+// adminSPAHandler serves the admin SPA from dir, falling back to index.html.
+// The admin, including its OAuth consent page, must never be framed by
+// another page (clickjacking), so every response forbids framing. The
+// admin's own previews are srcdoc iframes, which these headers don't block.
+func adminSPAHandler(dir string) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		h := c.Response().Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		subPath := filepath.Clean("/" + c.Param("*"))
+		target := filepath.Join(dir, subPath)
+		// Prevent path traversal outside dir
+		rel, relErr := filepath.Rel(dir, target)
+		if relErr != nil || strings.HasPrefix(rel, "..") {
+			return echo.ErrForbidden
+		}
+		if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
+			return c.File(target)
+		}
+		return c.File(filepath.Join(dir, "index.html"))
+	}
+}
+
 func siteName(repo *models.Repository) func(ctx context.Context) string {
 	return func(ctx context.Context) string {
 		var site struct {
