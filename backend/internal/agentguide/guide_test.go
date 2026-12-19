@@ -1,6 +1,9 @@
 package agentguide
 
 import (
+	"encoding/json"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,5 +58,141 @@ func TestGuideTopicsAndBlocks(t *testing.T) {
 func TestTitleFromFirstLine(t *testing.T) {
 	if got := titleOf("# Getting started\n\nbody"); got != "Getting started" {
 		t.Fatalf("titleOf = %q", got)
+	}
+}
+
+// allTopics is every topic spec §7 requires.
+var allTopics = []string{
+	"start", "blocks", "composition", "styling", "custom-code", "raw-html",
+	"translations", "media", "patterns", "theme", "content-integrity",
+	"editing-live-sites", "verification", "behaviour-decisions", "limitations",
+	"secrets", "shop", "booking",
+}
+
+// laterTopics are written in a later step (Task 23); they are skipped until
+// then.
+var laterTopics = map[string]bool{
+	"content-integrity": true, "editing-live-sites": true, "verification": true,
+	"behaviour-decisions": true, "limitations": true, "secrets": true,
+	"shop": true, "booking": true,
+}
+
+func TestGuideHasAllTopics(t *testing.T) {
+	g := New(blocks.Default())
+	for _, name := range allTopics {
+		t.Run(name, func(t *testing.T) {
+			md, ok := g.Get(name)
+			if !ok && laterTopics[name] {
+				t.Skipf("topic %q is written in Task 23", name)
+			}
+			if !ok {
+				t.Fatalf("topic %q is missing", name)
+			}
+			if !strings.HasPrefix(md, "# ") || titleOf(md) == "" {
+				t.Errorf("topic %q does not start with a # title", name)
+			}
+			if len(md) < 400 {
+				t.Errorf("topic %q is only %d bytes", name, len(md))
+			}
+		})
+	}
+}
+
+// jsonFence matches a fenced ```json code block.
+var jsonFence = regexp.MustCompile("(?s)```json\\n(.*?)```")
+
+// exampleTree returns the block tree a guide JSON example holds: a block
+// ({"type", "config", …}), a list of blocks, or tool arguments with "block"
+// or "blocks". ok is false for JSON that holds no blocks (theme patches,
+// link lists, …).
+func exampleTree(v any) (raw any, ok bool) {
+	isBlock := func(x any) bool {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return false
+		}
+		_, hasType := m["type"]
+		_, hasConfig := m["config"]
+		return hasType && hasConfig
+	}
+	switch x := v.(type) {
+	case map[string]any:
+		if isBlock(x) {
+			return []any{x}, true
+		}
+		if b, ok := x["block"]; ok && isBlock(b) {
+			return []any{b}, true
+		}
+		if bs, ok := x["blocks"]; ok {
+			return exampleTree(bs)
+		}
+	case []any:
+		if len(x) == 0 {
+			return nil, false
+		}
+		for _, e := range x {
+			if !isBlock(e) {
+				return nil, false
+			}
+		}
+		return x, true
+	}
+	return nil, false
+}
+
+// exampleMode is the tree mode an example is checked in: home when any block
+// carries translations (section trees), else page, unless the root type is
+// not available in page trees.
+func exampleMode(reg *blocks.Registry, tree []blocks.Block) blocks.Mode {
+	var hasTr func(bs []blocks.Block) bool
+	hasTr = func(bs []blocks.Block) bool {
+		for _, b := range bs {
+			if len(b.Translations) > 0 || hasTr(b.Children) {
+				return true
+			}
+		}
+		return false
+	}
+	if hasTr(tree) {
+		return blocks.ModeHome
+	}
+	if info, ok := reg.Info(tree[0].Type); ok && !slices.Contains(info.Modes, blocks.ModePage) && len(info.Modes) > 0 {
+		return info.Modes[0]
+	}
+	return blocks.ModePage
+}
+
+func TestGuideJSONExamplesValidate(t *testing.T) {
+	reg := blocks.Default()
+	g := New(reg)
+	checked := 0
+	for _, tp := range g.Topics() {
+		md, _ := g.Get(tp.Name)
+		for i, m := range jsonFence.FindAllStringSubmatch(md, -1) {
+			var v any
+			if err := json.Unmarshal([]byte(m[1]), &v); err != nil {
+				t.Errorf("%s: json example %d is not valid JSON: %v\n%s", tp.Name, i, err, m[1])
+				continue
+			}
+			raw, ok := exampleTree(v)
+			if !ok {
+				continue
+			}
+			enc, _ := json.Marshal(raw)
+			var tree []blocks.Block
+			if err := json.Unmarshal(enc, &tree); err != nil {
+				t.Errorf("%s: json example %d: %v", tp.Name, i, err)
+				continue
+			}
+			blocks.AssignIDs(tree)
+			mode := exampleMode(reg, tree)
+			if _, err := reg.ValidateTree(tree, blocks.ValidateOptions{Mode: mode, Strict: true}); err != nil {
+				t.Errorf("%s: json example %d (%s mode) is invalid: %v\n%s", tp.Name, i, mode, err, m[1])
+			}
+			checked++
+		}
+	}
+	if checked < 5 {
+		t.Errorf("only %d block examples checked; the guide should show more", checked)
 	}
 }

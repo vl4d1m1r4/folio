@@ -1,0 +1,64 @@
+# Raw HTML: markup that blocks can't express
+
+Some things have no block: an inline SVG logo, a map `<iframe>`, a line of
+contact links with `tel:` and `mailto:`, spans styled one by one. Put such
+markup in the `content` of a plain **Text** block. A Text block outputs its
+`content` as written, both on the site and on the canvas.
+
+**Never put it in Rich text.** Rich text shows the HTML too, but the moment the
+owner opens that block in the admin's editor, the editor keeps only what its
+toolbar knows (paragraphs, headings, lists, links, images, bold, italic,
+colour, highlight) and drops SVG, iframes, classes and other unknown markup.
+
+## How to write it
+
+- The Text block wraps the content in its own element: `tag` `p` (the default),
+  `h1`–`h4`, `span`, `code` or `time`. Use `"tag": "span"` for markup blocks, and
+  keep the content to inline elements (`a`, `span`, `svg`, `iframe`, `img`,
+  `br`, `strong`, `em`). A `<div>`, `<ul>` or heading inside a `<p>` breaks the
+  page's markup: the browser closes the `<p>` early.
+- Give the block a `name` that warns the owner, e.g.
+  `"Logo (HTML, edit in the inspector)"`, and hook CSS to classes inside the
+  markup or to the block's `customClass`.
+- Don't put `<script>` in content. Scripts go in the custom code
+  (`get_guide("custom-code")`).
+- Page trees keep the content in `config.content`, one tree per language. In
+  section trees, `translations[lang].content` is that language's markup and
+  `config.content` serves every language without an entry. A language-neutral
+  logo can therefore live in `config` alone.
+
+```json
+{
+  "type": "text",
+  "name": "Logo (HTML, edit in the inspector)",
+  "config": {
+    "tag": "span",
+    "customClass": "x-logo",
+    "content": "<a href=\"/en/\" aria-label=\"Radost home\"><svg viewBox=\"0 0 120 32\" width=\"120\" height=\"32\" aria-hidden=\"true\"><text x=\"0\" y=\"24\" font-size=\"24\">radost</text></svg></a>"
+  }
+}
+```
+
+A map in a home or footer section tree, titled per language:
+
+```json
+{
+  "type": "text",
+  "name": "Map (HTML, edit in the inspector)",
+  "config": {"tag": "span", "customClass": "x-map"},
+  "translations": {
+    "en": {"content": "<iframe src=\"https://www.google.com/maps?q=41.0312,21.3332&amp;output=embed\" title=\"Map: Radost, Bitola\" loading=\"lazy\"></iframe>"},
+    "mk": {"content": "<iframe src=\"https://www.google.com/maps?q=41.0312,21.3332&amp;output=embed\" title=\"Мапа: Радост, Битола\" loading=\"lazy\"></iframe>"}
+  }
+}
+```
+
+Use only coordinates and addresses the developer gave you.
+
+## Tell the developer
+
+Double-clicking a Text block on the admin canvas edits it in place. When the
+editing ends, the canvas saves the HTML as the browser re-wrote it, which can
+change or break hand-written markup. Tell the developer which blocks hold raw
+HTML and that they should be changed only in the inspector's Content box, in
+each language.
