@@ -198,7 +198,7 @@ func (c *Core) uploadMedia(ctx context.Context, src io.Reader, size int64, filen
 		switch {
 		case errors.Is(err, errUploadTooLarge):
 			return nil, false, WriteResult{}, tooLarge(err.Error())
-		case errors.Is(err, errInvalidImage), errors.Is(err, errImageTooLarge):
+		case errors.Is(err, errInvalidImage), errors.Is(err, errImageTooLarge), errors.Is(err, errUnsafeSVG):
 			return nil, false, WriteResult{}, &Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media", Message: err.Error()}
 		default:
 			log.Printf("[media] failed to store %q: %v", filename, err)

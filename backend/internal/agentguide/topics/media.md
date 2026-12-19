@@ -40,7 +40,12 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
   re-encoded as WebP (by `cwebp`; a server without it keeps the original).
   **WebP and GIF are stored as they are**, so downscale those yourself before
   you upload them.
-- **SVG and PDF are stored as they are**, unchanged.
+- **SVG and PDF are stored as they are**, unchanged. An SVG that could run
+  script when opened is refused: `<script>`, `<foreignObject>`, `on…`
+  attributes, `javascript:` links, animations of `href` or `on…`, an
+  `xml-stylesheet` instruction, entity declarations, or XML that isn't
+  well-formed. Export a plain drawing instead (most editors have an
+  "optimized" or "plain SVG" option).
 - JPEG, PNG and WebP uploads also get a thumbnail up to 600 px wide and a 1200 px
   social-sharing (Open Graph) image; GIFs, SVGs and PDFs don't, so use a
   raster picture for an article cover or a product image that is shared.

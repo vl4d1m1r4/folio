@@ -103,6 +103,11 @@ func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer I
 	}
 
 	contentType := detectMediaType(data)
+	if contentType == mimeSVG {
+		if reason := svgScriptReason(data); reason != "" {
+			return storedMedia{}, fmt.Errorf("%w: %s; remove it (an SVG image never needs it) and upload again", errUnsafeSVG, reason)
+		}
+	}
 	if contentType != "image/jpeg" && contentType != "image/png" {
 		return saveOriginalUpload(data, originalName, contentType, uploadDir)
 	}

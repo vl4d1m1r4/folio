@@ -272,6 +272,18 @@ To run it manually instead (safe to re-run; processed images are skipped):
 - `deploy/deploy.sh` servers: `sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`
 - Locally: `cd backend && go run ./cmd/backfill-media` (uses the dev server's `DB_PATH` / `UPLOAD_DIR` defaults)
 
+#### Upgrading: serve uploads through the backend
+
+The backend now serves `/uploads` with a sandbox Content-Security-Policy, so
+an uploaded SVG, HTML or other file opened directly can't run script on your
+site's origin (where it would act with the owner's admin session). Servers set
+up from an older `deploy/Caddyfile.server` serve `/uploads` with Caddy's
+`file_server`, which drops that header. Replace the `handle /uploads/*` block
+in `/etc/caddy/Caddyfile` with `reverse_proxy localhost:8082` (copy it from the
+current `deploy/Caddyfile.server`, together with the `@agents` block) and run
+`sudo systemctl reload caddy`. The same applies to any proxy or CDN that
+serves the upload directory itself.
+
 ### 5. Configure your site
 
 Log in at `https://blog.example.com/admin` and use **Settings** to set your

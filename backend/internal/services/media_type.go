@@ -3,6 +3,9 @@ package services
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
 	"strings"
 )
 
@@ -75,4 +78,92 @@ func svgDoctype(d xml.Directive) bool {
 		local = name
 	}
 	return local == "svg"
+}
+
+// errUnsafeSVG is an SVG upload that could run script when opened.
+var errUnsafeSVG = errors.New("the SVG can run script")
+
+// svgScriptReason names the first thing in an SVG that can run script or
+// load a document when the file is opened on its own, or returns "". The
+// /uploads CSP sandbox already stops such scripts, but only where the
+// backend serves /uploads itself: a proxy or CDN that serves the upload
+// directory (older deploy/Caddyfile.server setups did) drops that header,
+// and the script would then run on the site's origin, with the owner's
+// admin session. So these are refused at upload. Drawings never need any of
+// them. A file that isn't well-formed XML is refused too: browsers run the
+// part before the error.
+func svgScriptReason(data []byte) string {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	d := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return ""
+		}
+		if err != nil {
+			return "it is not well-formed XML"
+		}
+		switch t := tok.(type) {
+		case xml.ProcInst:
+			if strings.EqualFold(t.Target, "xml-stylesheet") {
+				return "an xml-stylesheet processing instruction"
+			}
+		case xml.Directive:
+			if strings.Contains(strings.ToUpper(string(t)), "ENTITY") {
+				return "an entity declaration"
+			}
+		case xml.StartElement:
+			if r := svgElementReason(t); r != "" {
+				return r
+			}
+		}
+	}
+}
+
+// svgBlockedElements run script or embed another document.
+var svgBlockedElements = map[string]bool{
+	"script": true, "foreignobject": true, "handler": true, "listener": true,
+	"iframe": true, "embed": true, "object": true,
+}
+
+func svgElementReason(t xml.StartElement) string {
+	name := strings.ToLower(t.Name.Local)
+	if svgBlockedElements[name] {
+		return fmt.Sprintf("a <%s> element", t.Name.Local)
+	}
+	if t.Name.Space == "http://www.w3.org/1999/xhtml" {
+		return fmt.Sprintf("an HTML <%s> element", t.Name.Local)
+	}
+	animates := name == "set" || strings.HasPrefix(name, "animate")
+	for _, a := range t.Attr {
+		k := strings.ToLower(a.Name.Local)
+		v := svgNormalizeURL(a.Value)
+		switch {
+		case a.Name.Space == "xmlns" || (a.Name.Space == "" && k == "xmlns"):
+			// Namespace declarations: their values are namespace names.
+			continue
+		case strings.HasPrefix(k, "on"):
+			return fmt.Sprintf("an %s attribute", a.Name.Local)
+		case animates && k == "attributename" && (strings.HasPrefix(v, "on") || strings.HasSuffix(v, "href")):
+			return "an animation of " + a.Value
+		case strings.Contains(v, "javascript:") || strings.Contains(v, "vbscript:"):
+			return fmt.Sprintf("a script URL in the %s attribute", a.Name.Local)
+		case k == "href" && strings.HasPrefix(v, "data:") && !strings.HasPrefix(v, "data:image/"):
+			return "a data: link that isn't an image"
+		}
+	}
+	return ""
+}
+
+// svgNormalizeURL drops what browsers ignore inside a URL scheme (ASCII
+// whitespace and control characters) and lowercases the rest.
+func svgNormalizeURL(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return strings.ToLower(b.String())
 }

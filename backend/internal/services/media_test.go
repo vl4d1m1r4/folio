@@ -589,7 +589,6 @@ func TestAgentUploadsAcceptPDFAndSVG(t *testing.T) {
 		"comment":    `<!-- Generator: Illustrator --> <svg xmlns="http://www.w3.org/2000/svg"/>`,
 		"doctype":    `<?xml version="1.0" standalone="no"?>` + "\n" + `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">` + "\n<!-- c -->\n" + `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"/>`,
 		"prefixed":   `<s:svg xmlns:s="http://www.w3.org/2000/svg"/>`,
-		"script":     `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
 		"whitespace": "\n\t  <svg xmlns=\"http://www.w3.org/2000/svg\"/>",
 	}
 	for name, src := range svgs {
@@ -603,6 +602,12 @@ func TestAgentUploadsAcceptPDFAndSVG(t *testing.T) {
 		if mf.ThumbFilename != "" || mf.OGFilename != "" {
 			t.Fatalf("SVG %s got variants: %+v", name, mf)
 		}
+	}
+
+	// An SVG that can run script is refused (svgScriptReason).
+	_, _, _, err = c.UploadMediaBytes(ctx, []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`), "x.svg")
+	if se := wantStatus(t, err, http.StatusUnsupportedMediaType); !strings.Contains(se.Message, "<script>") {
+		t.Fatalf("scripted SVG: %q", se.Message)
 	}
 
 	// From a URL too, whatever the path's extension.
