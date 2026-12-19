@@ -350,3 +350,40 @@ func fileExists(dir, name string) bool {
 	_, err := os.Stat(filepath.Join(dir, name))
 	return err == nil
 }
+
+func TestAgentUploadsAcceptRasterImagesOnly(t *testing.T) {
+	c, repo, _, _ := newMediaTestCore(t)
+	ctx := agentCtx("")
+
+	svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
+	_, _, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte(svg)), "logo.png")
+	if se := wantStatus(t, err, http.StatusUnsupportedMediaType); !strings.Contains(se.Message, "only JPEG, PNG, WebP and GIF") {
+		t.Fatalf("message = %q", se.Message)
+	}
+
+	// HTML served as image/png under a .png name is still refused.
+	html := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("<!DOCTYPE html><html><script>fetch('/api/v1/admin/settings')</script></html>"))
+	}))
+	defer html.Close()
+	_, _, _, err = c.UploadMediaFromURL(ctx, html.URL+"/photo.png", "")
+	wantStatus(t, err, http.StatusUnsupportedMediaType)
+	_, _, _, err = c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n")), "doc.pdf")
+	wantStatus(t, err, http.StatusUnsupportedMediaType)
+	if n := mediaCount(t, repo); n != 0 {
+		t.Fatalf("rows = %d after rejected uploads, want 0", n)
+	}
+
+	gif := []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;")
+	webp := []byte("RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00")
+	for name, data := range map[string][]byte{"a.gif": gif, "b.webp": webp} {
+		if _, _, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString(data), name); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	srv, _ := imageServer(t, pngData(t, 12, 12))
+	if mf, _, _, err := c.UploadMediaFromURL(ctx, srv.URL+"/ok.png", ""); err != nil || mf.MimeType != "image/webp" {
+		t.Fatalf("PNG from URL: %+v, %v", mf, err)
+	}
+}

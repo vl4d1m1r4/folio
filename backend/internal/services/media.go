@@ -245,6 +245,9 @@ func (c *Core) UploadMediaFromURL(ctx context.Context, rawURL, filename string) 
 	if err != nil {
 		return nil, false, WriteResult{}, fetchError(err)
 	}
+	if err := checkAgentImage(data); err != nil {
+		return nil, false, WriteResult{}, err
+	}
 	if filename == "" {
 		filename = path.Base(u.Path)
 		if filename == "." || filename == "/" {
@@ -252,6 +255,23 @@ func (c *Core) UploadMediaFromURL(ctx context.Context, rawURL, filename string) 
 		}
 	}
 	return c.UploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, key)
+}
+
+// agentImageTypes are the content types agents may upload. Files under
+// /uploads are served from the admin's origin, so an agent-stored HTML or
+// SVG file would be a stored-XSS path to the admin session.
+var agentImageTypes = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/webp": true, "image/gif": true,
+}
+
+// checkAgentImage accepts raster images only, judged by sniffing the
+// content, never by the file name or a remote Content-Type header.
+func checkAgentImage(data []byte) error {
+	if ct := detectContentType(data); !agentImageTypes[ct] {
+		return &Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media",
+			Message: "only JPEG, PNG, WebP and GIF images can be uploaded (the content is " + ct + "); render SVG and other formats to PNG first"}
+	}
+	return nil
 }
 
 func fetchError(err error) error {
@@ -293,6 +313,9 @@ func (c *Core) UploadMediaBase64(ctx context.Context, b64, filename string) (*mo
 	}
 	if len(data) == 0 {
 		return nil, false, WriteResult{}, Invalid("data is empty")
+	}
+	if err := checkAgentImage(data); err != nil {
+		return nil, false, WriteResult{}, err
 	}
 	if filename == "" {
 		filename = "upload"
