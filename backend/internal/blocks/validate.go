@@ -1,0 +1,306 @@
+package blocks
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
+)
+
+var printer = message.NewPrinter(language.English)
+
+// Issue is one problem in a block tree. Path looks like
+// sections[2].children[0].config.align.
+type Issue struct {
+	Path, Message string
+}
+
+// ValidationError lists the issues that reject a tree.
+type ValidationError struct {
+	Issues []Issue
+}
+
+func (e *ValidationError) Error() string {
+	parts := make([]string, len(e.Issues))
+	for i, is := range e.Issues {
+		parts[i] = is.Path + ": " + is.Message
+	}
+	return strings.Join(parts, "; ")
+}
+
+// ValidateOptions controls ValidateTree.
+type ValidateOptions struct {
+	Mode         Mode
+	Langs        []string // known language codes; empty skips the check
+	ExcludeTypes []string
+	RootPath     string // path prefix of the tree; default "sections"
+	Strict       bool
+	// StrictIDs limits Strict to these block ids. nil with Strict checks
+	// every block strictly; an empty non-nil map checks none strictly.
+	StrictIDs map[string]bool
+}
+
+// ValidateTree checks a tree against the schemas.
+//
+// Always rejected: unknown block types, schema errors (wrong value types, bad
+// enums, missing envelope keys) and translation values of the wrong type.
+// Rejected for strict blocks and returned as tolerated otherwise: unknown
+// config or envelope keys, translation keys that are not x-translatable,
+// unknown languages, translations in a page tree, a type outside its x-modes
+// or in ExcludeTypes, children the parent's x-children does not allow, and
+// duplicate ids.
+func (r *Registry) ValidateTree(blocks []Block, o ValidateOptions) (tolerated []Issue, err error) {
+	v := &treeValidator{r: r, o: o, ids: map[string]int{}, seen: map[string]bool{}}
+	countIDs(blocks, v.ids)
+	root := o.RootPath
+	if root == "" {
+		root = "sections"
+	}
+	v.walk(blocks, root, nil)
+	if len(v.rejected) > 0 {
+		return v.tolerated, &ValidationError{Issues: v.rejected}
+	}
+	return v.tolerated, nil
+}
+
+type treeValidator struct {
+	r         *Registry
+	o         ValidateOptions
+	ids       map[string]int
+	seen      map[string]bool
+	rejected  []Issue
+	tolerated []Issue
+}
+
+func (v *treeValidator) isStrict(b *Block) bool {
+	return v.o.Strict && (v.o.StrictIDs == nil || v.o.StrictIDs[b.ID])
+}
+
+func (v *treeValidator) hard(is ...Issue) { v.rejected = append(v.rejected, is...) }
+
+func (v *treeValidator) soft(strict bool, is ...Issue) {
+	if strict {
+		v.rejected = append(v.rejected, is...)
+	} else {
+		v.tolerated = append(v.tolerated, is...)
+	}
+}
+
+func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
+	for i := range list {
+		b := &list[i]
+		p := fmt.Sprintf("%s[%d]", path, i)
+		strict := v.isStrict(b)
+
+		if b.ID != "" && v.ids[b.ID] > 1 {
+			if v.seen[b.ID] {
+				v.soft(strict, Issue{p + ".id", fmt.Sprintf("duplicate id %q", b.ID)})
+			}
+			v.seen[b.ID] = true
+		}
+
+		e, known := v.r.types[b.Type]
+		if !known {
+			v.hard(Issue{p + ".type", fmt.Sprintf("unknown block type %q", b.Type)})
+		} else {
+			v.checkPlacement(b, e, p, parent, strict)
+			v.checkSchema(b, e, p, strict)
+			v.checkTranslations(b, e, p, strict)
+		}
+		if len(b.Children) > 0 {
+			v.walk(b.Children, p+".children", e)
+		}
+	}
+}
+
+func (v *treeValidator) checkPlacement(b *Block, e *typeEntry, p string, parent *typeEntry, strict bool) {
+	if v.o.Mode != "" && !slices.Contains(e.info.Modes, v.o.Mode) {
+		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not available in %s trees", b.Type, v.o.Mode)})
+	}
+	if slices.Contains(v.o.ExcludeTypes, b.Type) {
+		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed here", b.Type)})
+	}
+	if parent != nil && parent.info.Children.Allowed && !parent.info.Children.accepts(b.Type) {
+		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed inside %q (allowed: %s)",
+			b.Type, parent.info.Type, strings.Join(parent.info.Children.Types, ", "))})
+	}
+	if len(b.Children) > 0 && !e.info.Children.Allowed {
+		v.soft(strict, Issue{p + ".children", fmt.Sprintf("%q does not take children", b.Type)})
+	}
+}
+
+// checkSchema validates the block (without its children) against its schema.
+// Hard errors come from the tolerant variant; unknown keys come from the
+// strict one, and only when the tolerant check passed, because a failed
+// branch drops the annotations unevaluatedProperties relies on.
+func (v *treeValidator) checkSchema(b *Block, e *typeEntry, p string, strict bool) {
+	inst, err := instanceOf(b)
+	if err != nil {
+		v.hard(Issue{p, err.Error()})
+		return
+	}
+	if hard := schemaIssues(e.tolerant.Validate(inst), inst, p); len(hard) > 0 {
+		v.hard(hard...)
+		return
+	}
+	var unknown []Issue
+	for _, is := range schemaIssues(e.strict.Validate(inst), inst, p) {
+		if is.Message == unknownKeyMessage {
+			unknown = append(unknown, is)
+		}
+	}
+	v.soft(strict, unknown...)
+}
+
+func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, strict bool) {
+	if len(b.Translations) == 0 {
+		return
+	}
+	if v.o.Mode == ModePage {
+		v.soft(strict, Issue{p + ".translations", "page blocks keep their text in config"})
+	}
+	langs := make([]string, 0, len(b.Translations))
+	for lang := range b.Translations {
+		langs = append(langs, lang)
+	}
+	sort.Strings(langs)
+	for _, lang := range langs {
+		lp := p + ".translations." + lang
+		if len(v.o.Langs) > 0 && !slices.Contains(v.o.Langs, lang) {
+			v.soft(strict, Issue{lp, fmt.Sprintf("unknown language %q (site languages: %s)", lang, strings.Join(v.o.Langs, ", "))})
+		}
+		fields := b.Translations[lang]
+		keys := make([]string, 0, len(fields))
+		for k := range fields {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fp := lp + "." + k
+			s, ok := e.translatable[k]
+			if !ok {
+				msg := fmt.Sprintf("not a translatable field of %q", b.Type)
+				if len(e.info.Translatable) > 0 {
+					msg += " (translatable: " + strings.Join(e.info.Translatable, ", ") + ")"
+				}
+				v.soft(strict, Issue{fp, msg})
+				continue
+			}
+			inst, err := toInstance(fields[k])
+			if err != nil {
+				v.hard(Issue{fp, err.Error()})
+				continue
+			}
+			v.hard(schemaIssues(s.Validate(inst), inst, fp)...)
+		}
+	}
+}
+
+// instanceOf turns a block without its children into a schema instance.
+func instanceOf(b *Block) (any, error) {
+	shallow := *b
+	shallow.Children = nil
+	return toInstance(shallow)
+}
+
+func toInstance(v any) (any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+}
+
+const unknownKeyMessage = "unknown key"
+
+// schemaIssues flattens a jsonschema error into one issue per leaf, sorted
+// by path. Group errors ($ref, allOf, properties) are walked down to the
+// specific cause.
+func schemaIssues(err error, inst any, prefix string) []Issue {
+	var ve *jsonschema.ValidationError
+	if err == nil || !errors.As(err, &ve) {
+		if err != nil {
+			return []Issue{{prefix, err.Error()}}
+		}
+		return nil
+	}
+	var out []Issue
+	seen := map[Issue]bool{}
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
+			}
+			return
+		}
+		is := Issue{instancePath(prefix, inst, e.InstanceLocation), leafMessage(e)}
+		if !seen[is] {
+			seen[is] = true
+			out = append(out, is)
+		}
+	}
+	walk(ve)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out
+}
+
+func leafMessage(e *jsonschema.ValidationError) string {
+	switch k := e.ErrorKind.(type) {
+	case *kind.FalseSchema:
+		if strings.HasSuffix(e.SchemaURL, "/unevaluatedProperties") {
+			return unknownKeyMessage
+		}
+	case *kind.Enum:
+		want := make([]string, len(k.Want))
+		for i, w := range k.Want {
+			if s, ok := w.(string); ok {
+				want[i] = s
+			} else {
+				b, _ := json.Marshal(w)
+				want[i] = string(b)
+			}
+		}
+		if len(want) == 1 {
+			return "must be " + want[0]
+		}
+		return "must be one of " + strings.Join(want, "|")
+	case *kind.Type:
+		return fmt.Sprintf("must be %s, got %s", strings.Join(k.Want, " or "), k.Got)
+	}
+	return e.ErrorKind.LocalizedString(printer)
+}
+
+// instancePath renders a JSON pointer's tokens as prefix.key[index]….
+func instancePath(prefix string, inst any, tokens []string) string {
+	var sb strings.Builder
+	sb.WriteString(prefix)
+	cur := inst
+	for _, tok := range tokens {
+		if arr, ok := cur.([]any); ok {
+			sb.WriteString("[" + tok + "]")
+			if i, err := strconv.Atoi(tok); err == nil && i < len(arr) {
+				cur = arr[i]
+			} else {
+				cur = nil
+			}
+			continue
+		}
+		sb.WriteString("." + tok)
+		if m, ok := cur.(map[string]any); ok {
+			cur = m[tok]
+		} else {
+			cur = nil
+		}
+	}
+	return sb.String()
+}
