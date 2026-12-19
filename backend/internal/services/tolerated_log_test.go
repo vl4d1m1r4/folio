@@ -74,3 +74,12 @@ func TestToleratedIssuesLogOneLinePerWrite(t *testing.T) {
 		t.Fatalf("patterns log %q", out)
 	}
 }
+
+func TestPageTreeLabel(t *testing.T) {
+	if got := pageTreeLabel(7, "translations[en].sections"); got != "page 7 translations[en].sections" {
+		t.Fatalf("got %q", got)
+	}
+	if got := pageTreeLabel(0, "translations[en].sections"); got != "new page translations[en].sections" {
+		t.Fatalf("got %q", got)
+	}
+}

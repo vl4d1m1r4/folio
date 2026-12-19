@@ -58,3 +58,26 @@ func TestImageIntrinsicSize(t *testing.T) {
 		}
 	}
 }
+
+// A translated link is checked like config: an agent without the code scope
+// can't put a script URL in it.
+func TestTranslatedLinksNoScript(t *testing.T) {
+	bs := parseBlocks(t, `[
+	 {"id":"b1","type":"button","visible":true,"order":0,"config":{"label":"Go","href":"/"},
+	  "translations":{"en":{"href":"javascript:alert(1)"}}},
+	 {"id":"i1","type":"image","visible":true,"order":1,"config":{"src":"/uploads/a.webp","alt":"A"},
+	  "translations":{"en":{"linkUrl":"data:text/html,<script>alert(1)</script>"}}}
+	]`)
+	_, err := Default().ValidateTree(bs, ValidateOptions{Mode: ModeHome, Langs: []string{"en"}, Strict: true, NoScript: true})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"sections[0].translations.en.href", "sections[1].translations.en.linkUrl"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in: %v", want, err)
+		}
+	}
+	if !strings.Contains(err.Error(), ScriptScopeHint) {
+		t.Errorf("no scope hint in: %v", err)
+	}
+}

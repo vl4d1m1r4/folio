@@ -53,13 +53,13 @@
           "type": "string",
           "default": "",
           "x-translatable": true,
-          "description": "Alternative text for accessibility and SEO; \"\" for a purely decorative image. In a home, article or product tree a language can have its own text in translations[lang].alt (falls back to config.alt); in a page tree it lives in config.alt."
+          "description": "Alternative text for accessibility and SEO; \"\" for a purely decorative image. In section trees (home, header, footer) and article/product layouts, config.alt is the value every language shares and translations[lang].alt overrides it for one language; in a page tree it lives in config.alt."
         },
         "linkUrl": {
           "type": "string",
           "default": "",
           "x-translatable": true,
-          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. In a home, article or product tree a language can have its own target in translations[lang].linkUrl (falls back to config.linkUrl); in a page tree it lives in config.linkUrl."
+          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. In section trees (home, header, footer) and article/product layouts, config.linkUrl is the value every language shares and translations[lang].linkUrl overrides it for one language; in a page tree it lives in config.linkUrl."
         },
         "eager": {
           "type": "boolean",

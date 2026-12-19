@@ -213,7 +213,7 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 			return err
 		}
 		tolerated, err := c.registry().ValidateTree(tree, opts)
-		logTolerated(root, tolerated)
+		logTolerated(pageTreeLabel(p.ID, root), tolerated)
 		if err != nil {
 			return Invalid(err.Error())
 		}
@@ -226,6 +226,15 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 		}
 	}
 	return nil
+}
+
+// pageTreeLabel names a page's tree in log lines: "page <id> <root>", or
+// "new page <root>" before the page has an id.
+func pageTreeLabel(id int64, root string) string {
+	if id == 0 {
+		return "new page " + root
+	}
+	return fmt.Sprintf("page %d %s", id, root)
 }
 
 func isEmptyJSON(raw json.RawMessage) bool {

@@ -54,8 +54,8 @@ by config key:
   `update_block({"tree": {"section": "home_sections"}, "block_id": …,
   "translations_patch": {"mk": {"label": "…"}}})`.
 - `config` is the fallback for languages without an entry. The admin writes
-  each language's text (and any link or alt text edited per language) into
-  `translations`, so write every language there too.
+  each language's text into `translations`, so write every language there too
+  (links and alt texts are the exception: see below).
 - **Only translatable keys can vary by language**: Text `content`, Button
   `label` and `href`, Image `alt` and `linkUrl`, Rich text `content`, the
   Hero, CTA band, Image + Text, Newsletter and Contact form texts (and the
@@ -63,26 +63,29 @@ by config key:
   titles. `get_block_schema()` marks them `x-translatable`. Anything else is
   one value for every language, notably an **Image's `src`** and **Gallery
   items**.
-- **Links and alt texts can differ per language** in section trees: put them
-  in `translations[lang]` like the text. A button that opens each language's
-  own contact page:
+- **Links and alt texts are usually shared**: `config.href` (a Button),
+  `config.alt` and `config.linkUrl` (an Image) are the value every language
+  uses. Give a language its own value only where it differs, as an override
+  in `translations[lang]`; the admin does the same (edits in the default
+  language change `config`, edits in another language set or clear that
+  language's override). A button whose English page has another slug:
 
 ```json
 {"type": "button", "name": "Contact link",
  "config": {"label": "Контакт", "href": "/mk/kontakt/"},
- "translations": {"mk": {"label": "Контакт", "href": "/mk/kontakt/"}, "en": {"label": "Contact", "href": "/en/contact/"}}}
+ "translations": {"mk": {"label": "Контакт"}, "en": {"label": "Contact", "href": "/en/contact/"}}}
 ```
 
-- Without a per-language link, `config.href` serves every language:
+- Without an override, the shared `config.href` serves every language:
   - On the home page (`/mk/`, `/en/`), a relative link such as `projects/`
     opens each language's own page, provided the page has the same slug in
     every language.
-  - In the header and footer (on every page), relative links break: give the
-    link per language, or use the Navigation, Sub-navigation and Nav Item
+  - In the header and footer (on every page), relative links break: give each
+    language an override, or use the Navigation, Sub-navigation and Nav Item
     blocks (`nav-links`, `subnav-links`, `single-nav-item`), which take each
     language's URL and label from the link lists (`set_links()`).
-  - An Image's alt text works the same way: `translations[lang].alt`, falling
-    back to `config.alt`.
+  - An Image's alt text works the same way: `config.alt` is shared and
+    `translations[lang].alt` overrides it for one language.
 
 ## Slugs and the language switcher
 

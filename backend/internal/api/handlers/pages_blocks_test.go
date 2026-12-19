@@ -52,7 +52,7 @@ func TestUpdatePageToleratesUnknownConfigKey(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d, want 200: %s", rec.Code, rec.Body)
 	}
-	if !strings.Contains(buf.String(), "[blocks] kept 1 existing issue(s) in translations[en].sections; first: translations[en].sections[0].config.legacyKey") {
+	if !strings.Contains(buf.String(), "[blocks] kept 1 existing issue(s) in page "+strconv.FormatInt(id, 10)+" translations[en].sections; first: translations[en].sections[0].config.legacyKey") {
 		t.Fatalf("log %q", buf.String())
 	}
 	stored, _ := repo.GetPageByID(context.Background(), id)
