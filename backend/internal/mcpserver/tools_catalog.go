@@ -24,7 +24,7 @@ func addCatalogTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addTool(s, scopes, actor.Catalog, &mcp.Tool{
 		Name:        "get_product",
-		Description: "One product in full. Its shape is what create_product and update_product take, so edit it and send it back to update_product.",
+		Description: "One product in full, and its version. Its shape is what create_product and update_product take, so edit it and send it back to update_product with base_version set to this version.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in productIDIn) (productResult, error) { return getProduct(ctx, d, in) })
 
@@ -38,6 +38,7 @@ func addCatalogTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addTool(s, scopes, actor.Catalog, &mcp.Tool{
 		Name: "update_product",
 		Description: "Replace a product with the full product you send (fields you leave out are cleared, so start from get_product). " +
+			"base_version is required: the version get_product (or your last write of this product) returned. When the product changed since (e.g. the owner edited it in the admin), the write is refused; get_product again, redo your change on its current state and retry. " +
 			"Keep each variant's id to update it; a variant without id is added, and stored variants you leave out are deleted. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in updateProductIn) (productResult, error) { return updateProduct(ctx, d, in) })
 
@@ -197,7 +198,7 @@ type bookingIn struct {
 type productIn struct {
 	ID           int64                  `json:"id,omitempty" jsonschema:"Ignored"`
 	CreatedAt    *string                `json:"created_at,omitempty" jsonschema:"Ignored"`
-	UpdatedAt    *string                `json:"updated_at,omitempty" jsonschema:"Ignored; Folio checks for concurrent edits itself"`
+	UpdatedAt    *string                `json:"updated_at,omitempty" jsonschema:"Ignored; update_product checks for concurrent edits with base_version"`
 	IsFeatured   bool                   `json:"is_featured,omitempty"`
 	PublishedAt  *string                `json:"published_at,omitempty" jsonschema:"Publish date (RFC 3339, or now); null or omitted for a draft"`
 	Translations []productTranslationIn `json:"translations" jsonschema:"One entry per language"`
@@ -286,6 +287,11 @@ type productIDIn struct {
 type productResult struct {
 	WriteMeta
 	Product *models.Product `json:"product"`
+	Version string          `json:"version" jsonschema:"The product's version: pass it as update_product's base_version"`
+}
+
+func productOut(meta WriteMeta, p *models.Product) productResult {
+	return productResult{WriteMeta: meta, Product: p, Version: services.ProductVersion(p)}
 }
 
 func getProduct(ctx context.Context, d Deps, in productIDIn) (productResult, error) {
@@ -293,7 +299,7 @@ func getProduct(ctx context.Context, d Deps, in productIDIn) (productResult, err
 	if err != nil {
 		return productResult{}, err
 	}
-	return productResult{Product: p}, nil
+	return productOut(WriteMeta{}, p), nil
 }
 
 type createProductIn struct {
@@ -315,25 +321,24 @@ func createProduct(ctx context.Context, d Deps, in createProductIn) (productResu
 	if err != nil {
 		return productResult{}, err
 	}
-	return productResult{WriteMeta: writeMeta(res), Product: created}, nil
+	return productOut(writeMeta(res), created), nil
 }
 
 type updateProductIn struct {
 	ChangeArg
-	ProductID int64     `json:"product_id"`
-	Product   productIn `json:"product" jsonschema:"The whole product, as get_product returns it, with your changes"`
+	ProductID   int64     `json:"product_id"`
+	BaseVersion string    `json:"base_version" jsonschema:"Required: the version get_product (or your last write of this product) returned; the write is refused when the product changed since"`
+	Product     productIn `json:"product" jsonschema:"The whole product, as get_product returns it, with your changes"`
 }
 
-// sqliteTime is the layout of stored updated_at values (the knownUpdatedAt
-// of optimistic writes).
-const sqliteTime = "2006-01-02 15:04:05"
-
 func updateProduct(ctx context.Context, d Deps, in updateProductIn) (productResult, error) {
-	current, err := d.Core.GetProduct(ctx, in.ProductID)
+	base, err := requireBaseVersion(in.BaseVersion, "get_product")
 	if err != nil {
 		return productResult{}, err
 	}
-	known := current.UpdatedAt.UTC().Format(sqliteTime)
+	if _, err := d.Core.GetProduct(ctx, in.ProductID); err != nil {
+		return productResult{}, err
+	}
 	p, err := in.Product.toProduct(ctx, d)
 	if err != nil {
 		return productResult{}, err
@@ -344,11 +349,11 @@ func updateProduct(ctx context.Context, d Deps, in updateProductIn) (productResu
 		return productResult{}, err
 	}
 	defer done()
-	updated, res, err := d.Core.UpdateProduct(ctx, p, known)
+	updated, res, err := d.Core.UpdateProductFrom(ctx, p, base)
 	if err != nil {
 		return productResult{}, err
 	}
-	return productResult{WriteMeta: writeMeta(res), Product: updated}, nil
+	return productOut(writeMeta(res), updated), nil
 }
 
 type deleteProductIn struct {

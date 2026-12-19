@@ -397,6 +397,12 @@ func (c *Core) CreateProduct(ctx context.Context, p models.Product) (*models.Pro
 // datetime layout) still matches, and pushes it to commerce. Variants with an
 // id of the product are updated, id 0 adds one, the rest are deleted.
 func (c *Core) UpdateProduct(ctx context.Context, p models.Product, knownUpdatedAt string) (*models.Product, WriteResult, error) {
+	return c.updateProduct(ctx, p, knownUpdatedAt, "")
+}
+
+// updateProduct is UpdateProduct; with baseVersion set (UpdateProductFrom)
+// it checks the stored product's version instead of knownUpdatedAt.
+func (c *Core) updateProduct(ctx context.Context, p models.Product, knownUpdatedAt, baseVersion string) (*models.Product, WriteResult, error) {
 	if err := validateProduct(p); err != nil {
 		return nil, WriteResult{}, err
 	}
@@ -408,6 +414,12 @@ func (c *Core) UpdateProduct(ctx context.Context, p models.Product, knownUpdated
 		}
 		if existing == nil {
 			return NotFound("product not found")
+		}
+		if baseVersion != "" {
+			if err := staleUnless(ProductVersion(existing), baseVersion); err != nil {
+				return err
+			}
+			knownUpdatedAt = existing.UpdatedAt.UTC().Format(sqliteLayout)
 		}
 		if err := checkNoScript(ctx, "product", p, existing); err != nil {
 			return err

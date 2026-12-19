@@ -78,7 +78,7 @@ func TestCreateProductTool(t *testing.T) {
 	got := decode[map[string]any](t, call(t, cs, "get_product", map[string]any{"product_id": p.ID}))
 	full := got["product"].(map[string]any)
 	full["variants"].([]any)[0].(map[string]any)["price_minor"] = 1300
-	upd := decode[productRes](t, call(t, cs, "update_product", map[string]any{"product_id": p.ID, "product": full}))
+	upd := decode[productRes](t, call(t, cs, "update_product", map[string]any{"product_id": p.ID, "base_version": got["version"], "product": full}))
 	if len(upd.Product.Variants) != 2 || upd.Product.Variants[0].ID != p.Variants[0].ID || upd.Product.Variants[0].PriceMinor != 1300 {
 		t.Fatalf("update_product = %+v", upd)
 	}

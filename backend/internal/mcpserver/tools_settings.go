@@ -21,26 +21,28 @@ func addSettingsTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addTool(s, scopes, actor.Settings, &mcp.Tool{
 		Name: "get_settings",
 		Description: "Read general settings: site (title, description, url, …), languages (code, label, dir, default), shop (currency, owner email, …) and robots_txt. " +
-			"keys picks some of them; omit it for all four.",
+			"keys picks some of them; omit it for all four. versions holds each one's version (update_settings' base_version).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in getSettingsIn) (getSettingsOut, error) { return getSettings(ctx, d, in) })
 
 	addTool(s, scopes, actor.Settings, &mcp.Tool{
 		Name: "update_settings",
 		Description: "Change one general setting (site, languages, shop or robots_txt) with a JSON merge patch: an object merges into the stored one (a null value deletes a key); an array (languages) or a string (robots_txt) replaces it. " +
+			"A patch that replaces the whole value (an array, string or null) requires base_version, the key's version from get_settings (or your last write of it); with an object patch it is optional. When the setting changed since, the write is refused: get_settings again and retry. " +
 			"site.url can't be changed here. Other settings have their own tools (set_theme, set_links, set_ui_strings, set_custom_code, the tree tools). Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in updateSettingsIn) (settingOut, error) { return updateSettings(ctx, d, in) })
 
 	addTool(s, scopes, actor.Code, &mcp.Tool{
 		Name:        "get_custom_code",
-		Description: "Read the site-wide custom code: css (after the theme), js and site_html (both before </body>, on every public page).",
+		Description: "Read the site-wide custom code: css (after the theme), js and site_html (both before </body>, on every public page), and its version (set_custom_code's base_version).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in struct{}) (customCodeOut, error) { return getCustomCode(ctx, d) })
 
 	addTool(s, scopes, actor.Code, &mcp.Tool{
 		Name: "set_custom_code",
 		Description: "Change the site-wide custom code; fields you leave out keep their value. css is added after the theme on every page and in the editor preview; js runs on every page and in the preview; site_html is added to every page (not the preview). " +
-			"Scripts must initialise on the folio:render event, which fires again after each preview update. Prefer blocks and the theme; use this only for what they can't do. Pass change_set_id from begin_change.",
+			"Scripts must initialise on the folio:render event, which fires again after each preview update. Prefer blocks and the theme; use this only for what they can't do. " +
+			"Each field you send replaces that whole field, so base_version is required: the version get_custom_code (or your last set_custom_code) returned; when the code changed since, the write is refused: get_custom_code again, redo your change and retry. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in setCustomCodeIn) (customCodeOut, error) { return setCustomCode(ctx, d, in) })
 
 	addTool(s, scopes, actor.Content, &mcp.Tool{
@@ -99,7 +101,8 @@ type getSettingsIn struct {
 }
 
 type getSettingsOut struct {
-	Settings map[string]any `json:"settings" jsonschema:"Key → stored value (null when not set)"`
+	Settings map[string]any    `json:"settings" jsonschema:"Key → stored value (null when not set)"`
+	Versions map[string]string `json:"versions" jsonschema:"Key → version: update_settings' base_version"`
 }
 
 func getSettings(ctx context.Context, d Deps, in getSettingsIn) (getSettingsOut, error) {
@@ -107,7 +110,7 @@ func getSettings(ctx context.Context, d Deps, in getSettingsIn) (getSettingsOut,
 	if len(keys) == 0 {
 		keys = generalSettings
 	}
-	out := getSettingsOut{Settings: map[string]any{}}
+	out := getSettingsOut{Settings: map[string]any{}, Versions: map[string]string{}}
 	for _, k := range keys {
 		k = strings.TrimSpace(k)
 		if err := checkGeneralKey(k, false); err != nil {
@@ -118,20 +121,23 @@ func getSettings(ctx context.Context, d Deps, in getSettingsIn) (getSettingsOut,
 			return getSettingsOut{}, err
 		}
 		out.Settings[k] = jsonValue(raw)
+		out.Versions[k] = services.SettingVersion(raw)
 	}
 	return out, nil
 }
 
 type updateSettingsIn struct {
 	ChangeArg
-	Key   string `json:"key" jsonschema:"site, languages, shop or robots_txt"`
-	Patch any    `json:"patch" jsonschema:"JSON merge patch: an object merges, an array or string replaces"`
+	Key         string `json:"key" jsonschema:"site, languages, shop or robots_txt"`
+	BaseVersion string `json:"base_version,omitempty" jsonschema:"The key's version from get_settings (or your last write of it); required when patch is an array, string or null (it replaces the value), optional for an object patch. The write is refused when the setting changed since"`
+	Patch       any    `json:"patch" jsonschema:"JSON merge patch: an object merges, an array or string replaces"`
 }
 
 type settingOut struct {
 	WriteMeta
-	Key   string `json:"key"`
-	Value any    `json:"value" jsonschema:"The stored value after the change"`
+	Key     string `json:"key"`
+	Value   any    `json:"value" jsonschema:"The stored value after the change"`
+	Version string `json:"version" jsonschema:"The setting's version after the change"`
 }
 
 func updateSettings(ctx context.Context, d Deps, in updateSettingsIn) (settingOut, error) {
@@ -143,11 +149,18 @@ func updateSettings(ctx context.Context, d Deps, in updateSettingsIn) (settingOu
 	if err != nil {
 		return settingOut{}, err
 	}
-	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "update_settings", key, patch, (*services.Core).PatchSetting)
+	base := strings.TrimSpace(in.BaseVersion)
+	if _, merges := in.Patch.(map[string]any); !merges {
+		// An array, string or null replaces the stored value outright.
+		if base, err = requireBaseVersion(base, "get_settings"); err != nil {
+			return settingOut{}, err
+		}
+	}
+	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "update_settings", key, patch, patchFrom(base))
 	if err != nil {
 		return settingOut{}, err
 	}
-	return settingOut{WriteMeta: meta, Key: key, Value: jsonValue(raw)}, nil
+	return settingOut{WriteMeta: meta, Key: key, Value: jsonValue(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 // ── Custom code ───────────────────────────────────────────────────────────────
@@ -155,6 +168,7 @@ func updateSettings(ctx context.Context, d Deps, in updateSettingsIn) (settingOu
 type customCodeOut struct {
 	WriteMeta
 	CustomCode map[string]any `json:"custom_code" jsonschema:"{css, js, site_html}"`
+	Version    string         `json:"version" jsonschema:"The custom code's version: pass it as set_custom_code's base_version"`
 }
 
 func getCustomCode(ctx context.Context, d Deps) (customCodeOut, error) {
@@ -162,14 +176,15 @@ func getCustomCode(ctx context.Context, d Deps) (customCodeOut, error) {
 	if err != nil {
 		return customCodeOut{}, err
 	}
-	return customCodeOut{CustomCode: jsonObject(raw)}, nil
+	return customCodeOut{CustomCode: jsonObject(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 type setCustomCodeIn struct {
 	ChangeArg
-	CSS      *string `json:"css,omitempty" jsonschema:"CSS for every page and the editor preview"`
-	JS       *string `json:"js,omitempty" jsonschema:"JavaScript for every page and the editor preview"`
-	SiteHTML *string `json:"site_html,omitempty" jsonschema:"HTML added before </body> on every page"`
+	BaseVersion string  `json:"base_version" jsonschema:"Required: the version get_custom_code (or your last set_custom_code) returned; the write is refused when the custom code changed since"`
+	CSS         *string `json:"css,omitempty" jsonschema:"CSS for every page and the editor preview"`
+	JS          *string `json:"js,omitempty" jsonschema:"JavaScript for every page and the editor preview"`
+	SiteHTML    *string `json:"site_html,omitempty" jsonschema:"HTML added before </body> on every page"`
 }
 
 func setCustomCode(ctx context.Context, d Deps, in setCustomCodeIn) (customCodeOut, error) {
@@ -182,15 +197,19 @@ func setCustomCode(ctx context.Context, d Deps, in setCustomCodeIn) (customCodeO
 	if len(patch) == 0 {
 		return customCodeOut{}, services.Invalid("give at least one of css, js, site_html")
 	}
+	base, err := requireBaseVersion(in.BaseVersion, "get_custom_code")
+	if err != nil {
+		return customCodeOut{}, err
+	}
 	enc, err := encodeInput(patch, "custom_code")
 	if err != nil {
 		return customCodeOut{}, err
 	}
-	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_custom_code", "custom_code", enc, (*services.Core).PatchSetting)
+	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_custom_code", "custom_code", enc, patchFrom(base))
 	if err != nil {
 		return customCodeOut{}, err
 	}
-	return customCodeOut{WriteMeta: meta, CustomCode: jsonObject(raw)}, nil
+	return customCodeOut{WriteMeta: meta, CustomCode: jsonObject(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 // ── UI strings ────────────────────────────────────────────────────────────────

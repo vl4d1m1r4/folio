@@ -37,6 +37,17 @@ item as theirs. Change only what the request is about.
     you weren't asked to change.
   - `set_theme()`, `update_settings()` and `set_ui_strings()` merge your patch
     into what is stored. `apply_theme_preset()` discards the whole theme.
+- **Pass back the version you read.** `get_product()`, `get_article()`,
+  `get_tree()`, `get_links()`, `get_custom_code()`, `get_settings()` and
+  `get_theme()` return a `version` (`get_settings()`: one per key in
+  `versions`), and every write returns the new one. `update_product()`,
+  `update_article()`, `replace_tree()`, `set_links()`, `set_custom_code()`
+  and an `update_settings()` patch that replaces the value (an array or a
+  string) require it as `base_version`. If the owner changed the record since
+  your read, the write is refused with "This record changed since you read
+  it" and nothing is stored. Then read it again, redo your change on the
+  current state (keep the owner's edit) and retry with the new version. Never
+  retry with the old copy.
 - **Site-wide changes reach every page.** The theme, the custom CSS and JS,
   the header and footer trees, and the link lists affect the whole site.
   Change them only when asked, and check several pages afterwards.

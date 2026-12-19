@@ -55,7 +55,7 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name:        "get_article",
-		Description: "One article with every translation, including its HTML body.",
+		Description: "One article with every translation, including its HTML body, and its version (update_article's base_version).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in articleIDIn) (articleResult, error) { return getArticle(ctx, d, in) })
 
@@ -68,6 +68,7 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name: "update_article",
 		Description: "Change an article: fields you leave out keep their value, and each translation is merged over the stored one (a new language needs slug and title). " +
+			"base_version is required: the version get_article (or your last write of this article) returned. When the article changed since (e.g. the owner edited it in the admin), the write is refused; get_article again, redo your change on its current text and retry. " +
 			"Publish or unpublish with set_article_published. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in updateArticleIn) (articleResult, error) { return updateArticle(ctx, d, in) })
 
@@ -359,6 +360,11 @@ type articleIDIn struct {
 type articleResult struct {
 	WriteMeta
 	Article articleOut `json:"article"`
+	Version string     `json:"version" jsonschema:"The article's version: pass it as update_article's base_version"`
+}
+
+func articleResultOf(meta WriteMeta, a *models.Article) articleResult {
+	return articleResult{WriteMeta: meta, Article: toArticleOut(a, true), Version: services.ArticleVersion(a)}
 }
 
 func getArticle(ctx context.Context, d Deps, in articleIDIn) (articleResult, error) {
@@ -366,7 +372,7 @@ func getArticle(ctx context.Context, d Deps, in articleIDIn) (articleResult, err
 	if err != nil {
 		return articleResult{}, err
 	}
-	return articleResult{Article: toArticleOut(a, true)}, nil
+	return articleResultOf(WriteMeta{}, a), nil
 }
 
 type articleTranslationIn struct {
@@ -396,7 +402,8 @@ type createArticleIn struct {
 
 type updateArticleIn struct {
 	ChangeArg
-	ArticleID int64 `json:"article_id"`
+	ArticleID   int64  `json:"article_id"`
+	BaseVersion string `json:"base_version" jsonschema:"Required: the version get_article (or your last write of this article) returned; the write is refused when the article changed since"`
 	ArticleFields
 }
 
@@ -473,15 +480,24 @@ func createArticle(ctx context.Context, d Deps, in createArticleIn) (articleResu
 	if stored, err := d.Core.GetArticle(ctx, created.ID); err == nil {
 		created = stored
 	}
-	return articleResult{WriteMeta: writeMeta(res), Article: toArticleOut(created, true)}, nil
+	return articleResultOf(writeMeta(res), created), nil
 }
 
 func updateArticle(ctx context.Context, d Deps, in updateArticleIn) (articleResult, error) {
+	base, err := requireBaseVersion(in.BaseVersion, "get_article")
+	if err != nil {
+		return articleResult{}, err
+	}
 	a, err := d.Core.GetArticle(ctx, in.ArticleID)
 	if err != nil {
 		return articleResult{}, err
 	}
-	known := a.UpdatedAt.UTC().Format("2006-01-02 15:04:05")
+	// The fields are merged over this read; UpdateArticleFrom refuses the
+	// write unless the stored article is still the one base_version names,
+	// so neither this read nor the agent's is stale.
+	if services.ArticleVersion(a) != base {
+		return articleResult{}, services.Conflict(services.StaleWriteMessage)
+	}
 	if err := mergeArticle(ctx, d, a, in.ArticleFields); err != nil {
 		return articleResult{}, err
 	}
@@ -490,11 +506,11 @@ func updateArticle(ctx context.Context, d Deps, in updateArticleIn) (articleResu
 		return articleResult{}, err
 	}
 	defer done()
-	updated, res, err := d.Core.UpdateArticle(ctx, *a, known)
+	updated, res, err := d.Core.UpdateArticleFrom(ctx, *a, base)
 	if err != nil {
 		return articleResult{}, err
 	}
-	return articleResult{WriteMeta: writeMeta(res), Article: toArticleOut(updated, true)}, nil
+	return articleResultOf(writeMeta(res), updated), nil
 }
 
 type setPublishedIn struct {
@@ -525,7 +541,7 @@ func setArticlePublished(ctx context.Context, d Deps, in setPublishedIn) (articl
 	if err != nil {
 		return articleResult{}, err
 	}
-	return articleResult{WriteMeta: writeMeta(res), Article: toArticleOut(updated, true)}, nil
+	return articleResultOf(writeMeta(res), updated), nil
 }
 
 type deleteArticleIn struct {

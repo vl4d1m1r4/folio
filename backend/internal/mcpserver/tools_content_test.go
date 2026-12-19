@@ -174,6 +174,7 @@ func TestArticleTools(t *testing.T) {
 				Body  string `json:"body"`
 			} `json:"translations"`
 		} `json:"article"`
+		Version string `json:"version"`
 	}
 	created := decode[articleRes](t, call(t, cs, "create_article", map[string]any{
 		"translations": []any{map[string]any{"lang": "en", "slug": "hello", "title": "Hello", "body": "<p>Hi</p>"}}}))
@@ -181,7 +182,7 @@ func TestArticleTools(t *testing.T) {
 		t.Fatalf("create_article = %+v", created)
 	}
 	id := created.Article.ID
-	upd := decode[articleRes](t, call(t, cs, "update_article", map[string]any{"article_id": id, "is_featured": true,
+	upd := decode[articleRes](t, call(t, cs, "update_article", map[string]any{"article_id": id, "base_version": created.Version, "is_featured": true,
 		"translations": []any{map[string]any{"lang": "en", "title": "Hello there"}}}))
 	if tr := upd.Article.Translations[0]; !upd.Article.IsFeatured || tr.Title != "Hello there" || tr.Body != "<p>Hi</p>" {
 		t.Fatalf("update_article = %+v", upd)

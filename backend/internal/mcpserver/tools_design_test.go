@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+// versionRead picks the version out of a read tool's result (get_links,
+// get_custom_code, get_tree, …).
+type versionRead struct {
+	Version string `json:"version"`
+}
+
 type themeRead struct {
 	Theme map[string]any `json:"theme"`
 }
@@ -76,7 +82,8 @@ func TestSetLinksValidated(t *testing.T) {
 	tok, _ := e.pat("design")
 	cs := e.client(tok)
 
-	res := call(t, cs, "set_links", map[string]any{"kind": "nav", "links": []any{map[string]any{"type": "rocket", "label": "x"}}})
+	navBase := decode[versionRead](t, call(t, cs, "get_links", map[string]any{"kind": "nav"})).Version
+	res := call(t, cs, "set_links", map[string]any{"kind": "nav", "base_version": navBase, "links": []any{map[string]any{"type": "rocket", "label": "x"}}})
 	if !res.IsError || !strings.Contains(resultText(res), "nav_links[0].type") {
 		t.Fatalf("bad link type: %s", resultText(res))
 	}
@@ -89,7 +96,7 @@ func TestSetLinksValidated(t *testing.T) {
 		Kind    string `json:"kind"`
 		Links   []any  `json:"links"`
 		BuildID int64  `json:"build_id"`
-	}](t, call(t, cs, "set_links", map[string]any{"kind": "footer", "links": links}))
+	}](t, call(t, cs, "set_links", map[string]any{"kind": "footer", "base_version": decode[versionRead](t, call(t, cs, "get_links", map[string]any{"kind": "footer"})).Version, "links": links}))
 	if out.Kind != "footer" || len(out.Links) != 1 || out.BuildID == 0 {
 		t.Fatalf("set_links = %+v", out)
 	}
@@ -305,7 +312,8 @@ func TestSetCustomCodeNeedsCodeScope(t *testing.T) {
 	out := decode[struct {
 		BuildID    int64             `json:"build_id"`
 		CustomCode map[string]string `json:"custom_code"`
-	}](t, call(t, cs, "set_custom_code", map[string]any{"js": "console.log(1)"}))
+	}](t, call(t, cs, "set_custom_code", map[string]any{"js": "console.log(1)",
+		"base_version": decode[versionRead](t, call(t, cs, "get_custom_code", map[string]any{})).Version}))
 	if out.BuildID == 0 || out.CustomCode["css"] != "body{}" || out.CustomCode["js"] != "console.log(1)" {
 		t.Fatalf("set_custom_code = %+v", out)
 	}

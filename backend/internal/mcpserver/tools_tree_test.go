@@ -12,15 +12,15 @@ import (
 type treeWrite struct {
 	ChangeSetID string         `json:"change_set_id"`
 	BuildID     int64          `json:"build_id"`
-	TreeHash    string         `json:"tree_hash"`
+	Version     string         `json:"version"`
 	BlockCount  int            `json:"block_count"`
 	Block       map[string]any `json:"block"`
 }
 
 type treeRead struct {
-	Mode     string           `json:"mode"`
-	TreeHash string           `json:"tree_hash"`
-	Blocks   []map[string]any `json:"blocks"`
+	Mode    string           `json:"mode"`
+	Version string           `json:"version"`
+	Blocks  []map[string]any `json:"blocks"`
 }
 
 func pageTree(id float64, lang string) map[string]any {
@@ -55,7 +55,7 @@ func TestCreatePageThenTreeEdits(t *testing.T) {
 		"tree": tree, "block": map[string]any{"type": "container", "config": map[string]any{}},
 	}))
 	boxID, _ := box.Block["id"].(string)
-	if !strings.HasPrefix(boxID, "container-") || box.TreeHash == "" || box.BuildID == 0 {
+	if !strings.HasPrefix(boxID, "container-") || box.Version == "" || box.BuildID == 0 {
 		t.Fatalf("insert container = %+v", box)
 	}
 	first := decode[treeWrite](t, call(t, cs, "insert_block", map[string]any{
@@ -75,7 +75,7 @@ func TestCreatePageThenTreeEdits(t *testing.T) {
 	}
 
 	got := decode[treeRead](t, call(t, cs, "get_tree", map[string]any{"tree": tree}))
-	if got.Mode != "page" || got.TreeHash != upd.TreeHash || len(got.Blocks) != 3 {
+	if got.Mode != "page" || got.Version != upd.Version || len(got.Blocks) != 3 {
 		t.Fatalf("get_tree = %+v", got)
 	}
 	var order []string
@@ -183,7 +183,8 @@ func TestReplaceTreeAndCopyPageTree(t *testing.T) {
 	}
 	tok, _ := e.pat("content")
 	cs := e.client(tok)
-	rep := decode[treeWrite](t, call(t, cs, "replace_tree", map[string]any{"tree": pageTree(float64(id), "en"),
+	base := decode[treeRead](t, call(t, cs, "get_tree", map[string]any{"tree": pageTree(float64(id), "en")})).Version
+	rep := decode[treeWrite](t, call(t, cs, "replace_tree", map[string]any{"tree": pageTree(float64(id), "en"), "base_version": base,
 		"blocks": []any{textBlock("a"), textBlock("b")}}))
 	if rep.BlockCount != 2 {
 		t.Fatalf("replace_tree = %+v", rep)
@@ -196,8 +197,8 @@ func TestReplaceTreeAndCopyPageTree(t *testing.T) {
 	decode[map[string]any](t, call(t, cs, "update_page_meta", map[string]any{"page_id": id,
 		"translations": []any{map[string]any{"lang": "mk", "slug": "za-nas", "title": "За нас"}}}))
 	cp := decode[treeWrite](t, call(t, cs, "copy_page_tree", map[string]any{"page_id": id, "from_lang": "en", "to_lang": "mk"}))
-	if cp.BlockCount != 2 || cp.TreeHash != rep.TreeHash {
-		t.Fatalf("copy = %+v, want the en tree (%s)", cp, rep.TreeHash)
+	if cp.BlockCount != 2 || cp.Version != rep.Version {
+		t.Fatalf("copy = %+v, want the en tree (%s)", cp, rep.Version)
 	}
 	res = call(t, cs, "copy_page_tree", map[string]any{"page_id": id, "from_lang": "en", "to_lang": "mk"})
 	if !res.IsError || !strings.Contains(resultText(res), "overwrite") {

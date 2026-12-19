@@ -127,6 +127,11 @@ design needs.
   `update_block()`, `insert_block()`, `move_block()` and `delete_block()`. Use
   `replace_tree()` only to build a tree from scratch
   (`get_guide("editing-live-sites")`).
+- Full replacements (`replace_tree()`, `update_product()`, `update_article()`,
+  `set_links()`, `set_custom_code()`) need the `base_version` that the matching
+  read (`get_tree()`, `get_product()`, …) or your last write returned. If the
+  write says the record changed since you read it, read it again and redo
+  your change on that state; never resend your old copy.
 - Never invent facts such as addresses or prices
   (`get_guide("content-integrity")`), and ask before inventing behaviour
   (`get_guide("behaviour-decisions")`).

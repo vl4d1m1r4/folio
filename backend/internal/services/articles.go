@@ -163,6 +163,12 @@ func (c *Core) CreateArticle(ctx context.Context, a models.Article) (*models.Art
 // matches (SQLite datetime layout), upserting the given translations. It
 // rebuilds when the article is or was published (agents always rebuild).
 func (c *Core) UpdateArticle(ctx context.Context, a models.Article, knownUpdatedAt string) (*models.Article, WriteResult, error) {
+	return c.updateArticle(ctx, a, knownUpdatedAt, "")
+}
+
+// updateArticle is UpdateArticle; with baseVersion set (UpdateArticleFrom)
+// it checks the stored article's version instead of knownUpdatedAt.
+func (c *Core) updateArticle(ctx context.Context, a models.Article, knownUpdatedAt, baseVersion string) (*models.Article, WriteResult, error) {
 	var updated *models.Article
 	var wasPublished bool
 	res, err := c.write(ctx, func(w *Writer) error {
@@ -172,6 +178,12 @@ func (c *Core) UpdateArticle(ctx context.Context, a models.Article, knownUpdated
 		}
 		if existing == nil {
 			return NotFound("article not found")
+		}
+		if baseVersion != "" {
+			if err := staleUnless(ArticleVersion(existing), baseVersion); err != nil {
+				return err
+			}
+			knownUpdatedAt = existing.UpdatedAt.UTC().Format(sqliteLayout)
 		}
 		wasPublished = existing.PublishedAt != nil
 		if err := checkNoScript(ctx, "article", a, existing); err != nil {

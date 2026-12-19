@@ -22,7 +22,7 @@ const treeHelp = ` A tree is {"page_id": 3, "lang": "en"} (one tree per page per
 func addTreeTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addToolAny(s, scopes, treeScopes, &mcp.Tool{
 		Name:        "get_tree",
-		Description: "Read a block tree: its blocks (with ids, config, translations and children) and tree_hash." + treeHelp,
+		Description: "Read a block tree: its blocks (with ids, config, translations and children) and its version (replace_tree's base_version)." + treeHelp,
 		Annotations: readOnly,
 	}, func(ctx context.Context, in getTreeIn) (getTreeOut, error) { return getTree(ctx, d, in) })
 
@@ -51,7 +51,8 @@ func addTreeTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addToolAny(s, scopes, treeScopes, &mcp.Tool{
 		Name: "replace_tree",
 		Description: "Replace a whole tree with blocks, for building a page or section at once. Every block is validated strictly (a block kept from the current tree only for issues it did not already have); blocks without an id get one. " +
-			"Prefer insert_block/update_block for small edits. Pass change_set_id from begin_change." + treeHelp,
+			"base_version is required: the version get_tree (or your last write of this tree) returned; when the tree changed since (e.g. the owner edited it in the admin), the write is refused: get_tree again, rebuild your blocks from its current state and retry. " +
+			"Prefer insert_block/update_block for small edits: they apply to the current tree and need no version. Pass change_set_id from begin_change." + treeHelp,
 	}, func(ctx context.Context, in replaceTreeIn) (treeWriteOut, error) { return replaceTree(ctx, d, in) })
 
 	addTool(s, scopes, actor.Content, &mcp.Tool{
@@ -148,7 +149,7 @@ func optIndex(p *int) int {
 type treeWriteOut struct {
 	WriteMeta
 	Tree       treeArg        `json:"tree"`
-	TreeHash   string         `json:"tree_hash"`
+	Version    string         `json:"version" jsonschema:"The tree's version after the write: replace_tree's base_version"`
 	BlockCount int            `json:"block_count" jsonschema:"Top-level blocks in the tree"`
 	Block      map[string]any `json:"block,omitempty" jsonschema:"The inserted, changed, moved or removed block"`
 }
@@ -170,7 +171,7 @@ func editTree(ctx context.Context, d Deps, arg ChangeArg, tool string, t treeArg
 	if err != nil {
 		return treeWriteOut{}, err
 	}
-	out := treeWriteOut{WriteMeta: writeMeta(res), Tree: toTreeArg(tree.Ref), TreeHash: tree.Hash, BlockCount: len(tree.Blocks)}
+	out := treeWriteOut{WriteMeta: writeMeta(res), Tree: toTreeArg(tree.Ref), Version: tree.Hash, BlockCount: len(tree.Blocks)}
 	if pick != nil {
 		if b := pick(tree); b != nil {
 			out.Block = blockJSON(*b)
@@ -194,10 +195,10 @@ type getTreeIn struct {
 }
 
 type getTreeOut struct {
-	Tree     treeArg          `json:"tree"`
-	Mode     string           `json:"mode" jsonschema:"The block mode (home, page, article, product): list_block_types filters by it"`
-	TreeHash string           `json:"tree_hash"`
-	Blocks   []map[string]any `json:"blocks"`
+	Tree    treeArg          `json:"tree"`
+	Mode    string           `json:"mode" jsonschema:"The block mode (home, page, article, product): list_block_types filters by it"`
+	Version string           `json:"version" jsonschema:"The tree's version: pass it as replace_tree's base_version"`
+	Blocks  []map[string]any `json:"blocks"`
 }
 
 func getTree(ctx context.Context, d Deps, in getTreeIn) (getTreeOut, error) {
@@ -209,7 +210,7 @@ func getTree(ctx context.Context, d Deps, in getTreeIn) (getTreeOut, error) {
 	if err != nil {
 		return getTreeOut{}, err
 	}
-	return getTreeOut{Tree: toTreeArg(tree.Ref), Mode: string(tree.Mode), TreeHash: tree.Hash, Blocks: blocksJSON(tree.Blocks)}, nil
+	return getTreeOut{Tree: toTreeArg(tree.Ref), Mode: string(tree.Mode), Version: tree.Hash, Blocks: blocksJSON(tree.Blocks)}, nil
 }
 
 // ── insert_block ──────────────────────────────────────────────────────────────
@@ -315,11 +316,16 @@ func deleteBlock(ctx context.Context, d Deps, in deleteBlockIn) (treeWriteOut, e
 
 type replaceTreeIn struct {
 	ChangeArg
-	Tree   treeArg          `json:"tree"`
-	Blocks []map[string]any `json:"blocks" jsonschema:"The whole tree: top-level blocks in order, each with its children"`
+	Tree        treeArg          `json:"tree"`
+	BaseVersion string           `json:"base_version" jsonschema:"Required: the version get_tree (or your last write of this tree) returned; the write is refused when the tree changed since"`
+	Blocks      []map[string]any `json:"blocks" jsonschema:"The whole tree: top-level blocks in order, each with its children"`
 }
 
 func replaceTree(ctx context.Context, d Deps, in replaceTreeIn) (treeWriteOut, error) {
+	base, err := requireBaseVersion(in.BaseVersion, "get_tree")
+	if err != nil {
+		return treeWriteOut{}, err
+	}
 	next := make([]blocks.Block, 0, len(in.Blocks))
 	touched := map[string]bool{}
 	for i, m := range in.Blocks {
@@ -331,7 +337,11 @@ func replaceTree(ctx context.Context, d Deps, in replaceTreeIn) (treeWriteOut, e
 		subtreeIDs(b, touched)
 		next = append(next, b)
 	}
-	return editTree(ctx, d, in.ChangeArg, "replace_tree", in.Tree, func([]blocks.Block) ([]blocks.Block, map[string]bool, error) {
+	return editTree(ctx, d, in.ChangeArg, "replace_tree", in.Tree, func(cur []blocks.Block) ([]blocks.Block, map[string]bool, error) {
+		// The op runs in the write's transaction, on the stored tree.
+		if services.TreeVersion(cur) != base {
+			return nil, nil, services.Conflict(services.StaleWriteMessage)
+		}
 		return next, touched, nil
 	}, nil)
 }
@@ -356,5 +366,5 @@ func copyPageTree(ctx context.Context, d Deps, in copyPageTreeIn) (treeWriteOut,
 	if err != nil {
 		return treeWriteOut{}, err
 	}
-	return treeWriteOut{WriteMeta: writeMeta(res), Tree: toTreeArg(tree.Ref), TreeHash: tree.Hash, BlockCount: len(tree.Blocks)}, nil
+	return treeWriteOut{WriteMeta: writeMeta(res), Tree: toTreeArg(tree.Ref), Version: tree.Hash, BlockCount: len(tree.Blocks)}, nil
 }

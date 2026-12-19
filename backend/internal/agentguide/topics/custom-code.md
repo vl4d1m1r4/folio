@@ -1,7 +1,9 @@
 # Custom code: CSS, JS and site HTML
 
 `set_custom_code()` sets three site-wide fields; a field you leave out keeps
-its value. Prefer blocks and the theme, and use code only for what they can't
+its value. Pass the `version` from `get_custom_code()` as `base_version`: if
+the code changed since you read it, the write is refused, so read it again
+and keep the rules someone else added. Prefer blocks and the theme, and use code only for what they can't
 do.
 
 | Field | On the site | On the admin canvas |

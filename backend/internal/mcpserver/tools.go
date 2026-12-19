@@ -202,12 +202,24 @@ func writeMeta(r services.WriteResult) WriteMeta {
 	return WriteMeta{ChangeSetID: r.ChangeSetID, BuildID: r.BuildID, Warnings: r.Warnings}
 }
 
-func changeSetUnavailable(id string) error {
-	return &services.Error{Status: http.StatusConflict, Code: "change_set_unavailable",
-		Message: fmt.Sprintf("change set %s is closed or belongs to another connection; call begin_change", id)}
+// requireBaseVersion returns the trimmed base_version of a write that
+// replaces a whole record (or field) with state the agent read before, or an
+// error naming readTool, the tool that returns the version.
+func requireBaseVersion(v, readTool string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", invalidAt("base_version", fmt.Sprintf(
+			"base_version is required: pass the version %s returned (or your last write of this record returned), so an edit made since is not overwritten", readTool))
+	}
+	return v, nil
 }
 
-// checkOpenSet fails unless id is an open change set of owner.
+func changeSetUnavailable(id string) error {
+	return services.ChangeSetUnavailable(id)
+}
+
+// checkOpenSet fails unless id is an open change set of owner. The service
+// layer checks again inside the write (an undo may close the set between).
 func checkOpenSet(ctx context.Context, d Deps, owner, id string) error {
 	set, err := d.Repo.GetChangeSet(ctx, id)
 	if err != nil {

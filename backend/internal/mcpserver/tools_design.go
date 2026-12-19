@@ -16,14 +16,15 @@ import (
 func addDesignTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addTool(s, scopes, actor.Design, &mcp.Tool{
 		Name:        "get_theme",
-		Description: "Read the theme: colors, fonts and radius, which become the CSS variables --color-*, --font-* and --radius-* every block uses. get_guide(\"theme\") explains what each one styles.",
+		Description: "Read the theme: colors, fonts and radius, which become the CSS variables --color-*, --font-* and --radius-* every block uses, and its version. get_guide(\"theme\") explains what each one styles.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in struct{}) (themeOut, error) { return getTheme(ctx, d) })
 
 	addTool(s, scopes, actor.Design, &mcp.Tool{
 		Name: "set_theme",
 		Description: "Change the theme with a JSON merge patch, e.g. {\"colors\": {\"accent\": \"#0f766e\"}, \"fonts\": {\"heading\": \"Playfair Display\"}} (a null value deletes a key). " +
-			"Values go into CSS, so ; { } < > backslashes and line breaks are refused. Start from a preset with apply_theme_preset when the design is far from the current theme. Pass change_set_id from begin_change.",
+			"Values go into CSS, so ; { } < > backslashes and line breaks are refused. Start from a preset with apply_theme_preset when the design is far from the current theme. " +
+			"Optional base_version (from get_theme) refuses the change when the theme changed since. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in setThemeIn) (themeOut, error) { return setTheme(ctx, d, in) })
 
 	addTool(s, scopes, actor.Design, &mcp.Tool{
@@ -48,7 +49,7 @@ func addDesignTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addTool(s, scopes, actor.Design, &mcp.Tool{
 		Name: "set_links",
 		Description: "Replace a whole link list. nav and footer items are {type: builtin|page|external|divider|group, label, labels?: {lang: text}, url?, page_id?, children?}; an external item's url may be a reference (folio:page/<id>, folio:article/<id>, folio:product/<id>) that links each language to its own translation. " +
-			"social items are {platform, url}. get_links first when you only change part of it. Pass change_set_id from begin_change.",
+			"social items are {platform, url}. base_version is required: the version get_links (or your last set_links of this list) returned; when the list changed since (e.g. the owner edited the menu in the admin), the write is refused: get_links again, redo your change on the current list and retry. Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in setLinksIn) (linksOut, error) { return setLinks(ctx, d, in) })
 
 	addTool(s, scopes, actor.Design, &mcp.Tool{
@@ -133,11 +134,33 @@ func writeSetting(ctx context.Context, d Deps, arg ChangeArg, tool, key string, 
 	return out, writeMeta(res), nil
 }
 
+// patchFrom and setFrom are PatchSetting and SetSetting for writeSetting,
+// refused unless the stored value's version is still base ("" skips the
+// check).
+func patchFrom(base string) func(*services.Core, context.Context, string, json.RawMessage) (json.RawMessage, services.WriteResult, error) {
+	if base == "" {
+		return (*services.Core).PatchSetting
+	}
+	return func(c *services.Core, ctx context.Context, key string, v json.RawMessage) (json.RawMessage, services.WriteResult, error) {
+		return c.PatchSettingFrom(ctx, key, v, base)
+	}
+}
+
+func setFrom(base string) func(*services.Core, context.Context, string, json.RawMessage) (json.RawMessage, services.WriteResult, error) {
+	if base == "" {
+		return (*services.Core).SetSetting
+	}
+	return func(c *services.Core, ctx context.Context, key string, v json.RawMessage) (json.RawMessage, services.WriteResult, error) {
+		return c.SetSettingFrom(ctx, key, v, base)
+	}
+}
+
 // ── Theme ─────────────────────────────────────────────────────────────────────
 
 type themeOut struct {
 	WriteMeta
-	Theme map[string]any `json:"theme"`
+	Theme   map[string]any `json:"theme"`
+	Version string         `json:"version" jsonschema:"The theme's version: set_theme's optional base_version"`
 }
 
 func getTheme(ctx context.Context, d Deps) (themeOut, error) {
@@ -145,12 +168,13 @@ func getTheme(ctx context.Context, d Deps) (themeOut, error) {
 	if err != nil {
 		return themeOut{}, err
 	}
-	return themeOut{Theme: jsonObject(raw)}, nil
+	return themeOut{Theme: jsonObject(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 type setThemeIn struct {
 	ChangeArg
-	Patch map[string]any `json:"patch" jsonschema:"JSON merge patch for the theme, e.g. {\"colors\": {\"accent\": \"#0f766e\"}}"`
+	BaseVersion string         `json:"base_version,omitempty" jsonschema:"Optional: the version get_theme returned; the change is refused when the theme changed since"`
+	Patch       map[string]any `json:"patch" jsonschema:"JSON merge patch for the theme, e.g. {\"colors\": {\"accent\": \"#0f766e\"}}"`
 }
 
 func setTheme(ctx context.Context, d Deps, in setThemeIn) (themeOut, error) {
@@ -161,11 +185,11 @@ func setTheme(ctx context.Context, d Deps, in setThemeIn) (themeOut, error) {
 	if err != nil {
 		return themeOut{}, err
 	}
-	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_theme", "theme", patch, (*services.Core).PatchSetting)
+	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_theme", "theme", patch, patchFrom(strings.TrimSpace(in.BaseVersion)))
 	if err != nil {
 		return themeOut{}, err
 	}
-	return themeOut{WriteMeta: meta, Theme: jsonObject(raw)}, nil
+	return themeOut{WriteMeta: meta, Theme: jsonObject(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 type presetOut struct {
@@ -216,7 +240,7 @@ func applyThemePreset(ctx context.Context, d Deps, in applyPresetIn) (themeOut, 
 	if err != nil {
 		return themeOut{}, err
 	}
-	return themeOut{WriteMeta: meta, Theme: jsonObject(raw)}, nil
+	return themeOut{WriteMeta: meta, Theme: jsonObject(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 // ── Links ─────────────────────────────────────────────────────────────────────
@@ -237,8 +261,9 @@ type getLinksIn struct {
 
 type linksOut struct {
 	WriteMeta
-	Kind  string `json:"kind"`
-	Links []any  `json:"links"`
+	Kind    string `json:"kind"`
+	Links   []any  `json:"links"`
+	Version string `json:"version" jsonschema:"The list's version: pass it as set_links' base_version"`
 }
 
 func getLinks(ctx context.Context, d Deps, in getLinksIn) (linksOut, error) {
@@ -250,17 +275,22 @@ func getLinks(ctx context.Context, d Deps, in getLinksIn) (linksOut, error) {
 	if err != nil {
 		return linksOut{}, err
 	}
-	return linksOut{Kind: strings.TrimSpace(in.Kind), Links: jsonList(raw)}, nil
+	return linksOut{Kind: strings.TrimSpace(in.Kind), Links: jsonList(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 type setLinksIn struct {
 	ChangeArg
-	Kind  string           `json:"kind" jsonschema:"nav, footer or social"`
-	Links []map[string]any `json:"links" jsonschema:"The whole list, in order"`
+	Kind        string           `json:"kind" jsonschema:"nav, footer or social"`
+	BaseVersion string           `json:"base_version" jsonschema:"Required: the version get_links (or your last set_links of this list) returned; the write is refused when the list changed since"`
+	Links       []map[string]any `json:"links" jsonschema:"The whole list, in order"`
 }
 
 func setLinks(ctx context.Context, d Deps, in setLinksIn) (linksOut, error) {
 	key, err := linkKey(in.Kind)
+	if err != nil {
+		return linksOut{}, err
+	}
+	base, err := requireBaseVersion(in.BaseVersion, "get_links")
 	if err != nil {
 		return linksOut{}, err
 	}
@@ -272,11 +302,11 @@ func setLinks(ctx context.Context, d Deps, in setLinksIn) (linksOut, error) {
 	if err != nil {
 		return linksOut{}, err
 	}
-	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_links", key, value, (*services.Core).SetSetting)
+	raw, meta, err := writeSetting(ctx, d, in.ChangeArg, "set_links", key, value, setFrom(base))
 	if err != nil {
 		return linksOut{}, err
 	}
-	return linksOut{WriteMeta: meta, Kind: strings.TrimSpace(in.Kind), Links: jsonList(raw)}, nil
+	return linksOut{WriteMeta: meta, Kind: strings.TrimSpace(in.Kind), Links: jsonList(raw), Version: services.SettingVersion(raw)}, nil
 }
 
 // ── Block patterns ────────────────────────────────────────────────────────────
