@@ -439,14 +439,20 @@ func (c *Core) CloseIdleChangeSets(ctx context.Context) error {
 	return nil
 }
 
-// retentionDays reads agent_retention_days (1..3650), else the default.
-func (c *Core) retentionDays(ctx context.Context) int {
+// MinRetentionDays and MaxRetentionDays bound agent_retention_days.
+const (
+	MinRetentionDays = 1
+	MaxRetentionDays = 3650
+)
+
+// RetentionDays reads agent_retention_days (1..3650), else the default.
+func (c *Core) RetentionDays(ctx context.Context) int {
 	v, err := c.repo.GetSetting(ctx, "agent_retention_days")
 	if err != nil {
 		return defaultRetentionDays
 	}
 	n, err := strconv.Atoi(strings.Trim(strings.TrimSpace(v), `"`))
-	if err != nil || n < 1 || n > 3650 {
+	if err != nil || n < MinRetentionDays || n > MaxRetentionDays {
 		return defaultRetentionDays
 	}
 	return n
@@ -455,7 +461,7 @@ func (c *Core) retentionDays(ctx context.Context) int {
 // PurgeChangeSets deletes the change sets older than agent_retention_days
 // (default 90). The scheduler runs it every minute.
 func (c *Core) PurgeChangeSets(ctx context.Context) error {
-	days := c.retentionDays(ctx)
+	days := c.RetentionDays(ctx)
 	n, err := c.repo.PurgeChangeSets(ctx, time.Now().AddDate(0, 0, -days))
 	if err != nil {
 		return fmt.Errorf("purge change sets: %w", err)

@@ -13,6 +13,7 @@ import (
 	"folio/internal/agentauth"
 	"folio/internal/middleware"
 	"folio/internal/models"
+	"folio/internal/services"
 	"folio/internal/siteurl"
 )
 
@@ -21,6 +22,7 @@ import (
 // SameOrigin-protected admin group.
 type AgentsHandler struct {
 	repo *models.Repository
+	core *services.Core
 }
 
 func NewAgentsHandler(repo *models.Repository) *AgentsHandler {

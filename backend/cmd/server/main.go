@@ -469,15 +469,21 @@ func main() {
 	admin.PUT("/settings", settingsH.PutSettings)
 	admin.POST("/settings/test-email", settingsH.SendTestEmail)
 
-	// Settings → Agents: personal API tokens and OAuth grants. Cookie-only:
+	// Settings → Agents: personal API tokens, OAuth grants, agent change sets
+	// and their undo. Cookie-only:
 	// agent credentials authenticate on /mcp, never here.
 	agentsH := handlers.NewAgentsHandler(repo)
+	agentsH.SetCore(core)
 	admin.GET("/agents/connection", agentsH.Connection)
 	admin.GET("/agents/tokens", agentsH.ListTokens)
 	admin.POST("/agents/tokens", agentsH.CreateToken)
 	admin.DELETE("/agents/tokens/:id", agentsH.RevokeToken)
 	admin.GET("/agents/grants", agentsH.ListGrants)
 	admin.DELETE("/agents/grants/:id", agentsH.RevokeGrant)
+	admin.GET("/agents/change-sets", agentsH.ListChangeSets)
+	admin.POST("/agents/change-sets/:id/undo", agentsH.UndoChangeSet)
+	admin.GET("/agents/settings", agentsH.GetSettings)
+	admin.PUT("/agents/settings", agentsH.PutSettings)
 
 	// OAuth 2.1 for agents (spec §2): metadata, registration, authorize and
 	// token on the root; the consent API on the cookie + SameOrigin admin

@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -227,4 +228,42 @@ func (r *Repository) PurgeChangeSets(ctx context.Context, before time.Time) (int
 	}
 	n, err := res.RowsAffected()
 	return int(n), err
+}
+
+// ChangeSetOwnerLabels maps change-set owners ("pat:<id>", "grant:<id>",
+// "admin:<uid>") to a name to show: the PAT's name, the OAuth client's name
+// or the admin's username. Revoked credentials keep their label; an owner
+// that no longer resolves is left out.
+func (r *Repository) ChangeSetOwnerLabels(ctx context.Context, owners []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, o := range owners {
+		if _, done := out[o]; done {
+			continue
+		}
+		kind, id, ok := strings.Cut(o, ":")
+		if !ok {
+			continue
+		}
+		var q string
+		switch kind {
+		case "pat":
+			q = `SELECT name FROM agent_tokens WHERE id = ? AND kind = 'pat'`
+		case "grant":
+			q = `SELECT c.client_name FROM agent_grants g JOIN oauth_clients c ON c.client_id = g.client_id WHERE g.id = ?`
+		case "admin":
+			q = `SELECT username FROM admin_users WHERE id = ?`
+		default:
+			continue
+		}
+		var label string
+		err := r.q.QueryRowContext(ctx, q, id).Scan(&label)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[o] = label
+	}
+	return out, nil
 }
