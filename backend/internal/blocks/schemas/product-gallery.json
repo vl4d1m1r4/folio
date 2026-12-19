@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-gallery",
+  "x-label": "Product gallery",
+  "x-purpose": "All of the product's images in a swipeable (scroll-snap) strip with clickable thumbnails, built with CSS only. Bound to the product: there is nothing to upload here, the images come from the product. Renders nothing when the product has no images. Product layout only: not accepted inside a Product card.",
+  "x-use-when": [
+    "The product layout, as the main picture area (instead of Product image) when products have several photos"
+  ],
+  "x-avoid-when": [
+    "Home, page and article layouts, and inside a Product card: there is no product (or the admin refuses it)",
+    "A single fixed picture: use an Image block",
+    "Only the first image, in a card: use Product image"
+  ],
+  "x-modes": [
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "product-gallery-1766000800050-g1a2l",
+    "type": "product-gallery",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "height": 480,
+      "thumbs": true,
+      "rounded": "xl"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 480,
+          "description": "Height of the image strip in px (the admin offers 120-1200 but only enforces a positive whole number: anything else is stored as 480)."
+        },
+        "thumbs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the thumbnail links under the strip (only shown when the product has more than one image)."
+        },
+        "rounded": {
+          "enum": [
+            "none",
+            "sm",
+            "md",
+            "lg",
+            "xl",
+            "2xl",
+            "full"
+          ],
+          "default": "xl",
+          "description": "Corner rounding of the strip: a Tailwind radius step."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

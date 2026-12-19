@@ -18,6 +18,7 @@ RUN go mod download
 COPY backend/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./cmd/server/main.go
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/create-admin ./cmd/create-admin/main.go
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/create-token ./cmd/create-token
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/backfill-media ./cmd/backfill-media
 
 # Commerce service (cart, checkout, orders): its own Go module.
@@ -43,6 +44,7 @@ COPY site/ .
 WORKDIR /app
 COPY --from=go-builder /app/server ./server
 COPY --from=go-builder /app/create-admin ./create-admin
+COPY --from=go-builder /app/create-token ./create-token
 COPY --from=go-builder /app/backfill-media ./backfill-media
 COPY --from=go-builder /app/commerce ./commerce
 

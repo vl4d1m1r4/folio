@@ -26,7 +26,9 @@
 {# Optional responsive/loading attributes (set by article-image.njk) #}
 {%- set _extra = "" -%}
 {%- if cc.srcset -%}{%- set _extra = _extra + ' srcset="' + (cc.srcset | escape) + '" sizes="' + (cc.sizes | default("100vw") | escape) + '"' -%}{%- endif -%}
-{%- if cc.imgWidth and cc.imgHeight -%}{%- set _extra = _extra + ' width="' + cc.imgWidth + '" height="' + cc.imgHeight + '"' -%}{%- endif -%}
+{#- width/height go into _extra, which is printed unescaped: only positive integers. -#}
+{%- set _iw = cc.imgWidth | int -%}{%- set _ih = cc.imgHeight | int -%}
+{%- if _iw > 0 and _ih > 0 -%}{%- set _extra = _extra + ' width="' + _iw + '" height="' + _ih + '"' -%}{%- endif -%}
 {%- if cc.eager -%}{%- set _loadAttrs = ' fetchpriority="high"' -%}
 {%- else -%}{%- set _loadAttrs = ' loading="lazy" decoding="async"' -%}{%- endif -%}
 

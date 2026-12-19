@@ -14,7 +14,7 @@ import {
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
 import { translatedField, usesTranslations } from "./blockText";
-import type { BuilderMode } from "./blockText";
+import type { BuilderMode, SharedFields } from "./blockText";
 
 interface ButtonInspectorProps {
   config: Record<string, unknown>;
@@ -23,6 +23,8 @@ interface ButtonInspectorProps {
   activeLang: string;
   onTransChange: (key: string, value: string) => void;
   onConfigChange: (key: string, value: unknown) => void;
+  /** The link: shared by every language unless one overrides it. */
+  shared: SharedFields;
   themeColors?: Record<string, string>;
 }
 
@@ -63,6 +65,7 @@ export function ButtonInspector({
   activeLang,
   onConfigChange,
   onTransChange,
+  shared,
   themeColors,
 }: ButtonInspectorProps) {
   // The label is text: per language in the builders that translate text.
@@ -73,6 +76,7 @@ export function ButtonInspector({
     usesTranslations(mode)
       ? onTransChange("label", v)
       : onConfigChange("label", v);
+  const href = shared.view("href");
   return (
     <div>
       <div className="px-4 py-3 border-b border-(--color-border) bg-(--color-bg-surface)">
@@ -116,12 +120,15 @@ export function ButtonInspector({
           </div>
           {c.linkToProduct !== true && (
             <div>
-              <p className="text-[11px] text-(--color-muted) mb-1.5">URL</p>
+              <p className="text-[11px] text-(--color-muted) mb-1.5">
+                URL
+                {href.hint && <span className="ml-1">{href.hint}</span>}
+              </p>
               <input
                 type="text"
-                value={(c.href as string) ?? ""}
-                onChange={(e) => onConfigChange("href", e.target.value)}
-                placeholder="https://... or #section"
+                value={href.value}
+                onChange={(e) => shared.onChange("href", e.target.value)}
+                placeholder={href.placeholder ?? "https://... or #section"}
                 className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
               />
             </div>

@@ -1,4 +1,4 @@
-package handlers
+package services
 
 import (
 	"io/fs"
@@ -10,14 +10,14 @@ import (
 
 const storageQuotaCacheTTL = 60 * time.Second
 
-// storageQuota enforces a byte limit over the database files plus the upload
+// StorageQuota enforces a byte limit over the database files plus the upload
 // directory. The measured total is cached for a minute and dropped by
 // Invalidate after uploads and deletions. Uploads in flight hold reservations
 // (pending) that count on top of the measured total, so concurrent uploads
 // see each other. It is a soft limit: bytes written after the check (image
 // variants, a larger re-encode) are added to the reservation but never refuse
 // the upload that wrote them.
-type storageQuota struct {
+type StorageQuota struct {
 	limit     int64
 	files     []string
 	uploadDir string
@@ -30,8 +30,8 @@ type storageQuota struct {
 	pending    int64 // bytes reserved by uploads in flight
 }
 
-func newStorageQuota(limitBytes int64, files []string, uploadDir string) *storageQuota {
-	return &storageQuota{limit: limitBytes, files: files, uploadDir: uploadDir, now: time.Now}
+func newStorageQuota(limitBytes int64, files []string, uploadDir string) *StorageQuota {
+	return &StorageQuota{limit: limitBytes, files: files, uploadDir: uploadDir, now: time.Now}
 }
 
 // Reserve reports whether addBytes more bytes fit under the limit, counting
@@ -39,33 +39,33 @@ func newStorageQuota(limitBytes int64, files []string, uploadDir string) *storag
 // are reserved until the returned reservation is released; the caller must
 // defer Release. When it returns false or an error nothing is reserved, and
 // Release is a no-op.
-func (q *storageQuota) Reserve(addBytes int64) (*quotaReservation, bool, error) {
+func (q *StorageQuota) Reserve(addBytes int64) (*QuotaReservation, bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if !q.valid || q.now().Sub(q.measuredAt) >= storageQuotaCacheTTL {
 		used, err := q.measure()
 		if err != nil {
-			return &quotaReservation{}, false, err
+			return &QuotaReservation{}, false, err
 		}
 		q.used, q.measuredAt, q.valid = used, q.now(), true
 	}
 	if q.used+q.pending+addBytes > q.limit {
-		return &quotaReservation{}, false, nil
+		return &QuotaReservation{}, false, nil
 	}
 	q.pending += addBytes
-	return &quotaReservation{q: q, n: addBytes}, true, nil
+	return &QuotaReservation{q: q, n: addBytes}, true, nil
 }
 
-// quotaReservation is bytes held against a storageQuota by one upload.
-type quotaReservation struct {
-	q *storageQuota
+// QuotaReservation is bytes held against a StorageQuota by one upload.
+type QuotaReservation struct {
+	q *StorageQuota
 	n int64
 }
 
 // Add grows the reservation by n bytes written after the check (variants),
 // so uploads still in flight see them before the next re-measure. It never
 // refuses: the quota is a soft limit.
-func (r *quotaReservation) Add(n int64) {
+func (r *QuotaReservation) Add(n int64) {
 	if r.q == nil || n <= 0 {
 		return
 	}
@@ -78,7 +78,7 @@ func (r *quotaReservation) Add(n int64) {
 // Release gives the reserved bytes back. Call it after Invalidate on
 // success, so the next check re-measures the written files; it is safe to
 // call more than once.
-func (r *quotaReservation) Release() {
+func (r *QuotaReservation) Release() {
 	if r.q == nil {
 		return
 	}
@@ -89,13 +89,13 @@ func (r *quotaReservation) Release() {
 }
 
 // Invalidate forces the next Reserve to re-measure.
-func (q *storageQuota) Invalidate() {
+func (q *StorageQuota) Invalidate() {
 	q.mu.Lock()
 	q.valid = false
 	q.mu.Unlock()
 }
 
-func (q *storageQuota) measure() (int64, error) {
+func (q *StorageQuota) measure() (int64, error) {
 	var total int64
 	for _, f := range q.files {
 		info, err := os.Lstat(f)
@@ -129,7 +129,14 @@ func (q *storageQuota) measure() (int64, error) {
 	return total, nil
 }
 
-// NewStorageQuota is the exported constructor for use from cmd/server.
-func NewStorageQuota(limitBytes int64, files []string, uploadDir string) *storageQuota {
+// NewStorageQuota limits the database files plus uploadDir to limitBytes.
+func NewStorageQuota(limitBytes int64, files []string, uploadDir string) *StorageQuota {
 	return newStorageQuota(limitBytes, files, uploadDir)
+}
+
+// Pending returns the bytes reserved by uploads in flight.
+func (q *StorageQuota) Pending() int64 {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.pending
 }

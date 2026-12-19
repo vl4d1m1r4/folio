@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/testimonials",
+  "x-label": "Testimonials",
+  "x-purpose": "A grid of quote cards (1 to 3 columns by screen width) with an optional centered title. Each item is {quote, author, role}. Renders nothing when there are no items. The items are stored once in config and are NOT translated per language (only the title is). Inside a Container it fills the parent's width, otherwise it is a centered section.",
+  "x-use-when": [
+    "Social proof: customer or reader quotes on a home or landing page"
+  ],
+  "x-avoid-when": [
+    "Multilingual quotes: items cannot be translated per language; for that, build cards from Containers with Text blocks",
+    "A rotating quote carousel: use a Slideshow with Text blocks",
+    "Custom card styling: compose from Containers"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "testimonials-1766000150000-t1e2s",
+    "type": "testimonials",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "items": [
+        {
+          "quote": "The best trip we ever took.",
+          "author": "Ana K.",
+          "role": "Guest, 2025"
+        },
+        {
+          "quote": "Careful and friendly from start to finish.",
+          "author": "Marko P.",
+          "role": ""
+        }
+      ]
+    },
+    "translations": {
+      "en": {
+        "title": "What guests say"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading above the cards (h2). Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].title; in a page tree it lives in config.title."
+        },
+        "items": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/testimonial"
+          },
+          "description": "The cards in display order. Not translated per language: quote, author and role are stored once, in config."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "testimonial": {
+      "type": "object",
+      "properties": {
+        "quote": {
+          "type": "string",
+          "description": "The testimonial text, plain text (shown in quotation marks)."
+        },
+        "author": {
+          "type": "string",
+          "description": "Name of the person."
+        },
+        "role": {
+          "type": "string",
+          "description": "Job title or company, shown small under the name. Empty hides it."
+        }
+      },
+      "required": [
+        "quote",
+        "author"
+      ]
+    }
+  }
+}

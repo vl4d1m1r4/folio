@@ -124,3 +124,25 @@ func TestTick_RebuildFailureKeepsWatermark(t *testing.T) {
 		t.Errorf("rebuild calls = %d, want 2 (retry)", *calls)
 	}
 }
+
+func TestSchedulerHooksRun(t *testing.T) {
+	s, repo, _, _ := newSchedulerTest(t, schedNow)
+	var order []string
+	s.hooks = []func(context.Context) error{
+		func(context.Context) error { order = append(order, "a"); return errors.New("hook a failed") },
+		func(context.Context) error { order = append(order, "b"); return nil },
+	}
+	// First run: Tick only sets the watermark and returns early, and the
+	// hooks still run, the second despite the first failing.
+	s.runTick(context.Background())
+	if len(order) != 2 || order[0] != "a" || order[1] != "b" {
+		t.Fatalf("first tick ran hooks %v, want [a b]", order)
+	}
+	if watermark(t, repo) != schedNow.Format(sqliteLayout) {
+		t.Fatal("first tick did not set the watermark")
+	}
+	s.runTick(context.Background())
+	if len(order) != 4 {
+		t.Fatalf("second tick: hooks ran %d times in all, want 4", len(order))
+	}
+}

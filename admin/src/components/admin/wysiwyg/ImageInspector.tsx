@@ -7,10 +7,14 @@ import {
   CustomStyleSection,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
+import type { SharedFields } from "./blockText";
+import { parseIntrinsicSize } from "./imageSize";
 
 interface ImageInspectorProps {
   config: Record<string, unknown>;
   onConfigChange: (key: string, value: unknown) => void;
+  /** Alt text: shared by every language unless one overrides it. */
+  shared: SharedFields;
   themeColors?: Record<string, string>;
 }
 
@@ -22,8 +26,10 @@ const numInput =
 export function ImageInspector({
   config: c,
   onConfigChange,
+  shared,
 }: ImageInspectorProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const alt = shared.view("alt");
 
   return (
     <div>
@@ -67,12 +73,19 @@ export function ImageInspector({
 
         {/* Alt text */}
         <div className="py-3">
-          <p className={sLabel}>Alt Text</p>
+          <p className={sLabel}>
+            Alt Text
+            {alt.hint && (
+              <span className="ml-1 normal-case tracking-normal font-normal">
+                {alt.hint}
+              </span>
+            )}
+          </p>
           <input
             type="text"
-            value={(c.alt as string) ?? ""}
-            onChange={(e) => onConfigChange("alt", e.target.value)}
-            placeholder="Describe the image…"
+            value={alt.value}
+            onChange={(e) => shared.onChange("alt", e.target.value)}
+            placeholder={alt.placeholder ?? "Describe the image…"}
             className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
           />
         </div>
@@ -115,6 +128,40 @@ export function ImageInspector({
               </select>
             </div>
           </div>
+        </div>
+
+        {/* Intrinsic size */}
+        <div className="py-3">
+          <p className={sLabel}>Intrinsic Size</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ["imgWidth", "Width (px)"],
+                ["imgHeight", "Height (px)"],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-[11px] text-(--color-muted) mb-1">
+                  {label}
+                </label>
+                <div className={numInput}>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={typeof c[key] === "number" ? (c[key] as number) : ""}
+                    onChange={(e) =>
+                      onConfigChange(key, parseIntrinsicSize(e.target.value))
+                    }
+                    className="flex-1 min-w-0 bg-transparent border-none text-sm outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-(--color-muted) mt-1">
+            Intrinsic size; reserves space while the image loads.
+          </p>
         </div>
 
         {/* Object fit */}

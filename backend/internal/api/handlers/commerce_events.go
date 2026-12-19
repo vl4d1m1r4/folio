@@ -6,11 +6,9 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/labstack/echo/v4"
 
@@ -21,13 +19,8 @@ import (
 	"folio/internal/services"
 )
 
-// emailAddressRe is commerce's checkout email check (commerce/internal/api/checkout.go).
-var emailAddressRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
-
 // validEmailAddress validates an address like commerce's checkout does.
-func validEmailAddress(s string) bool {
-	return emailAddressRe.MatchString(s) && utf8.RuneCountInString(s) <= 200
-}
+func validEmailAddress(s string) bool { return services.ValidEmailAddress(s) }
 
 // maxEventBody caps a webhook body; an order with many lines is still far below.
 const maxEventBody = 1 << 20

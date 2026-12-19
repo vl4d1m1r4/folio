@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-duration",
+  "x-label": "Product duration",
+  "x-purpose": "The session length of a bookable (appointment) product, as the shop's \"Duration\" text (for example \"30 min\"), in the page language. Bound to the product, so there is no content to set: only the look. Renders nothing for a product that is not bookable. It only renders where a product is in scope: inside a Product card (in a Product grid, or a standalone card bound to one product), a Search results card, or the product layout; elsewhere it renders nothing. Palette note: the admin palette lists this block only in the product layout, but it is valid in any layout as a child of a Product card (the card inspector adds it there in every mode), so x-modes lists every mode.",
+  "x-use-when": [
+    "Inside a Product card or the product layout of an appointment shop, next to the price"
+  ],
+  "x-avoid-when": [
+    "Products that are not bookable: it renders nothing",
+    "Custom duration text: use a Text block"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "product-duration-1766000800000-p1a2b",
+    "type": "product-duration",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "fontSize": 12
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "enum": [
+            "p",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "span",
+            "code",
+            "time"
+          ],
+          "default": "p",
+          "description": "HTML element: p, h1-h4, span or code (the admin offers p, h1-h4 and code). Default p."
+        },
+        "fontSize": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "Font size in px (the admin offers 8-200 but does not enforce it). null = the default size of the tag (h1 = 2.25rem, h2 = 1.875rem, h3 = 1.5rem, h4 = 1.25rem, others 1rem)."
+        },
+        "fontWeight": {
+          "enum": [
+            "normal",
+            "medium",
+            "semibold",
+            "bold"
+          ],
+          "default": "normal",
+          "description": "Font weight. The theme fonts load weights 400, 600 and 700."
+        },
+        "textAlign": {
+          "enum": [
+            "left",
+            "center",
+            "right",
+            "justify"
+          ],
+          "default": "left",
+          "description": "Horizontal text alignment."
+        },
+        "color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Text color. null = var(--color-text). The admin default is var(--color-muted).",
+          "default": "var(--color-muted)"
+        },
+        "italic": {
+          "type": "boolean",
+          "default": false,
+          "description": "Italic text."
+        },
+        "letterSpacing": {
+          "type": "number",
+          "default": 0,
+          "description": "Letter spacing in 1/100 em (0 = normal, 10 = 0.10em, -5 = tighter)."
+        },
+        "lineHeight": {
+          "type": [
+            "number",
+            "string",
+            "null"
+          ],
+          "pattern": "^\\d*\\.?\\d+$",
+          "default": null,
+          "description": "Unitless line-height multiplier, e.g. 1.5 (a numeric string such as \"1.35\" is also accepted). null = the CSS default."
+        },
+        "textTransform": {
+          "enum": [
+            "none",
+            "uppercase",
+            "lowercase",
+            "capitalize"
+          ],
+          "default": "none",
+          "description": "CSS text-transform."
+        },
+        "textDecoration": {
+          "enum": [
+            "none",
+            "underline",
+            "line-through"
+          ],
+          "default": "none",
+          "description": "CSS text-decoration."
+        },
+        "bgColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Background color behind the text. null = transparent."
+        },
+        "maxWidth": {
+          "type": "string",
+          "default": "",
+          "description": "CSS max-width of the text, e.g. \"640px\" or \"65ch\" (the admin offers 480px, 640px, 768px, 1024px, 65ch). \"\" = no limit."
+        },
+        "minHeight": {
+          "type": "number",
+          "default": 0,
+          "description": "Minimum height in px; 0 = none."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the right (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        },
+        {
+          "$ref": "folio:common#/$defs/animation"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacing": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0
+    }
+  }
+}

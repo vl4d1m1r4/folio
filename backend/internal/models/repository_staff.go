@@ -30,7 +30,7 @@ func scanStaff(sc interface{ Scan(...any) error }) (Staff, error) {
 
 // ListStaff returns every staff profile, by sort then id, with translations.
 func (r *Repository) ListStaff(ctx context.Context) ([]Staff, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT `+staffCols+` FROM staff ORDER BY sort, id`)
+	rows, err := r.q.QueryContext(ctx, `SELECT `+staffCols+` FROM staff ORDER BY sort, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (r *Repository) ListStaff(ctx context.Context) ([]Staff, error) {
 		return nil, err
 	}
 
-	rows, err = r.db.QueryContext(ctx,
+	rows, err = r.q.QueryContext(ctx,
 		`SELECT staff_id, lang_code, name, description FROM staff_translations ORDER BY staff_id, rowid`)
 	if err != nil {
 		return nil, err
@@ -71,14 +71,14 @@ func (r *Repository) ListStaff(ctx context.Context) ([]Staff, error) {
 
 // GetStaff returns one staff profile with translations, or ErrNotFound.
 func (r *Repository) GetStaff(ctx context.Context, id int64) (*Staff, error) {
-	s, err := scanStaff(r.db.QueryRowContext(ctx, `SELECT `+staffCols+` FROM staff WHERE id = ?`, id))
+	s, err := scanStaff(r.q.QueryRowContext(ctx, `SELECT `+staffCols+` FROM staff WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT lang_code, name, description FROM staff_translations WHERE staff_id = ? ORDER BY rowid`, id)
 	if err != nil {
 		return nil, err
@@ -113,57 +113,56 @@ func (r *Repository) StaffByCalendar(ctx context.Context) (map[int64]Staff, erro
 // CreateStaff inserts a staff profile and its translations. A calendar that
 // already has a profile gives ErrDuplicate.
 func (r *Repository) CreateStaff(ctx context.Context, s Staff) (int64, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx,
-		`INSERT INTO staff (calendar_id, active, image, sort) VALUES (?, ?, ?, ?)`,
-		s.CalendarID, boolToInt(s.Active), s.Image, s.Sort)
-	if err != nil {
-		return 0, mapStaffErr(err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if err := writeStaffTranslations(ctx, tx, id, s.Translations); err != nil {
-		return 0, err
-	}
-	return id, tx.Commit()
+	var result int64
+	err := r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		res, err := tx.ExecContext(ctx,
+			`INSERT INTO staff (calendar_id, active, image, sort) VALUES (?, ?, ?, ?)`,
+			s.CalendarID, boolToInt(s.Active), s.Image, s.Sort)
+		if err != nil {
+			return mapStaffErr(err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := writeStaffTranslations(ctx, tx, id, s.Translations); err != nil {
+			return err
+		}
+		result = id
+		return nil
+	})
+	return result, err
 }
 
 // UpdateStaff overwrites a staff profile and replaces its translations.
 // ErrNotFound when absent, ErrDuplicate when the calendar has another profile.
 func (r *Repository) UpdateStaff(ctx context.Context, s Staff) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `
-		UPDATE staff SET calendar_id=?, active=?, image=?, sort=?, updated_at=CURRENT_TIMESTAMP
-		WHERE id=?`,
-		s.CalendarID, boolToInt(s.Active), s.Image, s.Sort, s.ID)
-	if err != nil {
-		return mapStaffErr(err)
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return ErrNotFound
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM staff_translations WHERE staff_id = ?`, s.ID); err != nil {
-		return err
-	}
-	if err := writeStaffTranslations(ctx, tx, s.ID, s.Translations); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		res, err := tx.ExecContext(ctx, `
+			UPDATE staff SET calendar_id=?, active=?, image=?, sort=?, updated_at=CURRENT_TIMESTAMP
+			WHERE id=?`,
+			s.CalendarID, boolToInt(s.Active), s.Image, s.Sort, s.ID)
+		if err != nil {
+			return mapStaffErr(err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM staff_translations WHERE staff_id = ?`, s.ID); err != nil {
+			return err
+		}
+		if err := writeStaffTranslations(ctx, tx, s.ID, s.Translations); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
-func writeStaffTranslations(ctx context.Context, tx *sql.Tx, id int64, ts []StaffTranslation) error {
+func writeStaffTranslations(ctx context.Context, tx DBTX, id int64, ts []StaffTranslation) error {
 	for _, t := range ts {
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO staff_translations (staff_id, lang_code, name, description) VALUES (?, ?, ?, ?)
@@ -177,7 +176,7 @@ func writeStaffTranslations(ctx context.Context, tx *sql.Tx, id int64, ts []Staf
 
 // DeleteStaff removes a staff profile (translations cascade), or ErrNotFound.
 func (r *Repository) DeleteStaff(ctx context.Context, id int64) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM staff WHERE id = ?`, id)
+	res, err := r.q.ExecContext(ctx, `DELETE FROM staff WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}
@@ -195,7 +194,7 @@ func (r *Repository) DeleteStaff(ctx context.Context, id int64) error {
 // A blank name or description falls back to fallbackLang; the image is
 // resolved from media_files like product images, nil when there is none.
 func (r *Repository) ListPublicStaff(ctx context.Context, lang, fallbackLang string) ([]PublicStaff, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT s.id, s.calendar_id,
 		       COALESCE(NULLIF(t.name, ''), f.name, ''),
 		       COALESCE(NULLIF(t.description, ''), f.description, ''),
@@ -231,7 +230,7 @@ func (r *Repository) ListPublicStaff(ctx context.Context, lang, fallbackLang str
 // ProductIDsUsingCalendar returns the ids of the products bookable with the
 // calendar, ascending.
 func (r *Repository) ProductIDsUsingCalendar(ctx context.Context, calendarID int64) ([]int64, error) {
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT product_id FROM product_calendars WHERE calendar_id = ? ORDER BY product_id`, calendarID)
 	if err != nil {
 		return nil, err
@@ -252,11 +251,32 @@ func (r *Repository) ProductIDsUsingCalendar(ctx context.Context, calendarID int
 // (choose_person set, or two or more linked calendars) links the calendar.
 func (r *Repository) CalendarInPersonStepUse(ctx context.Context, calendarID int64) (bool, error) {
 	var n int
-	err := r.db.QueryRowContext(ctx, `
+	err := r.q.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM product_calendars pc
 		WHERE pc.calendar_id = ?
 		  AND (COALESCE((SELECT choose_person FROM product_booking pb WHERE pb.product_id = pc.product_id), 0) = 1
 		       OR (SELECT COUNT(*) FROM product_calendars x WHERE x.product_id = pc.product_id) >= 2)`,
 		calendarID).Scan(&n)
 	return n > 0, err
+}
+
+// RestoreStaff puts a staff profile back under its id (created_at kept when
+// it exists) and replaces its translations. ErrDuplicate when another
+// profile now has the calendar.
+func (r *Repository) RestoreStaff(ctx context.Context, s Staff) error {
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO staff (id, calendar_id, active, image, sort) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				calendar_id=excluded.calendar_id, active=excluded.active, image=excluded.image,
+				sort=excluded.sort, updated_at=CURRENT_TIMESTAMP`,
+			s.ID, s.CalendarID, boolToInt(s.Active), s.Image, s.Sort); err != nil {
+			return mapStaffErr(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM staff_translations WHERE staff_id = ?`, s.ID); err != nil {
+			return err
+		}
+		return writeStaffTranslations(ctx, tx, s.ID, s.Translations)
+	})
 }

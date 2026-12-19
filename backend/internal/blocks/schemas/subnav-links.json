@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/subnav-links",
+  "x-label": "Sub-navigation",
+  "x-purpose": "A list of links taken from the navigation or footer settings. Either all top-level links of the source, or the children of one parent link (parent_key = that parent's label). With no parent selected, children controls how nested links show: hide, show them all, expand (click to open) or dropdown (a horizontal row with panels, a hamburger below md). Text settings (font_size, text_transform, letter_spacing, font_weight, gap) style the top-level links only.",
+  "x-use-when": [
+    "Footer link columns: source \"footer\" lists the footer links, one block per column with parent_key",
+    "A section menu or sidebar showing the children of one navigation entry (parent_key)",
+    "A custom header menu inside a Container row: children \"dropdown\" with layout horizontal",
+    "Styling the menu text (size, case, spacing) without CSS"
+  ],
+  "x-avoid-when": [
+    "The full header bar with logo and language switcher: use Navigation",
+    "One single link: use Single nav item",
+    "Arbitrary links not in the navigation settings: add a Text/Button instead, or add the link to the navigation settings first"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "subnav-links-176600020000-sux2y",
+    "type": "subnav-links",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "source": "footer",
+      "parent_key": "",
+      "layout": "vertical",
+      "children": "hide",
+      "link_color": null,
+      "font_size": 14,
+      "text_transform": "none"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "nav",
+            "footer"
+          ],
+          "default": "nav",
+          "description": "Which link list to use: nav = Settings > Navigation (nav_links), footer = footer_links."
+        },
+        "parent_key": {
+          "type": "string",
+          "default": "",
+          "description": "Label of a parent link in the source; the block then lists that link's children only. \"\" = the top-level links. When set, the children mode is ignored (the children are shown as a flat list)."
+        },
+        "layout": {
+          "enum": [
+            "vertical",
+            "horizontal",
+            "grid"
+          ],
+          "default": "vertical",
+          "description": "Arrangement of the list: a column, a row, or two columns. Ignored in children \"dropdown\" mode with no parent_key (always a row)."
+        },
+        "link_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Link color. null = var(--color-muted)."
+        },
+        "children": {
+          "enum": [
+            "hide",
+            "show",
+            "expand",
+            "dropdown"
+          ],
+          "default": "hide",
+          "description": "How nested links show when parent_key is empty: hide = top level only; show = nested lists always visible; expand = nested lists collapsed behind a chevron (see open_current); dropdown = a horizontal row with dropdown panels and, on phones (below md), a hamburger menu. Only meaningful while parent_key is \"\"."
+        },
+        "open_current": {
+          "type": "boolean",
+          "default": true,
+          "description": "children \"expand\" only: the section containing the current page starts open."
+        },
+        "font_size": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "Top-level link font size in px (the admin suggests 8 to 48). null = the default (text-sm)."
+        },
+        "text_transform": {
+          "enum": [
+            "none",
+            "uppercase",
+            "capitalize"
+          ],
+          "default": "none",
+          "description": "Top-level link letter case."
+        },
+        "letter_spacing": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": null,
+          "description": "Top-level link letter spacing in em (the admin suggests -0.1 to 0.5, e.g. 0.05). null = normal."
+        },
+        "font_weight": {
+          "enum": [
+            null,
+            400,
+            500,
+            600,
+            700
+          ],
+          "default": null,
+          "description": "Top-level link font weight (400 normal, 500 medium, 600 semibold, 700 bold). null = the default."
+        },
+        "gap": {
+          "enum": [
+            null,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            8,
+            10,
+            12
+          ],
+          "default": null,
+          "description": "Space between top-level links as a Tailwind gap step (1 step = 4px, so 4 = 16px). null = the layout's default."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "Extra CSS classes added to the list element (the wrapper in dropdown mode), space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

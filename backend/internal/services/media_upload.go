@@ -1,4 +1,4 @@
-package handlers
+package services
 
 import (
 	"bytes"
@@ -41,7 +41,7 @@ type storedMedia struct {
 	Path     string
 }
 
-type imageOptimizer func(data []byte, dstPath string, width, height int, resize bool) error
+type ImageOptimizer func(data []byte, dstPath string, width, height int, resize bool) error
 
 func optimizedDimensions(width, height int) (int, int) {
 	if width <= 0 || height <= 0 {
@@ -70,6 +70,10 @@ func originalExtension(originalName, contentType string) string {
 		return ".jpg"
 	case "image/png":
 		return ".png"
+	case mimePDF:
+		return ".pdf"
+	case mimeSVG:
+		return ".svg"
 	default:
 		return strings.ToLower(filepath.Ext(filepath.Base(originalName)))
 	}
@@ -89,7 +93,7 @@ func saveOriginalUpload(data []byte, originalName, contentType, uploadDir string
 	}, nil
 }
 
-func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer imageOptimizer) (storedMedia, error) {
+func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer ImageOptimizer) (storedMedia, error) {
 	data, err := io.ReadAll(io.LimitReader(src, maxUploadSize+1))
 	if err != nil {
 		return storedMedia{}, fmt.Errorf("read upload: %w", err)
@@ -98,7 +102,7 @@ func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer i
 		return storedMedia{}, errUploadTooLarge
 	}
 
-	contentType := detectContentType(data)
+	contentType := detectMediaType(data)
 	if contentType != "image/jpeg" && contentType != "image/png" {
 		return saveOriginalUpload(data, originalName, contentType, uploadDir)
 	}
@@ -137,7 +141,7 @@ func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer i
 	}, nil
 }
 
-func optimizeImageWithCWebP(data []byte, dstPath string, width, height int, resize bool) error {
+func OptimizeImageWithCWebP(data []byte, dstPath string, width, height int, resize bool) error {
 	input, err := os.CreateTemp(filepath.Dir(dstPath), "folio-upload-*")
 	if err != nil {
 		return fmt.Errorf("create optimizer input: %w", err)

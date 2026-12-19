@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/theme",
+  "title": "Theme",
+  "description": "Colours, fonts and radii, flattened into CSS custom properties (--color-*, --font-*, --radius-*) in <style id=\"folio-theme\">. Values go into CSS unescaped, so they may not contain ; { } < > backslashes or line breaks, and colours and font URLs may not contain quotes.",
+  "type": "object",
+  "required": [
+    "colors",
+    "fonts",
+    "radius"
+  ],
+  "properties": {
+    "preset": {
+      "type": "string",
+      "description": "Name of the preset the values came from (default, dark, minimal, warm), or any label once edited."
+    },
+    "colors": {
+      "type": "object",
+      "description": "CSS colours, each becoming --color-<key>. Extra keys become extra variables.",
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/color"
+        },
+        "accent-hover": {
+          "$ref": "#/$defs/color"
+        },
+        "accent-dark": {
+          "$ref": "#/$defs/color"
+        },
+        "cta": {
+          "$ref": "#/$defs/color"
+        },
+        "cta-hover": {
+          "$ref": "#/$defs/color"
+        },
+        "nav-from": {
+          "$ref": "#/$defs/color"
+        },
+        "nav-to": {
+          "$ref": "#/$defs/color"
+        },
+        "bg": {
+          "$ref": "#/$defs/color"
+        },
+        "bg-surface": {
+          "$ref": "#/$defs/color"
+        },
+        "text": {
+          "$ref": "#/$defs/color"
+        },
+        "muted": {
+          "$ref": "#/$defs/color"
+        },
+        "border": {
+          "$ref": "#/$defs/color"
+        },
+        "success": {
+          "$ref": "#/$defs/color"
+        },
+        "warning": {
+          "$ref": "#/$defs/color"
+        },
+        "destructive": {
+          "$ref": "#/$defs/color"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/color"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/font",
+          "description": "Body font family; loaded from Google Fonts unless body_url is set or it is a system font."
+        },
+        "heading": {
+          "$ref": "#/$defs/font",
+          "description": "Heading font family."
+        },
+        "fallback": {
+          "$ref": "#/$defs/font",
+          "description": "CSS font stack used when the fonts above are unavailable, e.g. \"system-ui, sans-serif\"."
+        },
+        "body_url": {
+          "$ref": "#/$defs/fontUrl",
+          "description": "Uploaded woff2 file for the body font (/uploads/<file>)."
+        },
+        "heading_url": {
+          "$ref": "#/$defs/fontUrl",
+          "description": "Uploaded woff2 file for the heading font."
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/font"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "radius": {
+      "type": "object",
+      "description": "CSS lengths, each becoming --radius-<key>.",
+      "properties": {
+        "button": {
+          "$ref": "#/$defs/cssValue"
+        },
+        "card": {
+          "$ref": "#/$defs/cssValue"
+        },
+        "input": {
+          "$ref": "#/$defs/cssValue"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/cssValue"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {
+      "description": "Keys starting with _ (comments) are ignored by the site."
+    }
+  },
+  "additionalProperties": {
+    "description": "Any other group becomes --<group>-<key> variables (or --<key> for a plain value).",
+    "anyOf": [
+      {
+        "$ref": "#/$defs/cssValue"
+      },
+      {
+        "type": "object",
+        "additionalProperties": {
+          "$ref": "#/$defs/cssValue"
+        },
+        "propertyNames": {
+          "$ref": "#/$defs/name"
+        }
+      }
+    ]
+  },
+  "$defs": {
+    "color": {
+      "type": "string",
+      "pattern": "^[-#a-zA-Z0-9(),.%/+ ]*$",
+      "description": "A CSS colour: #rrggbb, rgb(…), hsl(…), a name or var(--…)."
+    },
+    "cssValue": {
+      "type": "string",
+      "pattern": "^[-#a-zA-Z0-9(),.%/+* ]*$",
+      "description": "A CSS value such as 8px, 0.5rem or calc(1rem + 2px)."
+    },
+    "font": {
+      "type": "string",
+      "pattern": "^[^;{}<>\\\\\n\r]*$",
+      "description": "A font family name or a CSS font stack; names may be quoted, e.g. \"Helvetica Neue\", Arial, sans-serif."
+    },
+    "fontUrl": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[^;{}<>\"'()\\\\\\s]*$"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "A key, used in a CSS variable name."
+    }
+  },
+  "propertyNames": {
+    "$ref": "#/$defs/name"
+  }
+}

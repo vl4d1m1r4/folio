@@ -4,15 +4,27 @@
         reverse_proxy backend:8080
     }
 
+    # ── Admin UI: served by the Go binary ──────────────────────────────────
+    handle /admin* {
+        reverse_proxy backend:8080
+    }
+
     # ── Shop: cart, checkout and orders (the backend proxies to commerce) ───
     handle /shop/* {
         reverse_proxy backend:8080
     }
 
-    # ── Uploads: served directly from the shared volume (no backend hop) ──────
+    # ── Uploads: proxied to the backend, which sends the sandbox CSP that
+    #    keeps scripts in uploaded files (SVG, HTML) from running on this
+    #    origin. Don't serve $UPLOAD_DIR directly without those headers.
     handle /uploads/* {
-        root * /srv
-        file_server
+        reverse_proxy backend:8080
+    }
+
+    # ── Agents: MCP server and OAuth (sign-in for Claude and other clients) ─
+    @agents path /mcp /oauth/* /.well-known/oauth-*
+    handle @agents {
+        reverse_proxy backend:8080
     }
 
     # ── Static site ────────────────────────────────────────────────────────
@@ -28,7 +40,7 @@
     # ── Security headers ───────────────────────────────────────────────────
     header {
         X-Content-Type-Options nosniff
-        X-Frame-Options SAMEORIGIN
+        ?X-Frame-Options SAMEORIGIN
         Referrer-Policy strict-origin-when-cross-origin
         -Server
     }

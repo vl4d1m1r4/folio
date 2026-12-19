@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/contact-form",
+  "x-label": "Contact form",
+  "x-purpose": "A complete contact form: first name, optional last name, optional company, email, optional phone and a message, with honeypot and Turnstile protection. Submissions are stored in the admin's contact list and emailed to the site owner. Field set and labels are configurable (first name, email and message are always present and required); the visual design is fixed. Outside a Container it is a centered section (max 48rem); inside one it fills the parent.",
+  "x-use-when": [
+    "A contact page or a \"write to us\" section",
+    "Changing which optional fields are asked and what the labels say, per language"
+  ],
+  "x-avoid-when": [
+    "Newsletter signup: use Newsletter",
+    "Custom fields (subject, dropdowns, file upload): not supported",
+    "A booking or order form: use the Booking or shop blocks"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "contact-form-1766000170000-c1f2m",
+    "type": "contact-form",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "columns": 1,
+      "showLastName": true,
+      "showCompany": false,
+      "showPhone": true,
+      "messageRows": 6
+    },
+    "translations": {
+      "en": {
+        "title": "Contact us",
+        "intro": "Fill in the form and we will get back to you.",
+        "submitLabel": "Send message"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading (h2) above the form. Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].title; in a page tree it lives in config.title."
+        },
+        "intro": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Introduction paragraph under the heading. Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].intro; in a page tree it lives in config.intro."
+        },
+        "requiredLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Note explaining the required-field asterisk. Empty falls back to \"Required\". In a home, article or product tree the per-language value lives in translations[lang].requiredLabel; in a page tree it lives in config.requiredLabel."
+        },
+        "firstNameLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the first-name field. Empty falls back to \"First name\". In a home, article or product tree the per-language value lives in translations[lang].firstNameLabel; in a page tree it lives in config.firstNameLabel."
+        },
+        "lastNameLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the last-name field. Empty falls back to \"Last name\". In a home, article or product tree the per-language value lives in translations[lang].lastNameLabel; in a page tree it lives in config.lastNameLabel."
+        },
+        "companyLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the company field. Empty falls back to \"Company\". In a home, article or product tree the per-language value lives in translations[lang].companyLabel; in a page tree it lives in config.companyLabel."
+        },
+        "emailLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the email field. Empty falls back to \"Email\". In a home, article or product tree the per-language value lives in translations[lang].emailLabel; in a page tree it lives in config.emailLabel."
+        },
+        "phoneLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the phone field. Empty falls back to \"Phone\". In a home, article or product tree the per-language value lives in translations[lang].phoneLabel; in a page tree it lives in config.phoneLabel."
+        },
+        "messageLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Label of the message field. Empty falls back to \"Message\". In a home, article or product tree the per-language value lives in translations[lang].messageLabel; in a page tree it lives in config.messageLabel."
+        },
+        "submitLabel": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Submit button text. Empty falls back to \"Send message\". In a home, article or product tree the per-language value lives in translations[lang].submitLabel; in a page tree it lives in config.submitLabel."
+        },
+        "successMessage": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Message shown after sending. Empty falls back to a built-in thank-you. In a home, article or product tree the per-language value lives in translations[lang].successMessage; in a page tree it lives in config.successMessage."
+        },
+        "errorMessage": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Message shown when sending fails. Empty falls back to a built-in message. In a home, article or product tree the per-language value lives in translations[lang].errorMessage; in a page tree it lives in config.errorMessage."
+        },
+        "showLastName": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the optional last-name field."
+        },
+        "showCompany": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the optional company field."
+        },
+        "showPhone": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the optional phone field."
+        },
+        "columns": {
+          "enum": [
+            1,
+            2
+          ],
+          "default": 1,
+          "description": "Form columns from md screens up: 1 or 2 (the message field always spans the full width)."
+        },
+        "messageRows": {
+          "type": "number",
+          "minimum": 3,
+          "maximum": 12,
+          "default": 5,
+          "description": "Visible height of the message textarea in rows (3-12; other values fall back to 5)."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/demo-text",
+  "x-label": "Demo Text",
+  "x-purpose": "A leaf block for the validator tests.",
+  "x-use-when": ["testing"],
+  "x-avoid-when": ["production"],
+  "x-modes": ["home", "page", "article", "product"],
+  "x-children": { "allowed": false },
+  "x-example": { "id": "demo-text-1", "type": "demo-text", "visible": true, "order": 0, "config": { "tag": "h2", "content": "Hello" } },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "allOf": [{ "$ref": "folio:common#/$defs/blockBase" }, { "$ref": "folio:common#/$defs/animation" }],
+      "properties": {
+        "tag": { "enum": ["p", "h1", "h2"], "default": "p", "description": "HTML element." },
+        "content": { "type": "string", "default": "", "x-translatable": true, "description": "HTML content." },
+        "align": { "enum": ["left", "center", "right"], "default": "left", "description": "Text alignment." },
+        "fontSize": { "type": ["number", "null"], "default": null, "description": "Font size in px; null = inherit." },
+        "color": { "$ref": "folio:common#/$defs/color" },
+        "link": {
+          "type": ["object", "null"],
+          "default": null,
+          "description": "A nested object, to check that nested keys are strict too.",
+          "properties": { "href": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

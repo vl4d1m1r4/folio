@@ -27,10 +27,17 @@ folio.mk {
         reverse_proxy localhost:8082
     }
 
-    # ── Uploads: served directly by Caddy (no backend hop) ───────────────
+    # ── Uploads: proxied to the backend, which sends the sandbox CSP that
+    #    keeps scripts in uploaded files (SVG, HTML) from running on this
+    #    origin. Don't serve $UPLOAD_DIR directly without those headers.
     handle /uploads/* {
-        root * /opt/folio
-        file_server
+        reverse_proxy localhost:8082
+    }
+
+    # ── Agents: MCP server and OAuth (sign-in for Claude and other clients) ─
+    @agents path /mcp /oauth/* /.well-known/oauth-*
+    handle @agents {
+        reverse_proxy localhost:8082
     }
 
     # ── Static site: served directly by Caddy ────────────────────────────
@@ -46,7 +53,7 @@ folio.mk {
     # ── Security headers ──────────────────────────────────────────────────
     header {
         X-Content-Type-Options nosniff
-        X-Frame-Options SAMEORIGIN
+        ?X-Frame-Options SAMEORIGIN
         Referrer-Policy strict-origin-when-cross-origin
         -Server
     }

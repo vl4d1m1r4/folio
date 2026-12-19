@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import { fileExtensionLabel } from "../../utils/fileExtension";
 
 function formatBytes(b: number) {
   if (b < 1024) return `${b} B`;
@@ -60,7 +61,6 @@ export default function MediaPage() {
             ref={fileRef}
             type="file"
             multiple
-            accept="image/*"
             className="hidden"
             onChange={(e) => handleFiles(e.target.files)}
           />
@@ -83,7 +83,7 @@ export default function MediaPage() {
           handleFiles(e.dataTransfer.files);
         }}
       >
-        Drop images here or click to browse
+        Drop files here or click to browse
       </div>
 
       {uploadMutation.isError && (
@@ -120,7 +120,12 @@ export default function MediaPage() {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <span className="text-3xl text-gray-300">📄</span>
+                    <span className="flex flex-col items-center gap-1 text-gray-300">
+                      <span className="text-3xl">📄</span>
+                      <span className="text-xs font-semibold tracking-wide text-(--color-muted)">
+                        {fileExtensionLabel(file.filename)}
+                      </span>
+                    </span>
                   )}
                 </div>
                 <div className="p-2 flex-1 flex flex-col justify-between">

@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/gallery",
+  "x-label": "Gallery",
+  "x-purpose": "A responsive grid of photos with uniform thumbnail height and an optional lightbox. Items are an ordered list of {src, alt, caption}. It renders nothing when it has no image with a src. Outside a Container it is a full section with page padding; inside one it fills the parent's width.",
+  "x-use-when": [
+    "A photo set of a portfolio, venue, product shots or events: many images of equal weight",
+    "A grid with click-to-enlarge (lightbox) and captions"
+  ],
+  "x-avoid-when": [
+    "One or two images in a designed layout: use Image blocks inside a Container",
+    "A rotating hero or banner: use Slideshow",
+    "Images with different sizes or links: the grid crops every image to the same height; compose your own grid from Containers and Images"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "gallery-1766000070000-g1l2r",
+    "type": "gallery",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "columns": 3,
+      "imageHeight": 240,
+      "lightbox": true,
+      "items": [
+        {
+          "src": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp",
+          "alt": "Front room",
+          "caption": "The front room"
+        },
+        {
+          "src": "/uploads/7a9d4e2b-1c3f-4b8a-8d60-5e1f2a3b4c5d.webp",
+          "alt": "Garden",
+          "caption": ""
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/galleryItem"
+          },
+          "description": "The images in display order. Items are not translated per language: captions and alt text are stored once, in config."
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4,
+          "default": 3,
+          "description": "Number of columns (1-4)."
+        },
+        "imageHeight": {
+          "type": "number",
+          "default": 280,
+          "description": "Height of every thumbnail in px; the admin accepts 120-800 (values outside are clamped). Images are cropped to fit (object-fit: cover)."
+        },
+        "lightbox": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open an image full-size in an overlay when clicked."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "galleryItem": {
+      "type": "object",
+      "properties": {
+        "src": {
+          "type": "string",
+          "description": "Image URL, normally /uploads/<file>. Items with an empty src are skipped."
+        },
+        "alt": {
+          "type": "string",
+          "description": "Alternative text for the image."
+        },
+        "caption": {
+          "type": "string",
+          "description": "Optional caption shown under the image and in the lightbox."
+        }
+      }
+    }
+  }
+}

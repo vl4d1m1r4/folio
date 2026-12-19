@@ -118,3 +118,29 @@ func TestBackfill_SniffsRowsWithGenericMimeType(t *testing.T) {
 		t.Fatalf("row = %+v, want variants", mf)
 	}
 }
+
+// SVG and PDF rows (agent or admin uploads) are skipped quietly: no
+// variants, no failure.
+func TestBackfill_SkipsSVGAndPDF(t *testing.T) {
+	ctx := context.Background()
+	repo := newRepo(t)
+	dir := t.TempDir()
+	svg := addMedia(t, repo, dir, "logo.svg", "image/svg+xml", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`))
+	legacy := addMedia(t, repo, dir, "old.svg", "text/xml; charset=utf-8", []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`))
+	pdf := addMedia(t, repo, dir, "menu.pdf", "application/pdf", []byte("%PDF-1.4\n%%EOF\n"))
+
+	processed, failed, err := media.Backfill(ctx, repo, dir, noWebP, io.Discard)
+	if err != nil || processed != 0 || failed != 0 {
+		t.Fatalf("run = (%d, %d, %v), want (0, 0, nil)", processed, failed, err)
+	}
+	for _, id := range []int64{svg, legacy, pdf} {
+		mf, _ := repo.GetMediaFile(ctx, id)
+		if mf.Width != 0 || mf.ThumbFilename != "" || mf.OGFilename != "" {
+			t.Fatalf("row = %+v, want untouched", mf)
+		}
+		res, err := media.Process(dir, mf.Filename, noWebP)
+		if err != nil || res != (media.Result{}) {
+			t.Fatalf("Process(%s) = %+v, %v", mf.Filename, res, err)
+		}
+	}
+}

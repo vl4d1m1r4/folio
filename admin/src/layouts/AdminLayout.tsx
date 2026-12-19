@@ -43,6 +43,7 @@ const links: readonly NavItem[] = [
   { label: "Footer Layout", to: "/admin/footer-builder", section: false },
   { label: "Article Layout", to: "/admin/article-builder", section: false },
   { label: "Settings", to: "/admin/settings", section: false },
+  { label: "Agents", to: "/admin/agents", section: false },
 ];
 
 const shopSection: NavItem = { label: "Shop", to: null, section: true };

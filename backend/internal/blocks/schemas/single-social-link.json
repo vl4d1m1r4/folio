@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/single-social-link",
+  "x-label": "Social Link",
+  "x-purpose": "One link from the social settings, chosen by platform name, with its icon. Renders nothing if that platform is not configured or has no URL.",
+  "x-use-when": [
+    "Placing one profile (e.g. Instagram) in a header or card Container",
+    "A footer with a custom arrangement of individual social links"
+  ],
+  "x-avoid-when": [
+    "All social profiles at once: use Social Links",
+    "Links not in the social settings: use Button"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "single-social-link-176600050000-six5y",
+    "type": "single-social-link",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "platform": "instagram",
+      "show_icon": true,
+      "link_color": null,
+      "hover_color": null
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "default": "",
+          "description": "The platform name exactly as in Settings > Footer & Social (e.g. \"twitter\", \"instagram\"). \"\" or no match renders nothing."
+        },
+        "show_icon": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the platform icon before the name."
+        },
+        "link_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Link color. null = var(--color-muted)."
+        },
+        "hover_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Color on hover. null = var(--color-text)."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Extra CSS classes added to the link, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

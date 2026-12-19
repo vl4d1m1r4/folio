@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/robots_txt",
+  "title": "robots.txt",
+  "description": "The site's robots.txt. Empty or null serves the built-in default.",
+  "type": ["string", "null"]
+}

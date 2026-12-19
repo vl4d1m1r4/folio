@@ -1,21 +1,24 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
+	"image"
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
 
+	"folio/internal/actor"
+	"folio/internal/blocks"
+	"folio/internal/builds"
 	"folio/internal/config"
 	"folio/internal/media"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
@@ -25,33 +28,56 @@ type AdminHandler struct {
 	repo      *models.Repository
 	cfg       *config.Config
 	uploadDir string
-	// optimize converts the main upload (cwebp in production).
+	// optimize converts the main upload and webp encodes thumbnails (cwebp
+	// in production). The handler's default core calls through them, so
+	// tests can swap them; a shared core (SetCore) uses its own.
 	optimize imageOptimizer
-	// webp encodes generated thumbnails (cwebp in production).
-	webp media.WebPEncoder
-	// quota refuses uploads past the storage limit; nil means unlimited.
-	quota *storageQuota
+	webp     media.WebPEncoder
+	core     *services.Core
 }
 
-// SetStorageQuota enables the storage limit for media uploads.
-func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.quota = q }
+// imageOptimizer and storageQuota are the service types, under the names
+// the handler tests use.
+type (
+	imageOptimizer = services.ImageOptimizer
+	storageQuota   = services.StorageQuota
+)
+
+// newStorageQuota is services.NewStorageQuota, for the handler tests.
+func newStorageQuota(limitBytes int64, files []string, uploadDir string) *storageQuota {
+	return services.NewStorageQuota(limitBytes, files, uploadDir)
+}
+
+// SetStorageQuota enables the storage limit for media uploads on the
+// handler's current core.
+func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.core.SetStorageQuota(q) }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
-	return &AdminHandler{
+	h := &AdminHandler{
 		repo:      repo,
 		cfg:       cfg,
 		uploadDir: uploadDir,
-		optimize:  optimizeImageWithCWebP,
+		optimize:  services.OptimizeImageWithCWebP,
 		webp:      media.CWebP,
 	}
+	h.core = services.NewCore(services.CoreConfig{
+		Repo:      repo,
+		Blocks:    blocks.Default(),
+		Builds:    builds.Default(),
+		UploadDir: uploadDir,
+		MediaOptimize: func(data []byte, dstPath string, width, height int, resize bool) error {
+			return h.optimize(data, dstPath, width, height, resize)
+		},
+		MediaWebP: func(img image.Image, dstPath string, quality int) error {
+			return h.webp(img, dstPath, quality)
+		},
+	})
+	return h
 }
 
-// triggerSiteRebuild runs site/build.sh asynchronously and returns a channel
-// that carries any error when the script finishes.
-// rebuildMu serializes site rebuilds: build.sh deletes any leftover
-// $SITE_DIST.tmp.* when it starts, so two concurrent runs break each other.
-var rebuildMu sync.Mutex
+// SetCore makes the handler use the shared service core.
+func (h *AdminHandler) SetCore(core *services.Core) { h.core = core }
 
 // siteBuildScript is the path of site/build.sh: $SITE_BUILD_SCRIPT, or
 // ../site/build.sh relative to backend/ in dev.
@@ -62,24 +88,68 @@ func siteBuildScript() string {
 	return filepath.Join("..", "site", "build.sh")
 }
 
+// SiteBuildScript exposes siteBuildScript to the server's startup wiring.
+func SiteBuildScript() string { return siteBuildScript() }
+
+var installDefaultBuilds sync.Once
+
+// triggerSiteRebuild queues a site rebuild on the default build manager and
+// returns a channel that carries any error when that build finishes. Builds
+// are serialized (build.sh deletes leftover $SITE_DIST.tmp.* on start) and
+// triggers during a running build coalesce into one follow-up build.
 func triggerSiteRebuild() <-chan error {
-	script := siteBuildScript()
-	ch := make(chan error, 1)
-	go func() {
-		rebuildMu.Lock()
-		defer rebuildMu.Unlock()
-		cmd := exec.Command("bash", script)
-		cmd.Env = os.Environ()
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			log.Printf("[site rebuild] ERROR: %v\n%s", err, out)
-			ch <- fmt.Errorf("%w: %s", err, out)
-		} else {
-			log.Printf("[site rebuild] OK: %s", out)
-			ch <- nil
-		}
-	}()
+	ensureDefaultBuilds()
+	_, ch := builds.Default().Trigger("admin")
 	return ch
+}
+
+// ensureDefaultBuilds installs the script build manager as the default once,
+// unless main.go has already set one.
+func ensureDefaultBuilds() {
+	installDefaultBuilds.Do(func() {
+		if builds.Default() == nil {
+			builds.SetDefault(builds.NewManager(builds.ScriptRunner(siteBuildScript()), 50))
+		}
+	})
+}
+
+// newDefaultCore builds the service core a handler uses until main.go hands
+// it the shared one. Its builds fall back to the default manager.
+func newDefaultCore(repo *models.Repository, uploadDir string) *services.Core {
+	return services.NewCore(services.CoreConfig{
+		Repo:      repo,
+		Blocks:    blocks.Default(),
+		Builds:    builds.Default(),
+		UploadDir: uploadDir,
+	})
+}
+
+// adminContext is the request context marked as an admin session, for
+// service calls.
+func adminContext(c echo.Context) context.Context {
+	ensureDefaultBuilds()
+	return actor.With(c.Request().Context(), actor.Actor{Kind: actor.Admin})
+}
+
+// respondServiceError sends a service error with its status and message, and
+// any other error as a 500 with fallback.
+func respondServiceError(c echo.Context, err error, fallback string) error {
+	if se, ok := services.AsError(err); ok {
+		return respondError(c, se.Status, se.Error())
+	}
+	log.Printf("[services] %s: %v", fallback, err)
+	return respondError(c, http.StatusInternalServerError, fallback)
+}
+
+const rebuildFailedWarning = "Site regeneration failed — check server logs."
+
+// waitForRebuild waits up to 30 s for the write's site build and returns the
+// rebuild_warning to send: non-empty only when the build finished and failed.
+func waitForRebuild(res services.WriteResult) string {
+	if err, done := res.WaitBuild(30 * time.Second); done && err != nil {
+		return rebuildFailedWarning
+	}
+	return ""
 }
 
 func paginationParams(c echo.Context) (limit, offset, page int) {
@@ -103,7 +173,7 @@ func paginationParams(c echo.Context) (limit, offset, page int) {
 // ListArticles — GET /admin/articles
 func (h *AdminHandler) ListArticles(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListAllArticles(c.Request().Context(), limit, offset)
+	items, total, err := h.core.ListArticles(c.Request().Context(), limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load articles")
 	}
@@ -121,12 +191,9 @@ func (h *AdminHandler) GetArticleByID(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-	a, err := h.repo.GetArticleByID(c.Request().Context(), id)
+	a, err := h.core.GetArticle(c.Request().Context(), id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if a == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
+		return respondServiceError(c, err, "failed to load article")
 	}
 	return c.JSON(http.StatusOK, a)
 }
@@ -137,52 +204,16 @@ func (h *AdminHandler) CreateArticle(c echo.Context) error {
 	if err := c.Bind(&a); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	if len(a.Translations) == 0 {
-		return respondError(c, http.StatusUnprocessableEntity, "at least one translation is required")
-	}
-
-	// Validate each translation and check slug uniqueness.
-	for _, t := range a.Translations {
-		if t.Slug == "" || t.Title == "" {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-
-	id, err := h.repo.CreateArticle(c.Request().Context(), a)
+	created, res, err := h.core.CreateArticle(adminContext(c), a)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to create article")
-	}
-	a.ID = id
-
-	var rebuildWarning string
-	if a.PublishedAt != nil {
-		select {
-		case rebuildErr := <-triggerSiteRebuild():
-			if rebuildErr != nil {
-				rebuildWarning = "Site regeneration failed — check server logs."
-			}
-		case <-time.After(30 * time.Second):
-			// Still running; don't block the response.
-		}
+		return respondServiceError(c, err, "failed to create article")
 	}
 
 	type resp struct {
 		models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusCreated, resp{Article: a, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusCreated, resp{Article: *created, RebuildWarning: waitForRebuild(res)})
 }
 
 // UpdateArticle — PUT /admin/articles/:id
@@ -191,13 +222,8 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-
-	existing, err := h.repo.GetArticleByID(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
+	if _, err := h.core.GetArticle(c.Request().Context(), id); err != nil {
+		return respondServiceError(c, err, "failed to load article")
 	}
 
 	var a models.Article
@@ -206,52 +232,16 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 	}
 	a.ID = id
 
-	// Validate slug uniqueness for each provided translation.
-	for _, t := range a.Translations {
-		if t.Slug == "" || t.Title == "" {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-
-	wasPublished := existing.PublishedAt != nil
-	if err := h.repo.UpdateArticle(c.Request().Context(), a, a.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
-		if errors.Is(err, models.ErrStaleWrite) {
-			return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to update article")
-	}
-
-	updated, _ := h.repo.GetArticleByID(c.Request().Context(), id)
-
-	var rebuildWarning string
-	publishChanged := (a.PublishedAt != nil) != wasPublished
-	if publishChanged || (a.PublishedAt != nil) {
-		select {
-		case rebuildErr := <-triggerSiteRebuild():
-			if rebuildErr != nil {
-				rebuildWarning = "Site regeneration failed — check server logs."
-			}
-		case <-time.After(30 * time.Second):
-		}
+	updated, res, err := h.core.UpdateArticle(adminContext(c), a, a.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		return respondServiceError(c, err, "failed to update article")
 	}
 
 	type resp struct {
 		*models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: waitForRebuild(res)})
 }
 
 // DeleteArticle — DELETE /admin/articles/:id
@@ -260,8 +250,8 @@ func (h *AdminHandler) DeleteArticle(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-	if err := h.repo.DeleteArticle(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete article")
+	if _, err := h.core.DeleteArticle(adminContext(c), id); err != nil {
+		return respondServiceError(c, err, "failed to delete article")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -301,39 +291,17 @@ func (h *AdminHandler) SetArticlePublished(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
 
-	existing, err := h.repo.GetArticleByID(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
-	}
-
-	err = h.repo.SetArticlePublishedAt(c.Request().Context(), id, req.PublishedAt,
+	updated, res, err := h.core.SetArticlePublished(adminContext(c), id, req.PublishedAt,
 		req.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
-	if errors.Is(err, models.ErrStaleWrite) {
-		return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-	}
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to update article")
-	}
-
-	updated, _ := h.repo.GetArticleByID(c.Request().Context(), id)
-
-	var rebuildWarning string
-	select {
-	case rebuildErr := <-triggerSiteRebuild():
-		if rebuildErr != nil {
-			rebuildWarning = "Site regeneration failed — check server logs."
-		}
-	case <-time.After(30 * time.Second):
+		return respondServiceError(c, err, "failed to update article")
 	}
 
 	type resp struct {
 		*models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: waitForRebuild(res)})
 }
 
 // TriggerRebuild manually triggers a site rebuild.
@@ -355,7 +323,7 @@ func (h *AdminHandler) TriggerRebuild(c echo.Context) error {
 // ListMedia — GET /admin/media
 func (h *AdminHandler) ListMedia(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListMediaFiles(c.Request().Context(), limit, offset)
+	items, total, err := h.core.ListMedia(adminContext(c), "", limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to list media")
 	}
@@ -373,91 +341,17 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	if err != nil {
 		return respondError(c, http.StatusBadRequest, "file is required")
 	}
-
-	if file.Size > maxUploadSize {
-		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
-	}
-
-	reserve := &quotaReservation{}
-
-	if h.quota != nil {
-		// The reservation is held until the handler returns: a failed
-		// upload releases it, a successful one Invalidates first so the
-		// re-measure takes over from it.
-		res, ok, err := h.quota.Reserve(file.Size)
-		defer res.Release()
-		reserve = res
-		if err != nil {
-			// Never block an upload on a measuring failure.
-			log.Printf("[media] storage quota check failed, allowing upload: %v", err)
-		} else if !ok {
-			return respondError(c, http.StatusRequestEntityTooLarge, "Storage limit reached. Delete media or buy more storage.")
-		}
-	}
-
 	src, err := file.Open()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to open upload")
 	}
 	defer src.Close()
 
-	stored, err := storeMediaUpload(src, file.Filename, h.uploadDir, h.optimize)
+	mf, _, _, err := h.core.UploadMedia(adminContext(c), src, file.Size, file.Filename, "")
 	if err != nil {
-		switch {
-		case errors.Is(err, errUploadTooLarge):
-			return respondError(c, http.StatusRequestEntityTooLarge, err.Error())
-		case errors.Is(err, errInvalidImage), errors.Is(err, errImageTooLarge):
-			return respondError(c, http.StatusUnsupportedMediaType, err.Error())
-		default:
-			log.Printf("[media] failed to store %q: %v", file.Filename, err)
-			return respondError(c, http.StatusInternalServerError, "failed to save file")
-		}
-	}
-
-	// Variants are best-effort: a failure here never fails the upload.
-	variants, err := media.Process(h.uploadDir, stored.Filename, h.webp)
-	if err != nil {
-		log.Printf("[media] variants for %q: %v", stored.Filename, err)
-	}
-	// Count what was written beyond the reserved input size (a larger
-	// re-encode, the thumbnail and OG variants) until the re-measure.
-	reserve.Add(stored.Size - file.Size + fileSizes(h.uploadDir, variants.ThumbFilename, variants.OGFilename))
-
-	mf := models.MediaFile{
-		Filename:      stored.Filename,
-		OriginalName:  file.Filename,
-		MimeType:      stored.MimeType,
-		SizeBytes:     stored.Size,
-		Width:         variants.Width,
-		Height:        variants.Height,
-		ThumbFilename: variants.ThumbFilename,
-		OGFilename:    variants.OGFilename,
-	}
-	id, err := h.repo.CreateMediaFile(c.Request().Context(), mf)
-	if err != nil {
-		media.RemoveFiles(h.uploadDir, stored.Filename, variants.ThumbFilename, variants.OGFilename)
-		return respondError(c, http.StatusInternalServerError, "failed to record media")
-	}
-	mf.ID = id
-	if h.quota != nil {
-		h.quota.Invalidate()
+		return respondServiceError(c, err, "failed to save file")
 	}
 	return c.JSON(http.StatusCreated, mf)
-}
-
-// fileSizes sums the sizes of the named files in dir, skipping empty names
-// and files that can't be read.
-func fileSizes(dir string, names ...string) int64 {
-	var total int64
-	for _, n := range names {
-		if n == "" {
-			continue
-		}
-		if info, err := os.Stat(filepath.Join(dir, filepath.Base(n))); err == nil {
-			total += info.Size()
-		}
-	}
-	return total
 }
 
 // DeleteMedia — DELETE /admin/media/:id
@@ -466,21 +360,8 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid media id")
 	}
-	mf, err := h.repo.GetMediaFile(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to find media")
-	}
-	if mf == nil {
-		return respondError(c, http.StatusNotFound, "not found")
-	}
-	// Delete the row first so a failed file removal never leaves a row
-	// pointing at missing files; leftover files are only logged.
-	if err := h.repo.DeleteMediaFile(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete media")
-	}
-	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
-	if h.quota != nil {
-		h.quota.Invalidate()
+	if err := h.core.DeleteMedia(adminContext(c), id); err != nil {
+		return respondServiceError(c, err, "failed to delete media")
 	}
 	return c.NoContent(http.StatusNoContent)
 }

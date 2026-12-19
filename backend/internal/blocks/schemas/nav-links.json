@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/nav-links",
+  "x-label": "Navigation",
+  "x-purpose": "The site's main navigation bar: logo or site name on the left, the links from Settings > Navigation (nav_links, per language, with dropdown children) in the middle, an optional language switcher, and a hamburger menu on phones. It is a complete header bar (sticky, full width), not a loose list of links. The links themselves are not stored in the block: edit them in the navigation settings.",
+  "x-use-when": [
+    "The header of the site: it is what the default header contains (header_sections)",
+    "A classic top bar with dropdown or mega-menu submenus and a language switcher"
+  ],
+  "x-avoid-when": [
+    "A custom header layout with your own logo/buttons arrangement: build it from a Container row with Text/Image, Single nav item, Search and Cart icon blocks",
+    "Link lists in the footer or sidebar: use Sub-navigation",
+    "Showing a single link: use Single nav item",
+    "More than one per page: it is a full-width bar"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "nav-links-176600010000-nax1y",
+    "type": "nav-links",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "dropdown_style": "simple",
+      "show_language_switcher": true,
+      "link_color": null,
+      "bg_color": null,
+      "sticky": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "dropdown_style": {
+          "enum": [
+            "simple",
+            "mega"
+          ],
+          "default": "simple",
+          "description": "How submenus open: simple = a small dropdown list, mega = a wide two-column panel."
+        },
+        "show_language_switcher": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the language dropdown (only appears when the site has more than one language)."
+        },
+        "link_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Color of the links, the language switcher and the menu button. null = var(--color-muted)."
+        },
+        "bg_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Background color of the bar. null = var(--color-bg-surface)."
+        },
+        "sticky": {
+          "type": "boolean",
+          "default": true,
+          "description": "Keep the bar fixed to the top of the screen while scrolling."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Extra CSS classes added to the <nav> element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

@@ -67,6 +67,18 @@ cmd_start() {
     fi
     return 0
   fi
+  # Another server on our port would pass the readiness check below while
+  # ours fails to bind, and create-admin would then race its migrations.
+  local p ports=("$PORT")
+  if [ "$WITH_COMMERCE" = 1 ] && ! { [ -f "$COMMERCE_PIDFILE" ] && kill -0 "$(cat "$COMMERCE_PIDFILE")" 2>/dev/null; }; then
+    ports+=("$COMMERCE_PORT")
+  fi
+  for p in "${ports[@]}"; do
+    if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$p/"; then
+      echo "Port $p is already in use; set another FOLIO_LOCAL_PORT or FOLIO_LOCAL_COMMERCE_PORT" >&2
+      exit 1
+    fi
+  done
   mkdir -p "$LOCAL/uploads" "$LOCAL/site-dist"
   [ -f "$ROOT/admin/dist/index.html" ] || \
     echo "WARNING: admin/dist/index.html is missing; /admin will not work (run: cd admin && npm run build)" >&2

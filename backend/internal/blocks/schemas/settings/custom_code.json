@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/custom_code",
+  "title": "Custom code",
+  "description": "Site-wide custom code (Settings → Custom Code). css is added after the theme, site_html and then js before </body>, followed by a folio:render event; scripts should initialise on that event.",
+  "type": "object",
+  "properties": {
+    "css": { "type": "string", "description": "CSS added to every page and the editor preview." },
+    "js": { "type": "string", "description": "JavaScript run on every page and in the editor preview." },
+    "site_html": { "type": "string", "description": "HTML added to every page (not the editor preview)." }
+  }
+}

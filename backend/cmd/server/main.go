@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,14 +18,22 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"folio/internal/agentauth"
+	"folio/internal/agentguide"
 	"folio/internal/api/handlers"
+	"folio/internal/blocks"
+	"folio/internal/builds"
 	"folio/internal/commerce"
 	"folio/internal/config"
 	"folio/internal/db"
+	"folio/internal/mcpserver"
 	jwtMiddleware "folio/internal/middleware"
 	"folio/internal/models"
 	"folio/internal/services"
 )
+
+// version is reported to MCP clients; set it with -ldflags "-X main.version=…".
+var version = "dev"
 
 func getEnv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -227,6 +237,7 @@ func main() {
 
 	// Seed DB from config.yaml + theme.json on first boot.
 	seedSettings(repo, cfg, themePath)
+	builds.SetDefault(builds.NewManager(builds.ScriptRunner(handlers.SiteBuildScript()), 50))
 
 	var emailSvc services.EmailSender
 	var emailConfigured bool
@@ -241,6 +252,7 @@ func main() {
 	authH := handlers.NewAuthHandler(repo, jwtSecret)
 	publicH := handlers.NewPublicHandler(repo, cfg)
 	adminH := handlers.NewAdminHandler(repo, cfg, uploadDir)
+	var storageQuota *services.StorageQuota
 	if v := os.Getenv("STORAGE_QUOTA_MB"); v != "" {
 		mb, err := strconv.ParseInt(v, 10, 64)
 		switch {
@@ -251,7 +263,7 @@ func main() {
 			if c := getEnv("COMMERCE_DB_PATH", ""); c != "" {
 				files = append(files, c, c+"-wal", c+"-shm")
 			}
-			adminH.SetStorageQuota(handlers.NewStorageQuota(mb<<20, files, uploadDir))
+			storageQuota = services.NewStorageQuota(mb<<20, files, uploadDir)
 		}
 	}
 	contactH := handlers.NewContactHandler(repo, emailSvc, contactEmail, cfg)
@@ -260,11 +272,34 @@ func main() {
 	pagesH := handlers.NewPagesHandler(repo, cfg)
 	productsH := handlers.NewProductsHandler(repo, cfg)
 	productsH.SetCommerceEnabled(commerceCfg.Enabled)
+	var afterShopSave func(ctx context.Context) error
+	// booking stays a nil interface without commerce, so booking tools
+	// answer commerce_disabled.
+	var booking services.BookingAPI
 	if commerceCfg.Enabled {
 		// Only set when enabled: a typed nil client would count as a syncer.
-		productsH.SetCatalogSyncer(commerce.NewClient(commerceCfg.URL, commerceCfg.Secret))
-		settingsH.SetAfterShopSave(productsH.ResyncShopSettings)
+		commerceClient := commerce.NewClient(commerceCfg.URL, commerceCfg.Secret)
+		productsH.SetCatalogSyncer(commerceClient)
+		afterShopSave = productsH.ResyncShopSettings
+		booking = commerceClient
 	}
+	// The service core that handlers and the MCP server share.
+	core := services.NewCore(services.CoreConfig{
+		Repo:            repo,
+		Blocks:          blocks.Default(),
+		Builds:          builds.Default(),
+		UploadDir:       uploadDir,
+		CommerceEnabled: commerceCfg.Enabled,
+		AfterShopSave:   afterShopSave,
+		StorageQuota:    storageQuota,
+		SiteConfig:      cfg,
+		Booking:         booking,
+	})
+	adminH.SetCore(core)
+	pagesH.SetCore(core)
+	// SetCore hands the catalog syncer set above to the shared core.
+	productsH.SetCore(core)
+	settingsH.SetCore(core)
 
 	// 7. Echo setup
 	e := echo.New()
@@ -274,12 +309,17 @@ func main() {
 	// clients can't spoof it. When that address is a Cloudflare edge, use
 	// CF-Connecting-IP instead. Used by the rate limiter.
 	e.IPExtractor = jwtMiddleware.CloudflareIPExtractor(echo.ExtractIPFromXFFHeader())
-	e.Use(middleware.Logger())
+	e.Use(accessLogger(nil))
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
-		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization},
-		AllowMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		// MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID: MCP clients in
+		// a browser send them to /mcp and when they fetch the OAuth metadata.
+		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization,
+			"MCP-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"},
+		// WWW-Authenticate carries the OAuth resource metadata URL on a 401.
+		ExposeHeaders: []string{"WWW-Authenticate", "Mcp-Session-Id"},
+		AllowMethods:  []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 	}))
 
 	// 8. Health check — required by ONCE for zero-downtime deploys
@@ -288,24 +328,10 @@ func main() {
 	})
 
 	// Static uploads
-	e.Static("/uploads", uploadDir)
+	registerUploads(e, uploadDir)
 
 	// Admin UI — React SPA served from /admin/* with index.html fallback
-	adminHandler := func(c echo.Context) error {
-		subPath := filepath.Clean("/" + c.Param("*"))
-		target := filepath.Join(adminDistDir, subPath)
-		// Prevent path traversal outside adminDistDir
-		rel, relErr := filepath.Rel(adminDistDir, target)
-		if relErr != nil || strings.HasPrefix(rel, "..") {
-			return echo.ErrForbidden
-		}
-		if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
-			return c.File(target)
-		}
-		return c.File(filepath.Join(adminDistDir, "index.html"))
-	}
-	e.GET("/admin", adminHandler)
-	e.GET("/admin/*", adminHandler)
+	registerAdminSPA(e, adminDistDir)
 
 	// 9. Routes
 	api := e.Group("/api/v1")
@@ -431,6 +457,42 @@ func main() {
 	admin.PUT("/settings", settingsH.PutSettings)
 	admin.POST("/settings/test-email", settingsH.SendTestEmail)
 
+	// Settings → Agents: personal API tokens, OAuth grants, agent change sets
+	// and their undo. Cookie-only:
+	// agent credentials authenticate on /mcp, never here.
+	agentsH := handlers.NewAgentsHandler(repo)
+	agentsH.SetCore(core)
+	admin.GET("/agents/connection", agentsH.Connection)
+	admin.GET("/agents/tokens", agentsH.ListTokens)
+	admin.POST("/agents/tokens", agentsH.CreateToken)
+	admin.DELETE("/agents/tokens/:id", agentsH.RevokeToken)
+	admin.GET("/agents/grants", agentsH.ListGrants)
+	admin.DELETE("/agents/grants/:id", agentsH.RevokeGrant)
+	admin.GET("/agents/change-sets", agentsH.ListChangeSets)
+	admin.POST("/agents/change-sets/:id/undo", agentsH.UndoChangeSet)
+	admin.GET("/agents/settings", agentsH.GetSettings)
+	admin.PUT("/agents/settings", agentsH.PutSettings)
+
+	// OAuth 2.1 for agents (spec §2): metadata, registration, authorize and
+	// token on the root; the consent API on the cookie + SameOrigin admin
+	// group. Registration is limited to 10 per minute per IP.
+	oauthSrv := &agentauth.OAuthServer{Repo: repo, Now: time.Now, SiteName: siteName(repo)}
+	oauthSrv.Register(e, admin, jwtMiddleware.RateLimit(10))
+
+	// MCP server for agents (spec §5) and request_upload's one-time upload
+	// links: see registerAgentRoutes.
+	blockReg := blocks.Default()
+	registerAgentRoutes(e, api, mcpserver.Deps{
+		Core:            core,
+		Repo:            repo,
+		Blocks:          blockReg,
+		Builds:          builds.Default(),
+		Guide:           agentguide.New(blockReg),
+		CommerceEnabled: commerceCfg.Enabled,
+		Version:         version,
+		Tickets:         mcpserver.NewUploadTickets(),
+	})
+
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)
 	admin.GET("/pages/:id", pagesH.GetPage)
@@ -449,7 +511,7 @@ func main() {
 	}
 
 	// Public site — Eleventy static output, catch-all (must be registered last)
-	e.Static("/", siteDistDir)
+	registerSite(e, siteDistDir)
 
 	// 10. Generate thumbnails/social images for media uploaded before variants
 	// existed (e.g. right after an upgrade), then rebuild the site if needed.
@@ -463,11 +525,50 @@ func main() {
 		}
 	}
 
-	// Rebuild the site when scheduled (future-dated) articles come due.
-	go handlers.StartPublishScheduler(repo)
+	// Rebuild the site when scheduled (future-dated) articles come due, and
+	// close idle agent change sets and purge expired ones, and purge OAuth
+	// clients never authorized within 24 h.
+	go handlers.StartPublishScheduler(repo, core.CloseIdleChangeSets, core.PurgeChangeSets, oauthSrv.PurgeUnauthorizedClients)
 
 	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))
+}
+
+// adminSPAHandler serves the admin SPA from dir, falling back to index.html.
+// The admin, including its OAuth consent page, must never be framed by
+// another page (clickjacking), so every response forbids framing. The
+// admin's own previews are srcdoc iframes, which these headers don't block.
+func adminSPAHandler(dir string) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		h := c.Response().Header()
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		subPath := filepath.Clean("/" + c.Param("*"))
+		target := filepath.Join(dir, subPath)
+		// Prevent path traversal outside dir
+		rel, relErr := filepath.Rel(dir, target)
+		if relErr != nil || strings.HasPrefix(rel, "..") {
+			return echo.ErrForbidden
+		}
+		if info, statErr := os.Stat(target); statErr == nil && !info.IsDir() {
+			return c.File(target)
+		}
+		return c.File(filepath.Join(dir, "index.html"))
+	}
+}
+
+// siteName returns the stored site name, the OAuth protected resource's
+// display name.
+func siteName(repo *models.Repository) func(ctx context.Context) string {
+	return func(ctx context.Context) string {
+		var site struct {
+			Name string `json:"name"`
+		}
+		if raw, err := repo.GetSetting(ctx, "site"); err == nil && raw != "" {
+			_ = json.Unmarshal([]byte(raw), &site)
+		}
+		return site.Name
+	}
 }
 
 // defaultUIStrings are the English ui_strings seeded on first boot. The same
@@ -507,4 +608,95 @@ func backfillUIStrings(stored, defaults string) (string, bool) {
 		return stored, false
 	}
 	return string(b), true
+}
+
+// accessLogger is the request log. It skips the one-time upload links,
+// whose path is their credential; UploadHandler logs a redacted line
+// instead. out nil logs to stdout.
+func accessLogger(out io.Writer) echo.MiddlewareFunc {
+	return middleware.LoggerWithConfig(middleware.LoggerConfig{
+		Skipper: func(c echo.Context) bool {
+			return strings.HasPrefix(c.Request().URL.Path, mcpserver.UploadPathPrefix)
+		},
+		Output: out,
+	})
+}
+
+// registerAgentRoutes mounts the MCP server at /mcp (bearer tokens only, no
+// SameOrigin: bearer credentials are not ambient; rate-limited per
+// credential) and the one-time upload links from request_upload on api
+// (the ticket in the path is the credential, so no JWT and no SameOrigin;
+// 30 per minute per IP). d.Tickets is shared by both.
+func registerAgentRoutes(e *echo.Echo, api *echo.Group, d mcpserver.Deps) {
+	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(d)))
+	api.POST("/agent-uploads/:ticket", echo.WrapHandler(mcpserver.UploadHandler(d)), jwtMiddleware.RateLimit(30))
+}
+
+// uploadsCSP isolates every upload but PDFs: /uploads shares an origin with
+// /api and /admin, so an SVG or HTML file opened directly must not run
+// script there. sandbox gives the document an opaque origin and no script;
+// the rest still lets an SVG show its inline styles, data: and same-origin
+// images and fonts. A CSP on an image, stylesheet or font response does not
+// affect the page that loads it, so <img>, background-image and the
+// uploaded @font-face fonts are unaffected (fonts need no CORS/CORP change:
+// same-origin on the site, and the global CORS middleware already answers
+// the admin canvas's opaque-origin iframe).
+const uploadsCSP = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; font-src 'self'"
+
+// registerUploads serves the media files at /uploads with nosniff, so a
+// browser never runs an upload as a type other than the one its extension
+// gives, and with uploadsCSP.
+//
+// PDFs (by extension, which is also what sets their application/pdf type)
+// get nosniff only. Chromium shows a PDF by synthesizing a document that
+// embeds its PDF viewer plugin; that document takes the response's CSP, and
+// a sandboxed document can't load plugins (there is no sandbox token to
+// allow them), while default-src/object-src 'none' blocks the embed itself.
+// Firefox's pdf.js viewer is likewise broken by a sandbox on the PDF
+// response. So any CSP here breaks the built-in viewers. That is safe to
+// leave off: the viewers run a PDF (and its JavaScript, if at all) outside
+// the page's origin, and nosniff keeps a .pdf from being read as anything
+// else.
+func registerUploads(e *echo.Echo, dir string) {
+	g := e.Group("/uploads", func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			h := c.Response().Header()
+			h.Set("X-Content-Type-Options", "nosniff")
+			if !isPDFUpload(c.Param("*")) {
+				h.Set("Content-Security-Policy", uploadsCSP)
+			}
+			return next(c)
+		}
+	})
+	getAndHead(g.GET, g.HEAD, "/*", echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, dir), false))
+}
+
+// registerAdminSPA serves the admin SPA at /admin and /admin/*.
+func registerAdminSPA(e *echo.Echo, dir string) {
+	h := adminSPAHandler(dir)
+	getAndHead(e.GET, e.HEAD, "/admin", h)
+	getAndHead(e.GET, e.HEAD, "/admin/*", h)
+}
+
+// registerSite serves the static site as the catch-all (register it last).
+func registerSite(e *echo.Echo, dir string) {
+	getAndHead(e.GET, e.HEAD, "/*", echo.StaticDirectoryHandler(echo.MustSubFS(e.Filesystem, dir), false))
+}
+
+// getAndHead registers h for GET and HEAD: echo's Static registers GET only,
+// so link checkers and CDNs probing with HEAD got 404 for existing files.
+// The file handler (http.ServeContent) answers HEAD without a body.
+func getAndHead(get, head func(string, echo.HandlerFunc, ...echo.MiddlewareFunc) *echo.Route, path string, h echo.HandlerFunc) {
+	get(path, h)
+	head(path, h)
+}
+
+// isPDFUpload reports whether the static handler will serve the wildcard
+// path p as a .pdf file: it is unescaped and cleaned the same way.
+func isPDFUpload(p string) bool {
+	p, err := url.PathUnescape(p)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(path.Ext(path.Clean("/"+p)), ".pdf")
 }

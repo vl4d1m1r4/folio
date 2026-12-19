@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-buy",
+  "x-label": "Buy Box",
+  "x-purpose": "The purchase area of the product page: option buttons (size, color...) when the product has options, the price of the chosen variant, an optional quantity box and the \"Add to cart\" button, wired to the cart drawer. Bound to the product: nothing to set but the button look. For an appointment (bookable) product with no Booking block in the layout it shows the booking form instead.",
+  "x-use-when": [
+    "The product layout of a shop that sells: one Buy Box, usually right of or under the Product gallery, after the title and price"
+  ],
+  "x-avoid-when": [
+    "Sites that do not sell: it is not rendered while the shop is not taking orders",
+    "Inside a Product card or in home, page and article layouts: the admin offers it in the product layout only",
+    "Appointment products: use Booking (the Buy Box then shows nothing, or the booking form if the layout has no Booking block)"
+  ],
+  "x-modes": [
+    "product"
+  ],
+  "x-children": {
+    "allowed": false,
+    "x-note": "Shown on the site only while the shop is selling (and the product has variants); not rendered otherwise. Product layout only."
+  },
+  "x-example": {
+    "id": "product-buy-1766000800060-b1u2y",
+    "type": "product-buy",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "buttonStyle": "primary",
+      "showQuantity": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "buttonStyle": {
+          "enum": [
+            "primary",
+            "outline"
+          ],
+          "default": "primary",
+          "description": "Look of the \"Add to cart\" button: primary (filled) or outline."
+        },
+        "showQuantity": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the quantity box next to the button."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "Extra CSS classes added to the buy box's element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

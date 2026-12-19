@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/demo-box",
+  "x-label": "Demo Box",
+  "x-purpose": "A container for the validator tests that takes any children.",
+  "x-modes": ["home", "page"],
+  "x-sections": ["home_sections"],
+  "x-children": { "allowed": true, "types": ["*"], "x-note": "Any block." },
+  "x-example": {
+    "id": "demo-box-1", "type": "demo-box", "visible": true, "order": 0,
+    "config": { "direction": "col" },
+    "children": [{ "id": "demo-text-1", "type": "demo-text", "visible": true, "order": 0, "config": { "content": "Hi" } }]
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "allOf": [{ "$ref": "folio:common#/$defs/blockBase" }],
+      "properties": {
+        "direction": { "enum": ["row", "col"], "default": "row", "description": "Flex direction." },
+        "gapX": { "$ref": "folio:common#/$defs/twSpacing" },
+        "title": { "type": "string", "default": "", "x-translatable": true, "description": "Heading text." }
+      }
+    }
+  }
+}

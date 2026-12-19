@@ -4,22 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
-	"regexp"
-	"slices"
 	"strconv"
-	"strings"
-	"sync"
 	"time"
 
+	"folio/internal/blocks"
+	"folio/internal/builds"
 	"folio/internal/config"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
 
-const staleWriteMessage = "This record was modified by someone else since you opened it. Reload to get the latest version."
+const staleWriteMessage = services.StaleWriteMessage
 
 // ProductsHandler serves the product catalog: public reads and admin CRUD.
 type ProductsHandler struct {
@@ -29,10 +27,18 @@ type ProductsHandler struct {
 	rebuild func() <-chan error
 	// commerceEnabled is reported by GET /config/shop; set by main.go.
 	commerceEnabled bool
-	// syncer pushes catalog changes to commerce; nil when commerce is off.
+	// syncer is the catalog syncer handed to the core; nil when commerce is off.
 	syncer catalogSyncer
-	// syncMu serializes pushes so an older product state is never pushed last.
-	syncMu sync.Mutex
+	core   *services.Core
+}
+
+// SetCore makes the handler use the shared service core, keeping the
+// catalog syncer set on the handler.
+func (h *ProductsHandler) SetCore(core *services.Core) {
+	h.core = core
+	if h.syncer != nil {
+		core.SetCatalogSyncer(h.syncer)
+	}
 }
 
 // SetCommerceEnabled records whether the commerce service runs behind Folio.
@@ -40,7 +46,13 @@ func (h *ProductsHandler) SetCommerceEnabled(enabled bool) { h.commerceEnabled =
 
 // NewProductsHandler creates a ProductsHandler that rebuilds via site/build.sh.
 func NewProductsHandler(repo *models.Repository, cfg *config.Config) *ProductsHandler {
-	return &ProductsHandler{repo: repo, cfg: cfg, rebuild: triggerSiteRebuild}
+	core := services.NewCore(services.CoreConfig{
+		Repo:       repo,
+		Blocks:     blocks.Default(),
+		Builds:     builds.Default(),
+		SiteConfig: cfg,
+	})
+	return &ProductsHandler{repo: repo, cfg: cfg, rebuild: triggerSiteRebuild, core: core}
 }
 
 // shopSettings is the parsed "shop" setting.
@@ -99,10 +111,7 @@ func ShopOpen(repo *models.Repository) echo.MiddlewareFunc {
 	}
 }
 
-// currencyRe matches an ISO 4217 code as stored (uppercase).
-var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
-
-func validCurrency(code string) bool { return currencyRe.MatchString(code) }
+func validCurrency(code string) bool { return services.ValidCurrency(code) }
 
 // rebuildAndWait runs a rebuild and returns a warning message if it failed.
 func (h *ProductsHandler) rebuildAndWait() string {
@@ -115,183 +124,6 @@ func (h *ProductsHandler) rebuildAndWait() string {
 		// Still running; don't block the response.
 	}
 	return ""
-}
-
-type validationError string
-
-func (e validationError) Error() string { return string(e) }
-
-// validateProduct checks a product payload; the error text is user-facing.
-func validateProduct(p models.Product) error {
-	if len(p.Translations) == 0 {
-		return validationError("at least one translation is required")
-	}
-	for _, t := range p.Translations {
-		if t.Slug == "" || t.Title == "" {
-			return validationError(fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
-			return validationError(msg)
-		}
-	}
-	if len(p.Variants) == 0 {
-		return validationError("at least one variant is required")
-	}
-	if p.Booking != nil {
-		if err := validateBooking(p); err != nil {
-			return err
-		}
-	}
-
-	// Value keys are unique across the whole product (variants reference
-	// them without the option), and an option without values can't be picked.
-	valueKeys := map[string]bool{}
-	for _, o := range p.Options {
-		if len(o.Values) == 0 {
-			return validationError("every option needs at least one value")
-		}
-		for _, val := range o.Values {
-			if valueKeys[val.Key] {
-				return validationError("option values must be unique")
-			}
-			valueKeys[val.Key] = true
-		}
-	}
-
-	skus := map[string]bool{}
-	for _, v := range p.Variants {
-		sku := strings.TrimSpace(v.SKU)
-		if sku == "" || skus[sku] {
-			return validationError("every variant needs a unique SKU")
-		}
-		skus[sku] = true
-	}
-	for _, v := range p.Variants {
-		if v.PriceMinor < 0 || (v.SalePriceMinor != nil && *v.SalePriceMinor < 0) {
-			return validationError("prices cannot be negative")
-		}
-		if v.SalePriceMinor != nil && *v.SalePriceMinor >= v.PriceMinor {
-			return validationError("sale price must be lower than the regular price")
-		}
-		if v.VATRateBP < 0 || v.VATRateBP > 10000 {
-			return validationError("invalid VAT rate")
-		}
-	}
-
-	optionValues := make([]map[string]bool, len(p.Options))
-	for i, o := range p.Options {
-		optionValues[i] = map[string]bool{}
-		for _, val := range o.Values {
-			optionValues[i][val.Key] = true
-		}
-	}
-	combos := map[string]bool{}
-	for _, v := range p.Variants {
-		if len(v.ValueKeys) != len(p.Options) {
-			return validationError("each variant must pick one value of every option")
-		}
-		// Exactly one of the variant's keys must belong to each option, and
-		// every key must belong to some option.
-		for _, vals := range optionValues {
-			n := 0
-			for _, k := range v.ValueKeys {
-				if vals[k] {
-					n++
-				}
-			}
-			if n != 1 {
-				return validationError("each variant must pick one value of every option")
-			}
-		}
-		sorted := slices.Clone(v.ValueKeys)
-		slices.Sort(sorted)
-		key := strings.Join(sorted, "\x00")
-		if combos[key] {
-			return validationError("two variants have the same options")
-		}
-		combos[key] = true
-	}
-
-	if p.PublishedAt != nil {
-		enabled := false
-		for _, v := range p.Variants {
-			if v.Enabled {
-				enabled = true
-				break
-			}
-		}
-		if !enabled {
-			return validationError("a published product needs at least one enabled variant")
-		}
-	}
-	return nil
-}
-
-// validateBooking checks a bookable product's settings. Each message starts
-// with the field it is about.
-func validateBooking(p models.Product) error {
-	b := p.Booking
-	if len(p.Options) > 0 || len(p.Variants) != 1 {
-		return validationError("booking.variants: a bookable product has exactly one variant and no options")
-	}
-	if b.DurationMin < 1 || b.DurationMin > 1440 {
-		return validationError("booking.duration_min: the duration must be 1 to 1440 minutes")
-	}
-	if b.IntervalMin < 5 || b.IntervalMin > 1440 {
-		return validationError("booking.interval_min: the start interval must be 5 to 1440 minutes")
-	}
-	if b.BufferAfterMin < 0 || b.BufferAfterMin > 240 {
-		return validationError("booking.buffer_after_min: the buffer must be 0 to 240 minutes")
-	}
-	if len(b.Calendars) == 0 {
-		return validationError("booking.calendars: link at least one calendar")
-	}
-	seen := map[int64]bool{}
-	for _, c := range b.Calendars {
-		if c.CalendarID <= 0 {
-			return validationError("booking.calendars: invalid calendar id")
-		}
-		if seen[c.CalendarID] {
-			return validationError(fmt.Sprintf("booking.calendars: calendar %d is linked twice", c.CalendarID))
-		}
-		seen[c.CalendarID] = true
-		if c.FeeMinor < 0 {
-			return validationError("booking.fee_minor: fees cannot be negative")
-		}
-	}
-	return nil
-}
-
-// checkBookingStaff returns a 422 message when the product's person step
-// shows a calendar that has no staff profile to show for it.
-func (h *ProductsHandler) checkBookingStaff(ctx context.Context, p models.Product) (string, error) {
-	if p.Booking == nil || !p.Booking.PersonStep() {
-		return "", nil
-	}
-	staff, err := h.repo.StaffByCalendar(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, c := range p.Booking.Calendars {
-		if _, ok := staff[c.CalendarID]; !ok {
-			return fmt.Sprintf("booking.calendars: calendar %d has no staff profile; the person step needs one for every calendar", c.CalendarID), nil
-		}
-	}
-	return "", nil
-}
-
-// checkProductSlugs returns a 409 message if any slug is taken by another product.
-func (h *ProductsHandler) checkProductSlugs(ctx context.Context, p models.Product, excludeID int64) (string, error) {
-	for _, t := range p.Translations {
-		conflict, err := h.repo.ProductSlugConflictExists(ctx, t.Slug, t.LangCode, excludeID)
-		if err != nil {
-			return "", err
-		}
-		if conflict {
-			return fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode), nil
-		}
-	}
-	return "", nil
 }
 
 // parseID reads the :id param; ok is false once a 400 has been written.
@@ -310,12 +142,9 @@ func parseID(c echo.Context, what string) (id int64, ok bool) {
 func (h *ProductsHandler) ListProducts(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
 	categoryID, _ := strconv.ParseInt(c.QueryParam("category"), 10, 64)
-	items, total, err := h.repo.ListAllProducts(c.Request().Context(), limit, offset, categoryID)
+	items, total, err := h.core.ListProducts(c.Request().Context(), limit, offset, categoryID)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load products")
-	}
-	if items == nil {
-		items = []models.Product{}
+		return respondServiceError(c, err, "failed to load products")
 	}
 	return c.JSON(http.StatusOK, models.PaginatedProducts{Items: items, Total: total, Page: page, Limit: limit})
 }
@@ -326,14 +155,21 @@ func (h *ProductsHandler) GetProductByID(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	p, err := h.repo.GetProductByID(c.Request().Context(), id)
+	p, err := h.core.GetProduct(c.Request().Context(), id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product")
-	}
-	if p == nil {
-		return respondError(c, http.StatusNotFound, "product not found")
+		return respondServiceError(c, err, "failed to load product")
 	}
 	return c.JSON(http.StatusOK, p)
+}
+
+// catalogSyncError splits a catalog write's error: the commerce push failure
+// of a stored write (answered with a 502 after the rebuild), or any other
+// error.
+func catalogSyncError(err error) (syncErr *services.SyncError, other error) {
+	if errors.As(err, &syncErr) {
+		return syncErr, nil
+	}
+	return nil, err
 }
 
 // CreateProduct — POST /admin/products
@@ -342,36 +178,11 @@ func (h *ProductsHandler) CreateProduct(c echo.Context) error {
 	if err := c.Bind(&p); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	if err := validateProduct(p); err != nil {
-		return respondError(c, http.StatusUnprocessableEntity, err.Error())
-	}
-	ctx := c.Request().Context()
-	if msg, err := h.checkBookingStaff(ctx, p); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load staff")
-	} else if msg != "" {
-		return respondError(c, http.StatusUnprocessableEntity, msg)
-	}
-	msg, err := h.checkProductSlugs(ctx, p, 0)
+	created, _, err := h.core.CreateProduct(adminContext(c), p)
+	syncErr, err := catalogSyncError(err)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
+		return respondServiceError(c, err, "failed to create product")
 	}
-	if msg != "" {
-		return respondError(c, http.StatusConflict, msg)
-	}
-
-	id, err := h.repo.CreateProduct(ctx, p)
-	if err != nil {
-		if errors.Is(err, models.ErrDuplicateSKU) {
-			return respondError(c, http.StatusConflict, "SKU already used by another product")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to create product")
-	}
-	created, err := h.repo.GetProductByID(ctx, id)
-	if err != nil || created == nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product")
-	}
-
-	syncErr := h.syncProduct(ctx, id)
 	var warning string
 	if created.PublishedAt != nil {
 		warning = h.rebuildAndWait()
@@ -385,13 +196,10 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	ctx := c.Request().Context()
-	existing, err := h.repo.GetProductByID(ctx, id)
+	ctx := adminContext(c)
+	existing, err := h.core.GetProduct(ctx, id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "product not found")
+		return respondServiceError(c, err, "failed to load product")
 	}
 
 	var p models.Product
@@ -399,37 +207,11 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
 	p.ID = id
-	if err := validateProduct(p); err != nil {
-		return respondError(c, http.StatusUnprocessableEntity, err.Error())
-	}
-	if msg, err := h.checkBookingStaff(ctx, p); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load staff")
-	} else if msg != "" {
-		return respondError(c, http.StatusUnprocessableEntity, msg)
-	}
-	msg, err := h.checkProductSlugs(ctx, p, id)
+	updated, _, err := h.core.UpdateProduct(ctx, p, p.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
+	syncErr, err := catalogSyncError(err)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
+		return respondServiceError(c, err, "failed to update product")
 	}
-	if msg != "" {
-		return respondError(c, http.StatusConflict, msg)
-	}
-
-	if err := h.repo.UpdateProduct(ctx, p, p.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
-		switch {
-		case errors.Is(err, models.ErrStaleWrite):
-			return respondError(c, http.StatusConflict, staleWriteMessage)
-		case errors.Is(err, models.ErrDuplicateSKU):
-			return respondError(c, http.StatusConflict, "SKU already used by another product")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to update product")
-	}
-	updated, err := h.repo.GetProductByID(ctx, id)
-	if err != nil || updated == nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product")
-	}
-
-	syncErr := h.syncProduct(ctx, id)
 	var warning string
 	if existing.PublishedAt != nil || updated.PublishedAt != nil {
 		warning = h.rebuildAndWait()
@@ -440,7 +222,7 @@ func (h *ProductsHandler) UpdateProduct(c echo.Context) error {
 // productSaved writes the response for a stored product. When the commerce
 // push failed it is a 502 that still carries the saved product, so the editor
 // can pick up its id and updated_at.
-func productSaved(c echo.Context, status int, p *models.Product, warning string, syncErr error) error {
+func productSaved(c echo.Context, status int, p *models.Product, warning string, syncErr *services.SyncError) error {
 	type resp struct {
 		*models.Product
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
@@ -450,7 +232,7 @@ func productSaved(c echo.Context, status int, p *models.Product, warning string,
 		return c.JSON(http.StatusBadGateway, struct {
 			Error   string `json:"error"`
 			Product resp   `json:"product"`
-		}{syncFailedMessage(syncErr), body})
+		}{syncFailedMessage(syncErr.Err), body})
 	}
 	return c.JSON(status, body)
 }
@@ -461,24 +243,22 @@ func (h *ProductsHandler) DeleteProduct(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	ctx := c.Request().Context()
-	existing, err := h.repo.GetProductByID(ctx, id)
+	ctx := adminContext(c)
+	existing, err := h.core.GetProduct(ctx, id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load product")
+		return respondServiceError(c, err, "failed to load product")
 	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "product not found")
+	_, err = h.core.DeleteProduct(ctx, id)
+	syncErr, err := catalogSyncError(err)
+	if err != nil {
+		return respondServiceError(c, err, "failed to delete product")
 	}
-	if err := h.repo.DeleteProduct(ctx, id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete product")
-	}
-	syncErr := h.syncProduct(ctx, id)
 	var warning string
 	if existing.PublishedAt != nil {
 		warning = h.rebuildAndWait()
 	}
 	if syncErr != nil {
-		return respondError(c, http.StatusBadGateway, deleteSyncFailedMessage(syncErr))
+		return respondError(c, http.StatusBadGateway, deleteSyncFailedMessage(syncErr.Err))
 	}
 	if warning != "" {
 		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})
@@ -488,26 +268,11 @@ func (h *ProductsHandler) DeleteProduct(c echo.Context) error {
 
 // ── Admin: categories ─────────────────────────────────────────────────────────
 
-func validateCategory(cat models.ProductCategory) error {
-	if len(cat.Translations) == 0 {
-		return validationError("at least one translation is required")
-	}
-	for _, t := range cat.Translations {
-		if t.Slug == "" || t.Name == "" {
-			return validationError(fmt.Sprintf("translation %q requires slug and name", t.LangCode))
-		}
-	}
-	return nil
-}
-
 // ListCategories — GET /admin/product-categories
 func (h *ProductsHandler) ListCategories(c echo.Context) error {
-	items, err := h.repo.ListProductCategories(c.Request().Context())
+	items, err := h.core.ListCategories(c.Request().Context())
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load categories")
-	}
-	if items == nil {
-		items = []models.ProductCategory{}
+		return respondServiceError(c, err, "failed to load categories")
 	}
 	return c.JSON(http.StatusOK, items)
 }
@@ -518,7 +283,11 @@ func (h *ProductsHandler) CreateCategory(c echo.Context) error {
 	if err := c.Bind(&cat); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	return h.saveCategory(c, cat, 0)
+	saved, _, err := h.core.CreateCategory(adminContext(c), cat)
+	if err != nil {
+		return respondServiceError(c, err, "failed to create category")
+	}
+	return h.categorySaved(c, http.StatusCreated, saved)
 }
 
 // UpdateCategory — PUT /admin/product-categories/:id
@@ -532,41 +301,20 @@ func (h *ProductsHandler) UpdateCategory(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
 	cat.ID = id
-	return h.saveCategory(c, cat, id)
+	saved, _, err := h.core.UpdateCategory(adminContext(c), cat)
+	if err != nil {
+		return respondServiceError(c, err, "failed to update category")
+	}
+	return h.categorySaved(c, http.StatusOK, saved)
 }
 
-func (h *ProductsHandler) saveCategory(c echo.Context, cat models.ProductCategory, id int64) error {
-	if err := validateCategory(cat); err != nil {
-		return respondError(c, http.StatusUnprocessableEntity, err.Error())
-	}
-	ctx := c.Request().Context()
-	for _, t := range cat.Translations {
-		conflict, err := h.repo.ProductCategorySlugConflictExists(ctx, t.Slug, t.LangCode, id)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-	status := http.StatusOK
-	if id == 0 {
-		newID, err := h.repo.CreateProductCategory(ctx, cat)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to create category")
-		}
-		cat.ID = newID
-		status = http.StatusCreated
-	} else if err := h.repo.UpdateProductCategory(ctx, cat); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to update category")
-	}
+func (h *ProductsHandler) categorySaved(c echo.Context, status int, cat *models.ProductCategory) error {
 	warning := h.rebuildAndWait()
 	type resp struct {
 		models.ProductCategory
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(status, resp{ProductCategory: cat, RebuildWarning: warning})
+	return c.JSON(status, resp{ProductCategory: *cat, RebuildWarning: warning})
 }
 
 // ReorderCategories — PUT /admin/product-categories/order {"ids": [...]}:
@@ -578,11 +326,8 @@ func (h *ProductsHandler) ReorderCategories(c echo.Context) error {
 	if err := c.Bind(&body); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	if err := h.repo.ReorderProductCategories(c.Request().Context(), body.IDs); err != nil {
-		if errors.Is(err, models.ErrCategoryOrderStale) {
-			return respondError(c, http.StatusConflict, "the categories changed meanwhile; reload and try again")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to reorder categories")
+	if _, err := h.core.ReorderCategories(adminContext(c), body.IDs); err != nil {
+		return respondServiceError(c, err, "failed to reorder categories")
 	}
 	if warning := h.rebuildAndWait(); warning != "" {
 		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})
@@ -596,8 +341,8 @@ func (h *ProductsHandler) DeleteCategory(c echo.Context) error {
 	if !ok {
 		return nil
 	}
-	if err := h.repo.DeleteProductCategory(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete category")
+	if _, err := h.core.DeleteCategory(adminContext(c), id); err != nil {
+		return respondServiceError(c, err, "failed to delete category")
 	}
 	if warning := h.rebuildAndWait(); warning != "" {
 		return c.JSON(http.StatusOK, map[string]string{"rebuild_warning": warning})

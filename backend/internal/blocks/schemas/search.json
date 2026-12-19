@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/search",
+  "x-label": "Search",
+  "x-purpose": "A product search box: as visitors type it shows the best matching products in a dropdown, and Enter opens the search page with all results. Rendered only while the product catalog is enabled. The texts are translated in Settings > Translations (Product search).",
+  "x-use-when": [
+    "Headers of a shop or catalog site: place it in the header Container row next to the logo and the Cart icon",
+    "At the top of a product listing page"
+  ],
+  "x-avoid-when": [
+    "Sites without products: it renders nothing while the catalog is off",
+    "Searching articles: it only searches products"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false,
+    "x-note": "Rendered on the site only while the product catalog is enabled."
+  },
+  "x-example": {
+    "id": "search-176600060000-sex6y",
+    "type": "search",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "size": "md"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "default": "md",
+          "description": "Width of the box: sm = narrow, md = medium, lg = wide."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "Extra CSS classes added to the <form> element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}
