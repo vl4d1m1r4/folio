@@ -24,7 +24,7 @@ const layoutTree = `[
      "tag":"p","content":"","fontSize":18,"fontWeight":"bold","textAlign":"left","color":null,"italic":false,
      "letterSpacing":0,"lineHeight":null,"textTransform":"none","textDecoration":"none","bgColor":null,
      "paddingTop":0,"paddingBottom":0,"paddingLeft":0,"paddingRight":0,
-     "marginTop":0,"marginBottom":"[10px]","marginLeft":0,"marginRight":0,
+     "marginTop":"[-10px]","marginBottom":"[10px]","marginLeft":0,"marginRight":0,
      "maxWidth":"","minHeight":0,"elementId":"","customStyle":"",
      "animation":null,"animTrigger":"scroll","animDuration":600,"animEasing":"ease-out","animDelay":0,"animOnce":true},
     "translations":{"en":{"content":"Site Name"},"mk":{"content":"Име"}}},

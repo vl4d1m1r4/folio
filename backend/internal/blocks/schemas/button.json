@@ -183,7 +183,7 @@
         },
         {
           "type": "string",
-          "pattern": "^\\[\\d+(\\.\\d+)?px\\]$"
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
         }
       ],
       "default": 0
