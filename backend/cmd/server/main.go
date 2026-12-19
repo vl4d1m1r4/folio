@@ -16,6 +16,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 
+	"folio/internal/agentauth"
 	"folio/internal/api/handlers"
 	"folio/internal/blocks"
 	"folio/internal/builds"
@@ -305,7 +306,9 @@ func main() {
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
-		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization},
+		// MCP-Protocol-Version: MCP clients in a browser send it when they
+		// fetch the OAuth metadata.
+		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization, "MCP-Protocol-Version"},
 		AllowMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 	}))
 
@@ -468,6 +471,12 @@ func main() {
 	admin.GET("/agents/grants", agentsH.ListGrants)
 	admin.DELETE("/agents/grants/:id", agentsH.RevokeGrant)
 
+	// OAuth 2.1 for agents (spec §2): metadata, registration, authorize and
+	// token on the root; the consent API on the cookie + SameOrigin admin
+	// group. Registration is limited to 10 per minute per IP.
+	oauthSrv := &agentauth.OAuthServer{Repo: repo, Now: time.Now, SiteName: siteName(repo)}
+	oauthSrv.Register(e, admin, jwtMiddleware.RateLimit(10))
+
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)
 	admin.GET("/pages/:id", pagesH.GetPage)
@@ -501,11 +510,26 @@ func main() {
 	}
 
 	// Rebuild the site when scheduled (future-dated) articles come due, and
-	// close idle agent change sets and purge expired ones.
-	go handlers.StartPublishScheduler(repo, core.CloseIdleChangeSets, core.PurgeChangeSets)
+	// close idle agent change sets and purge expired ones, and purge OAuth
+	// clients never authorized within 24 h.
+	go handlers.StartPublishScheduler(repo, core.CloseIdleChangeSets, core.PurgeChangeSets, oauthSrv.PurgeUnauthorizedClients)
 
 	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))
+}
+
+// siteName returns the stored site name, the OAuth protected resource's
+// display name.
+func siteName(repo *models.Repository) func(ctx context.Context) string {
+	return func(ctx context.Context) string {
+		var site struct {
+			Name string `json:"name"`
+		}
+		if raw, err := repo.GetSetting(ctx, "site"); err == nil && raw != "" {
+			_ = json.Unmarshal([]byte(raw), &site)
+		}
+		return site.Name
+	}
 }
 
 // defaultUIStrings are the English ui_strings seeded on first boot. The same

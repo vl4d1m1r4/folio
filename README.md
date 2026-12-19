@@ -329,6 +329,18 @@ expiring token, and `--user <username>` when there is more than one admin. Only
 the token is printed on stdout. Like `create-admin`, it uses the database at
 `DB_PATH` and refuses to run if that file doesn't exist.
 
+To connect with OAuth, add `<site URL>/mcp` as a custom connector (Claude
+Desktop, claude.ai) or as an HTTP MCP server (`claude mcp add --transport http
+folio https://example.com/mcp` in Claude Code). The client finds Folio's OAuth
+endpoints through `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`, registers itself, and opens
+`/oauth/authorize` in your browser. Sign in to the admin if asked, check the
+app name and the scopes it asks for (untick any you don't want to grant), and
+approve. The app then gets an access token valid for an hour and a refresh
+token valid for 90 days, replaced each time it's used. Redirect URIs must be
+`https`, or `http` on `127.0.0.1` or `localhost` with a port. At most 100 apps
+can be registered, and apps never approved within 24 hours are removed.
+
 Revoke tokens and connected apps in Settings → Agents. Changing your password,
 or turning two-factor authentication on or off, revokes every agent
 credential of that user. If you

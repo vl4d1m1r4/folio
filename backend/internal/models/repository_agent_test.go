@@ -207,18 +207,64 @@ func TestOAuthClientsAndCodes(t *testing.T) {
 	if err := repo.CreateOAuthCode(ctx, code); err != nil {
 		t.Fatal(err)
 	}
-	got, err := repo.UseOAuthCode(ctx, hashOf("k"), now)
-	if err != nil || got == nil || got.ClientID != "c1" || got.UserID != uid || got.CodeChallenge != "chal" || got.Resource != code.Resource {
-		t.Fatalf("use code = %+v, %v", got, err)
+	exp := now.Add(time.Hour)
+	tok := func(h string) models.AgentToken { return models.AgentToken{TokenHash: hashOf(h), ExpiresAt: &exp} }
+	ok := func(models.OAuthCode) error { return nil }
+	got, gid, err := repo.ExchangeOAuthCode(ctx, hashOf("k"), now, ok, tok("a"), tok("r"))
+	if err != nil || got == nil || gid == 0 || got.ClientID != "c1" || got.UserID != uid || got.CodeChallenge != "chal" || got.Resource != code.Resource {
+		t.Fatalf("use code = %+v, %d, %v", got, gid, err)
 	}
-	if got, err := repo.UseOAuthCode(ctx, hashOf("k"), now); got != nil || err != nil {
+	for _, h := range []string{"a", "r"} {
+		at, _ := repo.GetAgentTokenByHash(ctx, hashOf(h))
+		if at == nil || at.GrantID != gid || at.Scopes != "content" || at.UserID != uid || at.RevokedAt != nil {
+			t.Fatalf("token %s = %+v", h, at)
+		}
+	}
+	// Second use: the grant issued from the code and its tokens are revoked.
+	if got, _, err := repo.ExchangeOAuthCode(ctx, hashOf("k"), now, ok, tok("a2"), tok("r2")); got != nil || !errors.Is(err, models.ErrCodeReused) {
 		t.Fatalf("second use = %+v, %v", got, err)
+	}
+	for _, h := range []string{"a", "r"} {
+		if at, _ := repo.GetAgentTokenByHash(ctx, hashOf(h)); at == nil || at.RevokedAt == nil || at.Grant.RevokedAt == nil {
+			t.Fatalf("token %s not revoked after code reuse: %+v", h, at)
+		}
+	}
+	if at, _ := repo.GetAgentTokenByHash(ctx, hashOf("a2")); at != nil {
+		t.Fatal("token issued on reuse")
 	}
 	code.CodeHash = hashOf("e")
 	code.ExpiresAt = now.Add(-time.Second)
 	repo.CreateOAuthCode(ctx, code)
-	if got, _ := repo.UseOAuthCode(ctx, hashOf("e"), now); got != nil {
-		t.Fatal("expired code used")
+	if got, _, err := repo.ExchangeOAuthCode(ctx, hashOf("e"), now, ok, tok("a3"), tok("r3")); got != nil || !errors.Is(err, models.ErrCodeInvalid) {
+		t.Fatalf("expired code used: %+v, %v", got, err)
+	}
+	if _, _, err := repo.ExchangeOAuthCode(ctx, hashOf("u"), now, ok, tok("a3"), tok("r3")); !errors.Is(err, models.ErrCodeInvalid) {
+		t.Fatalf("unknown code: %v", err)
+	}
+	// A failed check still consumes the code.
+	code.CodeHash = hashOf("p")
+	code.ExpiresAt = now.Add(5 * time.Minute)
+	repo.CreateOAuthCode(ctx, code)
+	bad := errors.New("pkce")
+	if _, _, err := repo.ExchangeOAuthCode(ctx, hashOf("p"), now, func(models.OAuthCode) error { return bad }, tok("a4"), tok("r4")); err != bad {
+		t.Fatalf("check error = %v", err)
+	}
+	if _, _, err := repo.ExchangeOAuthCode(ctx, hashOf("p"), now, ok, tok("a4"), tok("r4")); !errors.Is(err, models.ErrCodeReused) {
+		t.Fatalf("code reusable after failed check: %v", err)
+	}
+}
+
+func TestCreateOAuthClientCapped(t *testing.T) {
+	_, repo, _ := agentTestRepo(t)
+	ctx := context.Background()
+	for i, want := range []bool{true, true, false} {
+		ok, err := repo.CreateOAuthClientCapped(ctx, models.OAuthClient{ClientID: string(rune('a' + i)), ClientName: "x", RedirectURIs: []string{"https://a/cb"}}, 2)
+		if err != nil || ok != want {
+			t.Fatalf("insert %d = %v, %v; want %v", i, ok, err, want)
+		}
+	}
+	if n, _ := repo.CountOAuthClients(ctx); n != 2 {
+		t.Fatalf("count = %d", n)
 	}
 }
 

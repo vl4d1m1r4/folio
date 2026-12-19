@@ -59,6 +59,9 @@ type OAuthCode struct {
 	RedirectURI, CodeChallenge, Scopes, Resource string
 	ExpiresAt                                    time.Time
 	UsedAt                                       *time.Time
+	// SessionsValidAfter is the user's session cutoff (ExchangeOAuthCode
+	// only).
+	SessionsValidAfter *time.Time
 }
 
 // RotateRefresh errors.
@@ -363,6 +366,25 @@ func (r *Repository) GetOAuthClient(ctx context.Context, clientID string) (*OAut
 	return &c, nil
 }
 
+// CreateOAuthClientCapped registers c unless max clients are registered
+// already, and reports whether it did. The count and the insert are one
+// statement, so concurrent registrations can't overshoot the cap.
+func (r *Repository) CreateOAuthClientCapped(ctx context.Context, c OAuthClient, max int) (bool, error) {
+	uris, err := json.Marshal(c.RedirectURIs)
+	if err != nil {
+		return false, err
+	}
+	res, err := r.q.ExecContext(ctx,
+		`INSERT INTO oauth_clients (client_id, client_name, redirect_uris)
+		 SELECT ?, ?, ? WHERE (SELECT COUNT(*) FROM oauth_clients) < ?`,
+		c.ClientID, c.ClientName, string(uris), max)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // CountOAuthClients returns the number of registered clients.
 func (r *Repository) CountOAuthClients(ctx context.Context) (int, error) {
 	var n int
@@ -399,24 +421,104 @@ func (r *Repository) CreateOAuthCode(ctx context.Context, c OAuthCode) error {
 	return err
 }
 
-// UseOAuthCode marks the code used and returns it, or returns nil when it
-// is unknown, already used or expired at now. Single use is atomic.
-func (r *Repository) UseOAuthCode(ctx context.Context, codeHash string, now time.Time) (*OAuthCode, error) {
-	var c OAuthCode
-	var expires, used string
-	err := r.q.QueryRowContext(ctx,
-		`UPDATE oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
-		 RETURNING code_hash, client_id, user_id, redirect_uri, code_challenge, scopes, resource, expires_at, used_at`,
-		dbTime(now), codeHash, dbTime(now),
-	).Scan(&c.CodeHash, &c.ClientID, &c.UserID, &c.RedirectURI, &c.CodeChallenge, &c.Scopes, &c.Resource, &expires, &used)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
+// Authorization code exchange errors.
+var (
+	// ErrCodeInvalid: the code is unknown or expired.
+	ErrCodeInvalid = errors.New("invalid authorization code")
+	// ErrCodeReused: the code was already used; the grant issued from it,
+	// and every token on that grant, has been revoked.
+	ErrCodeReused = errors.New("authorization code reused; grant revoked")
+)
+
+// ExchangeOAuthCode redeems the code with hash codeHash at now, in one
+// transaction. The code is marked used before anything else is checked, so
+// every code is tried once. Then, in order:
+//   - a code that was already used revokes the grant issued from it and
+//     returns ErrCodeReused;
+//   - an expired code returns ErrCodeInvalid;
+//   - check (the caller's client, redirect URI, PKCE and resource checks)
+//     returning an error returns that error;
+//   - otherwise a grant is created from the code, the code records it, and
+//     access and refresh are stored on it.
+//
+// The caller sets TokenHash and ExpiresAt on access and refresh; kind, user,
+// grant and scopes are filled in from the code. The code passed to check
+// carries its user's session cutoff.
+func (r *Repository) ExchangeOAuthCode(ctx context.Context, codeHash string, now time.Time, check func(OAuthCode) error,
+	access, refresh AgentToken) (*OAuthCode, int64, error) {
+	var code OAuthCode
+	var grantID int64
+	// failed is an outcome whose effects (the used mark, a revoked grant)
+	// must be committed before it is returned.
+	var failed error
+	err := r.InTx(ctx, func(tx *Repository) error {
+		var expires string
+		var used, validAfter sql.NullString
+		var prevGrant sql.NullInt64
+		err := tx.q.QueryRowContext(ctx,
+			`SELECT c.code_hash, c.client_id, c.user_id, c.redirect_uri, c.code_challenge, c.scopes, c.resource,
+			        c.expires_at, c.used_at, c.grant_id, u.sessions_valid_after
+			   FROM oauth_codes c JOIN admin_users u ON u.id = c.user_id
+			  WHERE c.code_hash = ?`, codeHash,
+		).Scan(&code.CodeHash, &code.ClientID, &code.UserID, &code.RedirectURI, &code.CodeChallenge, &code.Scopes,
+			&code.Resource, &expires, &used, &prevGrant, &validAfter)
+		if err == sql.ErrNoRows {
+			return ErrCodeInvalid
+		}
+		if err != nil {
+			return err
+		}
+		code.ExpiresAt = parseDateTime(expires)
+		code.SessionsValidAfter = parseDateTimePtr(validAfter)
+		if used.Valid {
+			if prevGrant.Valid {
+				if _, err := tx.revokeGrant(ctx, prevGrant.Int64); err != nil {
+					return err
+				}
+			}
+			failed = ErrCodeReused
+			return nil
+		}
+		if _, err := tx.q.ExecContext(ctx,
+			`UPDATE oauth_codes SET used_at = ? WHERE code_hash = ?`, dbTime(now), codeHash); err != nil {
+			return err
+		}
+		usedAt := now
+		code.UsedAt = &usedAt
+		if !now.Before(code.ExpiresAt) {
+			failed = ErrCodeInvalid
+			return nil
+		}
+		if err := check(code); err != nil {
+			failed = err
+			return nil
+		}
+		grantID, err = tx.CreateGrant(ctx, AgentGrant{
+			ClientID: code.ClientID, UserID: code.UserID, Scopes: code.Scopes, Resource: code.Resource,
+		})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.q.ExecContext(ctx,
+			`UPDATE oauth_codes SET grant_id = ? WHERE code_hash = ?`, grantID, codeHash); err != nil {
+			return err
+		}
+		for _, t := range []struct {
+			tok  AgentToken
+			kind string
+		}{{access, TokenOAuthAccess}, {refresh, TokenOAuthRefresh}} {
+			t.tok.Kind, t.tok.UserID, t.tok.GrantID, t.tok.Scopes = t.kind, code.UserID, grantID, code.Scopes
+			if _, err := tx.CreateAgentToken(ctx, t.tok); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	c.ExpiresAt = parseDateTime(expires)
-	usedAt := parseDateTime(used)
-	c.UsedAt = &usedAt
-	return &c, nil
+	if failed != nil {
+		return nil, 0, failed
+	}
+	return &code, grantID, nil
 }
