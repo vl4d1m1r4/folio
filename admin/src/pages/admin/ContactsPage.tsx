@@ -1,9 +1,16 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
+import ContactEmailWarning from "../../components/admin/ContactEmailWarning";
 
 export default function ContactsPage() {
   const [page, setPage] = useState(1);
+  const qc = useQueryClient();
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => adminApi.deleteContact(id),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "contacts"] }),
+    onError: (err) => alert((err as Error).message),
+  });
   const { data, isLoading } = useQuery({
     queryKey: ["admin", "contacts", page],
     queryFn: () => adminApi.listContacts(page),
@@ -17,14 +24,15 @@ export default function ContactsPage() {
   return (
     <div>
       <h1 className="text-2xl font-bold mb-6">Contact Submissions</h1>
+      <ContactEmailWarning />
       <div className="bg-(--color-bg-surface) rounded-lg shadow overflow-hidden border border-(--color-border)">
         <table className="min-w-full divide-y divide-(--color-border)">
           <thead className="bg-(--color-bg)">
             <tr>
-              {["Name", "Company", "Email", "Phone", "Date", "Message"].map(
+              {["Name", "Company", "Email", "Phone", "Date", "Message", ""].map(
                 (h) => (
                   <th
-                    key={h}
+                    key={h || "actions"}
                     className="px-4 py-3 text-left text-xs font-medium text-(--color-muted) uppercase"
                   >
                     {h}
@@ -37,7 +45,7 @@ export default function ContactsPage() {
             {contacts.length === 0 && (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="px-4 py-8 text-center text-(--color-muted) text-sm"
                 >
                   No contact submissions yet.
@@ -71,6 +79,24 @@ export default function ContactsPage() {
                   title={c.message}
                 >
                   {c.message}
+                </td>
+                <td className="px-4 py-3 text-sm text-right">
+                  <button
+                    type="button"
+                    disabled={deleteMutation.isPending}
+                    onClick={() => {
+                      const name = `${c.first_name} ${c.last_name}`.trim();
+                      if (
+                        confirm(
+                          `Delete the message from ${name || c.email}? This can't be undone.`,
+                        )
+                      )
+                        deleteMutation.mutate(c.id);
+                    }}
+                    className="text-(--color-destructive) hover:underline disabled:opacity-40"
+                  >
+                    Delete
+                  </button>
                 </td>
               </tr>
             ))}

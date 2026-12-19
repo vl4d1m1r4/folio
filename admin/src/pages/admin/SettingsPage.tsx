@@ -2045,6 +2045,14 @@ const UI_STRING_GROUPS: {
       { key: "email_contact_company", label: "Contact message: Company" },
       { key: "email_contact_phone", label: "Contact message: Phone" },
       { key: "email_contact_message", label: "Contact message: Message" },
+      {
+        key: "email_contact_confirmation_subject",
+        label: "Visitor confirmation: subject ({site} = site name, {name} = sender)",
+      },
+      {
+        key: "email_contact_confirmation_intro",
+        label: "Visitor confirmation: text above the copy of the message",
+      },
       { key: "email_test_subject", label: "Test email: subject ({site} = site name)" },
       { key: "email_test_intro", label: "Test email: text" },
       { key: "email_test_success", label: "Test email: success line" },
@@ -2339,6 +2347,30 @@ function EmailTab({
         <p className="mt-1 text-xs text-(--color-muted)">
           Recipient for contact form notification emails. Save &amp; Rebuild to
           apply.
+        </p>
+      </div>
+
+      {/* Visitor confirmation */}
+      <div>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={site.contactConfirmation?.enabled ?? false}
+            onChange={(e) =>
+              onChange({
+                ...site,
+                contactConfirmation: { enabled: e.target.checked },
+              })
+            }
+          />
+          Send visitors a confirmation
+        </label>
+        <p className="mt-1 text-xs text-(--color-muted)">
+          After a contact form message is saved, the visitor gets an email
+          thanking them, with a copy of their message, in the language of the
+          page they wrote from. Edit its texts on the Translations tab
+          (&ldquo;Visitor confirmation&rdquo;). Notifications to you always
+          have the visitor&rsquo;s address as Reply-To.
         </p>
       </div>
 

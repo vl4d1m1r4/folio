@@ -7,6 +7,7 @@ import type {
   PaginatedArticles,
   PaginatedMediaFiles,
   PaginatedContacts,
+  ContactEmailStatus,
   PaginatedSubscribers,
   PaginatedPages,
   AllSettings,
@@ -301,6 +302,10 @@ export const adminApi = {
   // Contacts
   listContacts: (page = 1) =>
     request<PaginatedContacts>(`/admin/contacts?page=${page}`, { auth: true }),
+  deleteContact: (id: number) =>
+    request<void>(`/admin/contacts/${id}`, { method: "DELETE", auth: true }),
+  contactEmailStatus: () =>
+    request<ContactEmailStatus>("/admin/contacts/email-status", { auth: true }),
 
   // Newsletter
   listSubscribers: (page = 1) =>
