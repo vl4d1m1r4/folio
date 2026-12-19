@@ -446,6 +446,15 @@ var (
 // carries its user's session cutoff.
 func (r *Repository) ExchangeOAuthCode(ctx context.Context, codeHash string, now time.Time, check func(OAuthCode) error,
 	access, refresh AgentToken) (*OAuthCode, int64, error) {
+	// An unknown code (junk from anyone) is answered from a plain read, so
+	// it never takes the write lock.
+	var exists int
+	switch err := r.q.QueryRowContext(ctx, `SELECT 1 FROM oauth_codes WHERE code_hash = ?`, codeHash).Scan(&exists); {
+	case err == sql.ErrNoRows:
+		return nil, 0, ErrCodeInvalid
+	case err != nil:
+		return nil, 0, err
+	}
 	var code OAuthCode
 	var grantID int64
 	// failed is an outcome whose effects (the used mark, a revoked grant)

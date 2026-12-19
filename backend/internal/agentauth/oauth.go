@@ -66,9 +66,14 @@ func (s *OAuthServer) now() time.Time {
 	return time.Now()
 }
 
+// tokenRequestsPerMinute limits /oauth/token per client IP: the endpoint is
+// unauthenticated and a code exchange takes the database write lock.
+const tokenRequestsPerMinute = 60
+
 // Register mounts the OAuth routes. The public ones go on e; authorize-info
 // and the consent decision go on admin, the cookie-authenticated, SameOrigin
-// /api/v1/admin group. dcrLimit rate-limits client registration.
+// /api/v1/admin group. dcrLimit rate-limits client registration; the token
+// endpoint has its own per-IP limit.
 func (s *OAuthServer) Register(e *echo.Echo, admin *echo.Group, dcrLimit echo.MiddlewareFunc) {
 	e.GET("/.well-known/oauth-protected-resource", s.protectedResourceMetadata)
 	e.GET("/.well-known/oauth-protected-resource/mcp", s.protectedResourceMetadata)
@@ -79,7 +84,11 @@ func (s *OAuthServer) Register(e *echo.Echo, admin *echo.Group, dcrLimit echo.Mi
 	}
 	e.POST("/oauth/register", s.registerClient, dcrMW...)
 	e.GET("/oauth/authorize", s.authorize)
-	e.POST("/oauth/token", s.token)
+	e.POST("/oauth/token", s.token, middleware.RateLimitWith(tokenRequestsPerMinute, func(c echo.Context) error {
+		c.Response().Header().Set("Cache-Control", "no-store")
+		return oauthJSONError(c, http.StatusTooManyRequests, "temporarily_unavailable",
+			"Too many token requests from this address; try again in a minute.")
+	}))
 	admin.GET("/oauth/authorize-info", s.authorizeInfo)
 	admin.POST("/oauth/authorize", s.decide)
 }

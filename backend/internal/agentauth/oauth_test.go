@@ -802,3 +802,23 @@ func TestOAuthEndpointsNeedSiteURL(t *testing.T) {
 		}
 	}
 }
+
+// I3: /oauth/token is unauthenticated, so it is rate-limited per IP; the
+// 429 has the OAuth error shape.
+func TestTokenEndpointRateLimited(t *testing.T) {
+	env := newOAuthEnv(t)
+	form := codeForm("nobody", "junk").Encode()
+	for i := 0; i < tokenRequestsPerMinute; i++ {
+		rec := env.do(http.MethodPost, "/oauth/token", "application/x-www-form-urlencoded", form)
+		if rec.Code != http.StatusBadRequest || decodeJSON(t, rec)["error"] != "invalid_grant" {
+			t.Fatalf("request %d: %d %s", i, rec.Code, rec.Body)
+		}
+	}
+	rec := env.do(http.MethodPost, "/oauth/token", "application/x-www-form-urlencoded", form)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("over the limit: %d %v", rec.Code, rec.Header())
+	}
+	if m := decodeJSON(t, rec); m["error"] != "temporarily_unavailable" || m["error_description"] == "" {
+		t.Fatalf("body %v", m)
+	}
+}

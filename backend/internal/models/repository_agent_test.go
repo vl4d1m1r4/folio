@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"folio/internal/db"
 	"folio/internal/models"
 )
 
@@ -377,5 +379,32 @@ func TestListsIncludeOwnerUsername(t *testing.T) {
 	grants, err := repo.ListGrants(ctx)
 	if err != nil || len(grants) != 1 || grants[0].Username != "bob" {
 		t.Fatalf("ListGrants owners = %+v, %v", grants, err)
+	}
+}
+
+// I3: an unknown code is refused from a plain read, so a flood of junk codes
+// never queues behind (or takes) the write lock.
+func TestExchangeUnknownCodeSkipsWriteLock(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "lock.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	repo := models.NewRepository(database)
+	tx, err := database.BeginTx(context.Background(), nil) // BEGIN IMMEDIATE: holds the write lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`INSERT INTO admin_users (username, password_hash) VALUES ('locker', 'h')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	ok := func(models.OAuthCode) error { return nil }
+	exp := time.Now().Add(time.Hour)
+	tok := func(s string) models.AgentToken { return models.AgentToken{TokenHash: hashOf(s), ExpiresAt: &exp} }
+	if got, _, err := repo.ExchangeOAuthCode(ctx, hashOf("j"), time.Now(), ok, tok("a"), tok("r")); got != nil || !errors.Is(err, models.ErrCodeInvalid) {
+		t.Fatalf("junk code: %+v, %v (want ErrCodeInvalid without waiting for the lock)", got, err)
 	}
 }
