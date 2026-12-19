@@ -19,9 +19,7 @@ import (
 // yet. Tasks 4–8 remove a family from here as they add its schemas; the set
 // must end up empty.
 var pendingSchemas = map[string]bool{
-	"article-grid": true, "article-card": true, "article-image": true,
-	"article-title": true, "article-excerpt": true, "article-date": true, "article-tag": true,
-	"article-body": true, "product-grid": true, "product-card": true, "product-image": true,
+	"product-grid": true, "product-card": true, "product-image": true,
 	"product-title": true, "product-price": true, "product-excerpt": true, "product-category": true,
 	"product-sku": true, "product-duration": true, "product-gallery": true, "product-description": true,
 	"product-buy": true, "booking": true,

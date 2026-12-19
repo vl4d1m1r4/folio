@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/article-image",
+  "x-label": "Article image",
+  "x-purpose": "The article's cover image, bound to the article: a responsive image (thumbnail with srcset and lazy loading inside cards, the full image on the article page) in a box of a fixed aspect ratio, linked to the article inside cards. There is no src or alt to set; renders nothing when the article has no cover. Only the box (aspect ratio, fit, radius, spacing) is yours. It only renders where an article is in scope: inside an Article card (in an Article grid, or a standalone card bound to one article) or in the article layout; elsewhere it renders nothing. Palette note: the admin palette lists this block only in the article layout, but it is valid in any layout as a child of an Article card (the card inspector adds it there in every mode), so x-modes lists every mode.",
+  "x-use-when": [
+    "First child of an Article card, above the text",
+    "The cover at the top of the article layout"
+  ],
+  "x-avoid-when": [
+    "Any other picture (logo, illustration): use an Image block",
+    "An article without a cover leaves a gap only if you add spacing: the block renders nothing then"
+  ],
+  "x-modes": [
+    "article",
+    "home",
+    "page",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "article-image-1766000700001-i1m2g",
+    "type": "article-image",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "aspectRatio": "3/2",
+      "objectFit": "cover",
+      "borderRadius": 8
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "aspectRatio": {
+          "enum": [
+            "16/9",
+            "4/3",
+            "3/2",
+            "1/1"
+          ],
+          "default": "16/9",
+          "description": "Shape of the image box; the cover is cropped to it (see objectFit). The admin offers 16:9, 4:3, 3:2 and 1:1."
+        },
+        "objectFit": {
+          "enum": [
+            "cover",
+            "contain",
+            "fill"
+          ],
+          "default": "cover",
+          "description": "cover crops to fill the box, contain shows the whole picture with empty bands, fill stretches it."
+        },
+        "borderRadius": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 0,
+          "description": "Corner radius in px (the admin offers 0-64 but does not enforce it). null (an emptied field) is treated as 0."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the right (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        },
+        {
+          "$ref": "folio:common#/$defs/animation"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacing": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0
+    }
+  }
+}
