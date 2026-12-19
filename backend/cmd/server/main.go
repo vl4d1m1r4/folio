@@ -265,10 +265,15 @@ func main() {
 	productsH := handlers.NewProductsHandler(repo, cfg)
 	productsH.SetCommerceEnabled(commerceCfg.Enabled)
 	var afterShopSave func(ctx context.Context) error
+	// booking stays a nil interface without commerce, so booking tools
+	// answer commerce_disabled.
+	var booking services.BookingAPI
 	if commerceCfg.Enabled {
 		// Only set when enabled: a typed nil client would count as a syncer.
-		productsH.SetCatalogSyncer(commerce.NewClient(commerceCfg.URL, commerceCfg.Secret))
+		commerceClient := commerce.NewClient(commerceCfg.URL, commerceCfg.Secret)
+		productsH.SetCatalogSyncer(commerceClient)
 		afterShopSave = productsH.ResyncShopSettings
+		booking = commerceClient
 	}
 	// The service core that handlers and the MCP server share.
 	core := services.NewCore(services.CoreConfig{
@@ -280,6 +285,7 @@ func main() {
 		AfterShopSave:   afterShopSave,
 		StorageQuota:    storageQuota,
 		SiteConfig:      cfg,
+		Booking:         booking,
 	})
 	adminH.SetCore(core)
 	pagesH.SetCore(core)

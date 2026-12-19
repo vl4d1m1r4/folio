@@ -110,6 +110,10 @@ type CoreConfig struct {
 	// CatalogSyncer pushes product changes to commerce; nil when commerce
 	// is off.
 	CatalogSyncer CatalogSyncer
+	// Booking is the commerce booking API; nil when commerce is off, which
+	// makes every booking call fail with ErrBookingDisabled. Never set it to
+	// a typed nil.
+	Booking BookingAPI
 }
 
 // Core holds what every service shares: the repository, block schemas,
@@ -131,6 +135,9 @@ type Core struct {
 	siteConfig    *config.Config
 	// syncer pushes catalog changes to commerce; nil when commerce is off.
 	syncer CatalogSyncer
+	// booking reaches commerce calendars, rules and booking settings; nil
+	// when commerce is off.
+	booking BookingAPI
 	// syncMu serializes pushes so an older product state is never pushed last.
 	syncMu sync.Mutex
 	// staffResyncs holds, per staff entity key, the calendars whose products
@@ -154,6 +161,7 @@ func NewCore(cfg CoreConfig) *Core {
 		fetcher:         cfg.Fetcher,
 		siteConfig:      cfg.SiteConfig,
 		syncer:          cfg.CatalogSyncer,
+		booking:         cfg.Booking,
 		entities:        map[changes.EntityType]entityKind{},
 	}
 	if c.mediaOptimize == nil {
@@ -173,6 +181,7 @@ func NewCore(cfg CoreConfig) *Core {
 	c.registerProducts()
 	c.registerCategories()
 	c.registerStaff()
+	c.registerBooking()
 	return c
 }
 
