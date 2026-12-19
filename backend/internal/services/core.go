@@ -13,6 +13,7 @@ import (
 	"folio/internal/blocks"
 	"folio/internal/builds"
 	"folio/internal/changes"
+	"folio/internal/config"
 	"folio/internal/media"
 	"folio/internal/models"
 )
@@ -103,6 +104,12 @@ type CoreConfig struct {
 	StorageQuota *StorageQuota
 	// Fetcher downloads URL uploads; nil means NewURLFetcher().
 	Fetcher *URLFetcher
+	// SiteConfig supplies the config.yaml languages, the fallback when the
+	// "languages" setting is empty (catalog titles, staff validation).
+	SiteConfig *config.Config
+	// CatalogSyncer pushes product changes to commerce; nil when commerce
+	// is off.
+	CatalogSyncer CatalogSyncer
 }
 
 // Core holds what every service shares: the repository, block schemas,
@@ -121,6 +128,14 @@ type Core struct {
 	// mediaRemovals holds the files of uploads an undo deleted, keyed by
 	// entity key, until the undo commits (see registerMedia).
 	mediaRemovals sync.Map
+	siteConfig    *config.Config
+	// syncer pushes catalog changes to commerce; nil when commerce is off.
+	syncer CatalogSyncer
+	// syncMu serializes pushes so an older product state is never pushed last.
+	syncMu sync.Mutex
+	// staffResyncs holds, per staff entity key, the calendars whose products
+	// an undo must push again once it commits (see registerStaff).
+	staffResyncs sync.Map
 	// entities is filled by register during construction and only read
 	// afterwards, so it needs no lock.
 	entities map[changes.EntityType]entityKind
@@ -137,6 +152,8 @@ func NewCore(cfg CoreConfig) *Core {
 		mediaOptimize:   cfg.MediaOptimize,
 		mediaWebP:       cfg.MediaWebP,
 		fetcher:         cfg.Fetcher,
+		siteConfig:      cfg.SiteConfig,
+		syncer:          cfg.CatalogSyncer,
 		entities:        map[changes.EntityType]entityKind{},
 	}
 	if c.mediaOptimize == nil {
@@ -153,6 +170,9 @@ func NewCore(cfg CoreConfig) *Core {
 	c.registerArticles()
 	c.registerSettings()
 	c.registerMedia()
+	c.registerProducts()
+	c.registerCategories()
+	c.registerStaff()
 	return c
 }
 

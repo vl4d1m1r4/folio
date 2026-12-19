@@ -279,9 +279,11 @@ func main() {
 		CommerceEnabled: commerceCfg.Enabled,
 		AfterShopSave:   afterShopSave,
 		StorageQuota:    storageQuota,
+		SiteConfig:      cfg,
 	})
 	adminH.SetCore(core)
 	pagesH.SetCore(core)
+	// SetCore hands the catalog syncer set above to the shared core.
 	productsH.SetCore(core)
 	settingsH.SetCore(core)
 

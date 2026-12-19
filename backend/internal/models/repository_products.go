@@ -1146,3 +1146,173 @@ func (r *Repository) hydratePublicBookings(ctx context.Context, items []PublicPr
 	}
 	return nil
 }
+
+// RestoreProduct puts a product back to the given state under its id: the
+// row is upserted (created_at kept when it exists), translations, images,
+// options and booking are replaced, and variants keep the ids in p (other
+// variants of the product are deleted), so commerce references stay valid.
+// Category links are restored only to categories that exist.
+func (r *Repository) RestoreProduct(ctx context.Context, p Product) error {
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO products (id, is_featured, published_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				is_featured=excluded.is_featured, published_at=excluded.published_at,
+				updated_at=CURRENT_TIMESTAMP`,
+			p.ID, boolToInt(p.IsFeatured), timePtrToStr(p.PublishedAt)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM product_translations WHERE product_id = ?`, p.ID); err != nil {
+			return err
+		}
+		links := p.CategoryIDs
+		p.CategoryIDs = nil
+		if err := writeProductChildren(ctx, tx, p.ID, p); err != nil {
+			return err
+		}
+		for _, cid := range links {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT OR IGNORE INTO product_category_links (product_id, category_id)
+				SELECT ?, id FROM product_categories WHERE id = ?`, p.ID, cid); err != nil {
+				return fmt.Errorf("link category %d: %w", cid, err)
+			}
+		}
+		if err := restoreProductVariants(ctx, tx, p.ID, p.Variants); err != nil {
+			return err
+		}
+		return writeProductBooking(ctx, tx, p.ID, p.Booking)
+	})
+}
+
+// restoreProductVariants makes the product's variants exactly vs, ids
+// included. SKUs are parked on unique placeholders first, so a restore that
+// swaps SKUs between variants does not trip the UNIQUE constraint.
+func restoreProductVariants(ctx context.Context, tx DBTX, id int64, vs []ProductVariant) error {
+	keep := make([]any, 0, len(vs)+1)
+	marks := make([]string, 0, len(vs))
+	keep = append(keep, id)
+	for _, v := range vs {
+		keep = append(keep, v.ID)
+		marks = append(marks, "?")
+	}
+	q := `DELETE FROM product_variants WHERE product_id = ?`
+	if len(marks) > 0 {
+		q += ` AND id NOT IN (` + strings.Join(marks, ",") + `)`
+	}
+	if _, err := tx.ExecContext(ctx, q, keep...); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE product_variants SET sku = 'restore-placeholder:' || id WHERE product_id = ?`, id); err != nil {
+		return err
+	}
+	for _, v := range vs {
+		var sale any
+		if v.SalePriceMinor != nil {
+			sale = *v.SalePriceMinor
+		}
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO product_variants
+				(id, product_id, sku, price_minor, sale_price_minor, vat_rate_bp, enabled, sort)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				sku=excluded.sku, price_minor=excluded.price_minor,
+				sale_price_minor=excluded.sale_price_minor, vat_rate_bp=excluded.vat_rate_bp,
+				enabled=excluded.enabled, sort=excluded.sort
+			WHERE product_variants.product_id = excluded.product_id`,
+			v.ID, id, v.SKU, v.PriceMinor, sale, v.VATRateBP, boolToInt(v.Enabled), v.Sort)
+		if err != nil {
+			return mapProductErr(err)
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fmt.Errorf("variant %d belongs to another product", v.ID)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM product_variant_values WHERE variant_id = ?`, v.ID); err != nil {
+			return err
+		}
+		for _, k := range v.ValueKeys {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR IGNORE INTO product_variant_values (variant_id, value_key) VALUES (?, ?)`, v.ID, k); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// GetProductCategory returns one category with its translations (no product
+// count), or nil, nil when absent.
+func (r *Repository) GetProductCategory(ctx context.Context, id int64) (*ProductCategory, error) {
+	c := ProductCategory{ID: id, Translations: []ProductCategoryTranslation{}}
+	err := r.q.QueryRowContext(ctx, `SELECT sort FROM product_categories WHERE id = ?`, id).Scan(&c.Sort)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT lang_code, slug, name FROM product_category_translations WHERE category_id = ? ORDER BY id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t ProductCategoryTranslation
+		if err := rows.Scan(&t.LangCode, &t.Slug, &t.Name); err != nil {
+			return nil, err
+		}
+		c.Translations = append(c.Translations, t)
+	}
+	return &c, rows.Err()
+}
+
+// ProductIDsInCategory returns the ids of the products linked to the
+// category, ascending.
+func (r *Repository) ProductIDsInCategory(ctx context.Context, id int64) ([]int64, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT product_id FROM product_category_links WHERE category_id = ? ORDER BY product_id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var pid int64
+		if err := rows.Scan(&pid); err != nil {
+			return nil, err
+		}
+		ids = append(ids, pid)
+	}
+	return ids, rows.Err()
+}
+
+// RestoreCategory puts a category back under its id with its translations,
+// and makes its product links exactly productIDs (only products that exist).
+func (r *Repository) RestoreCategory(ctx context.Context, c ProductCategory, productIDs []int64) error {
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO product_categories (id, sort) VALUES (?, ?)
+			ON CONFLICT(id) DO UPDATE SET sort=excluded.sort`, c.ID, c.Sort); err != nil {
+			return err
+		}
+		if err := writeCategoryTranslations(ctx, tx, c.ID, c.Translations); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM product_category_links WHERE category_id = ?`, c.ID); err != nil {
+			return err
+		}
+		for _, pid := range productIDs {
+			if _, err := tx.ExecContext(ctx, `
+				INSERT OR IGNORE INTO product_category_links (product_id, category_id)
+				SELECT id, ? FROM products WHERE id = ?`, c.ID, pid); err != nil {
+				return fmt.Errorf("link product %d: %w", pid, err)
+			}
+		}
+		return nil
+	})
+}

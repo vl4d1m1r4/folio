@@ -259,3 +259,24 @@ func (r *Repository) CalendarInPersonStepUse(ctx context.Context, calendarID int
 		calendarID).Scan(&n)
 	return n > 0, err
 }
+
+// RestoreStaff puts a staff profile back under its id (created_at kept when
+// it exists) and replaces its translations. ErrDuplicate when another
+// profile now has the calendar.
+func (r *Repository) RestoreStaff(ctx context.Context, s Staff) error {
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO staff (id, calendar_id, active, image, sort) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				calendar_id=excluded.calendar_id, active=excluded.active, image=excluded.image,
+				sort=excluded.sort, updated_at=CURRENT_TIMESTAMP`,
+			s.ID, s.CalendarID, boolToInt(s.Active), s.Image, s.Sort); err != nil {
+			return mapStaffErr(err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM staff_translations WHERE staff_id = ?`, s.ID); err != nil {
+			return err
+		}
+		return writeStaffTranslations(ctx, tx, s.ID, s.Translations)
+	})
+}
