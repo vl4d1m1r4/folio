@@ -7,17 +7,14 @@ import {
   CustomStyleSection,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
-import { translatedField, usesTranslations } from "./blockText";
-import type { BuilderMode } from "./blockText";
+import type { SharedFields } from "./blockText";
 import { parseIntrinsicSize } from "./imageSize";
 
 interface ImageInspectorProps {
   config: Record<string, unknown>;
-  translations?: Record<string, Record<string, unknown>>;
-  mode: BuilderMode;
-  activeLang: string;
-  onTransChange: (key: string, value: string) => void;
   onConfigChange: (key: string, value: unknown) => void;
+  /** Alt text: shared by every language unless one overrides it. */
+  shared: SharedFields;
   themeColors?: Record<string, string>;
 }
 
@@ -28,19 +25,11 @@ const numInput =
 
 export function ImageInspector({
   config: c,
-  translations,
-  mode,
-  activeLang,
-  onTransChange,
   onConfigChange,
+  shared,
 }: ImageInspectorProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Alt text is per language in the builders that translate text.
-  const alt =
-    (translatedField({ config: c, translations }, mode, activeLang, "alt") as
-      string | undefined) ?? "";
-  const setAlt = (v: string) =>
-    usesTranslations(mode) ? onTransChange("alt", v) : onConfigChange("alt", v);
+  const alt = shared.view("alt");
 
   return (
     <div>
@@ -84,12 +73,19 @@ export function ImageInspector({
 
         {/* Alt text */}
         <div className="py-3">
-          <p className={sLabel}>Alt Text</p>
+          <p className={sLabel}>
+            Alt Text
+            {alt.hint && (
+              <span className="ml-1 normal-case tracking-normal font-normal">
+                {alt.hint}
+              </span>
+            )}
+          </p>
           <input
             type="text"
-            value={alt}
-            onChange={(e) => setAlt(e.target.value)}
-            placeholder="Describe the image…"
+            value={alt.value}
+            onChange={(e) => shared.onChange("alt", e.target.value)}
+            placeholder={alt.placeholder ?? "Describe the image…"}
             className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
           />
         </div>

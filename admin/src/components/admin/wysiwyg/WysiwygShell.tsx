@@ -38,7 +38,7 @@ import { duplicateInTree, prepareForInsert } from "./blockTree";
 import { useBlockPatterns } from "../../../api/blockPatterns";
 import type { BlockPattern } from "../../../api/types";
 import { buildNavPreset, buildFooterPreset } from "./presets";
-import { usesTranslations } from "./blockText";
+import { setSharedField, usesTranslations } from "./blockText";
 import type { NavSnapshot, ArticleCtx, ProductCtx } from "./iframeRenderer";
 
 /**
@@ -264,6 +264,19 @@ export function WysiwygShell({
     );
   }
 
+  // The site's default language: its edits of links and alt texts change the
+  // value every language shares (see setSharedField).
+  const defaultLang =
+    languages.find((l) => l.default)?.code ?? languages[0]?.code ?? activeLang;
+  const langLabels = Object.fromEntries(languages.map((l) => [l.code, l.label]));
+
+  function updateBlockSharedField(blockId: string, key: string, value: string) {
+    const block = findBlock(anyBlocks(), blockId) as HomeBlock | undefined;
+    if (!block) return;
+    const next = setSharedField(block, mode, activeLang, defaultLang, key, value);
+    commit(patchBlocks(anyBlocks(), blockId, next as Partial<AnyBlock>));
+  }
+
   function updateBlockTranslation(blockId: string, key: string, value: string) {
     if (!usesTranslations(mode)) return;
     const homeBlocks = blocks as HomeBlock[];
@@ -359,8 +372,6 @@ export function WysiwygShell({
 
   // What an insert of this pattern would add (also used by the hover preview).
   function preparePattern(pattern: BlockPattern): AnyBlock {
-    const defaultLang =
-      languages.find((l) => l.default)?.code ?? languages[0]?.code ?? activeLang;
     return prepareForInsert(pattern.block as AnyBlock, {
       targetMode: mode,
       lang: activeLang,
@@ -834,6 +845,9 @@ export function WysiwygShell({
             activeLang={activeLang}
             onConfigChange={updateBlockConfig}
             onTransChange={updateBlockTranslation}
+            onSharedChange={updateBlockSharedField}
+            defaultLang={defaultLang}
+            langLabels={langLabels}
             themeColors={themeColors}
             navSnapshot={navSnapshot?.navLinks as NavLink[] | undefined}
             footerSnapshot={navSnapshot?.footerLinks as NavLink[] | undefined}
