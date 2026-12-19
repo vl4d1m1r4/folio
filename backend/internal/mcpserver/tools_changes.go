@@ -34,7 +34,7 @@ func addChangeTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addTool(s, scopes, "", &mcp.Tool{
 		Name:        "undo_change",
-		Description: "Undo a whole change set of this connection: every entity it touched goes back to its state before the set. Refused (nothing restored) when any of them was changed since. The undo is itself a change set, so it can be undone too.",
+		Description: "Undo a whole change set of this connection: every entity it touched goes back to its state before the set. Refused (nothing restored) when any of them was changed since. The undo is itself a change set, so it can be undone too, unless it deleted a calendar the set had created (a deleted calendar can't be re-created).",
 	}, func(ctx context.Context, in undoIn) (undoOut, error) { return undoChange(ctx, d, in) })
 }
 

@@ -222,6 +222,39 @@ func TestUndoOfUndo(t *testing.T) {
 	}
 }
 
+// An undo that deleted a calendar its set created can't itself be undone:
+// commerce can't re-create the calendar. The undo_change tool description
+// and the booking guide say so.
+func TestUndoOfUndoThatDeletedCalendarIsRefused(t *testing.T) {
+	c, repo, f := newBookingCore(t)
+	p := adminPage(t, c, "about")
+	ctx := agentSet(t, repo, "cs_1")
+	retitlePage(t, c, ctx, p.ID, "Agent")
+	cal, _, err := c.CreateCalendar(ctx, "Ana", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Undo(undoAgent("pat:1"), "cs_1")
+	if err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if f.Calendar(cal.ID) != nil || pageTitle(t, repo, p.ID) != "Page" {
+		t.Fatal("first undo did not delete the calendar and restore the page")
+	}
+
+	_, err = c.Undo(undoAgent("pat:1"), res.UndoChangeSetID)
+	ce := wantConflict(t, err, calendarRef(cal.ID))
+	if !strings.Contains(strings.Join(ce.Reasons, ";"), "can't be re-created") {
+		t.Fatalf("reasons = %v", ce.Reasons)
+	}
+	if got := pageTitle(t, repo, p.ID); got != "Page" {
+		t.Fatalf("page = %q after the refused undo, want it untouched", got)
+	}
+	if undoneBy(t, repo, res.UndoChangeSetID) != "" {
+		t.Fatal("refused undo marked the undo set undone")
+	}
+}
+
 // deleteCalls counts DELETE requests the fake received after the first skip.
 func callsSince(f *commercetest.Fake, skip int) []commercetest.Call {
 	return f.Calls()[skip:]

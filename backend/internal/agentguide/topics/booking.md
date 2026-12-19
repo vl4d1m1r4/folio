@@ -14,7 +14,8 @@ The calendar tools need the `booking` scope; staff and products need
 - **Calendar**: one person's (or room's) schedule, with an IANA time zone:
   `create_calendar({"name": "Dr. Ana Petrova", "time_zone": "Europe/Skopje"})`.
   Calendars can't be deleted with tools; `undo_change()` removes one your set
-  created while nothing uses it.
+  created while nothing uses it. That undo can't itself be undone: a deleted
+  calendar can't be re-created, so create it again instead.
 - **Rules** say when a calendar is open. `set_rules()` replaces the whole list.
   Everything starts closed; at each moment the covering rule with the lowest
   `priority` number (default 10) wins, and its `available` opens or closes the
