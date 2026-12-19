@@ -181,7 +181,8 @@ func checkPageTranslations(ctx context.Context, r *models.Repository, p models.P
 // gives blocks without an id a new one (rewriting that translation's
 // sections). Agents are strict on the blocks they add or change compared
 // with stored (all blocks when stored is nil); everyone else is tolerant,
-// and tolerated issues are logged.
+// and tolerated issues are logged. Issues a block already had in stored are
+// tolerated for everyone, so stored content never blocks a save.
 func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *models.Page, langs []string) error {
 	strict := actor.From(ctx).Strict()
 	p.Translations = slices.Clone(p.Translations)
@@ -197,8 +198,12 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 		}
 		fresh := blocks.AssignIDs(tree)
 		opts := blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: root, Langs: langs, Strict: strict}
-		if strict && stored != nil {
-			opts.StrictIDs = changedBlocks(tree, storedSections(stored, t.LangCode))
+		if stored != nil {
+			prev := storedSections(stored, t.LangCode)
+			if strict {
+				opts.StrictIDs = changedBlocks(tree, prev)
+			}
+			opts.Baseline = c.registry().KnownIssues(prev, opts)
 		}
 		tolerated, err := c.registry().ValidateTree(tree, opts)
 		for _, is := range tolerated {

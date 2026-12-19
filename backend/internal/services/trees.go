@@ -176,23 +176,23 @@ func (c *Core) treeOptions(ctx context.Context, r *models.Repository, ref TreeRe
 	return sectionOptions(ref.Section, langs, strict, nil, nil)
 }
 
-// baseline returns the soft issues each block of prev (the tree before the
-// write) already has, for an agent; nil otherwise. Take it before the op
-// runs, since an op may modify prev in place.
+// baseline returns the issues, hard and soft, each block of prev (the tree
+// before the write) already has (see blocks.ValidateOptions.Baseline). Take
+// it before the op runs, since an op may modify prev in place.
 func (c *Core) baseline(opts blocks.ValidateOptions, prev []blocks.Block) map[string]map[string]bool {
-	if !opts.Strict || len(prev) == 0 {
+	if len(prev) == 0 {
 		return nil
 	}
-	return c.registry().SoftIssues(prev, opts)
+	return c.registry().KnownIssues(prev, opts)
 }
 
 // prepareTree gives blocks without an id a new one and validates the tree.
 // For an agent, the blocks in touched and the new ones are checked strictly;
-// the rest, and every block for the admin, tolerantly. A touched block with
-// an entry in baseline (it existed before the write) is only rejected for
-// soft issues it did not already have, so moving or patching a legacy block
-// does not fail on its pre-existing unknown keys; new blocks are fully
-// strict.
+// the rest, and every block for the admin, tolerantly. A block with an entry
+// in baseline (it existed before the write) is only rejected for issues,
+// hard or soft, it did not already have, so moving or patching a legacy
+// block, or editing next to one, does not fail on what was already stored;
+// new blocks get no such tolerance.
 func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[string]bool, bs []blocks.Block, touched map[string]bool) error {
 	strictIDs := make(map[string]bool, len(touched))
 	for id, t := range touched {
@@ -299,7 +299,7 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 // keeping block ids (the admin's "copy blocks from another language"). The
 // to translation must exist, and a non-empty target is only replaced with
 // overwrite. The copied blocks are stored content, so they are checked
-// tolerantly. It triggers a build.
+// tolerantly, with their own issues as the baseline. It triggers a build.
 func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, overwrite bool) (Tree, WriteResult, error) {
 	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
 	if pageID <= 0 || from == "" || to == "" {
@@ -333,7 +333,8 @@ func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, 
 		if len(cur) > 0 && !overwrite {
 			return Conflict(fmt.Sprintf("page %d already has %d blocks in %s; pass overwrite=true to replace them", pageID, len(cur), to))
 		}
-		if err := c.prepareTree(c.treeOptions(ctx, w.Repo, ref), nil, src, map[string]bool{}); err != nil {
+		opts := c.treeOptions(ctx, w.Repo, ref)
+		if err := c.prepareTree(opts, c.baseline(opts, src), src, map[string]bool{}); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, src); err != nil {

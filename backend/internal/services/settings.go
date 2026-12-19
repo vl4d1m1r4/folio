@@ -404,15 +404,16 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 	}
 	fresh := blocks.AssignIDs(tree)
 	strict := actor.From(ctx).Strict()
+	var prev []blocks.Block
+	if !isEmptyJSON(stored) {
+		_ = json.Unmarshal(stored, &prev) // an unreadable stored tree counts as empty
+	}
 	var strictIDs map[string]bool
 	if strict {
-		var prev []blocks.Block
-		if !isEmptyJSON(stored) {
-			_ = json.Unmarshal(stored, &prev) // an unreadable stored tree counts as empty
-		}
 		strictIDs = changedBlocks(tree, prev)
 	}
-	if err := c.validateSections(key, tree, langs, strict, strictIDs, nil); err != nil {
+	baseline := c.registry().KnownIssues(prev, sectionOptions(key, langs, false, nil, nil))
+	if err := c.validateSections(key, tree, langs, strict, strictIDs, baseline); err != nil {
 		return nil, err
 	}
 	if len(fresh) == 0 {
@@ -422,8 +423,9 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 }
 
 // validateSections checks a section tree; with strict, only the blocks in
-// strictIDs are checked strictly (all of them when strictIDs is nil), and
-// only for soft issues not in their baseline (see blocks.ValidateOptions).
+// strictIDs are checked strictly (all of them when strictIDs is nil); every
+// block is rejected only for issues not in its baseline (see
+// blocks.ValidateOptions).
 func (c *Core) validateSections(key string, tree []blocks.Block, langs []string, strict bool, strictIDs map[string]bool, baseline map[string]map[string]bool) error {
 	tolerated, err := c.registry().ValidateTree(tree, sectionOptions(key, langs, strict, strictIDs, baseline))
 	logTolerated(tolerated)
@@ -462,7 +464,8 @@ func encodeValue(v any) (json.RawMessage, error) {
 // checkBlockPatterns validates each pattern's block in the pattern's mode.
 // Agents are strict on the patterns that are new or changed compared with
 // stored (by id); the other patterns, and every pattern for the admin, are
-// checked tolerantly.
+// checked tolerantly. Issues a pattern's blocks already had in stored are
+// tolerated for everyone.
 func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessage, langs []string) (json.RawMessage, error) {
 	if isEmptyJSON(val) {
 		return val, nil
@@ -473,13 +476,26 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 	}
 	strict := actor.From(ctx).Strict()
 	prev := map[string]string{}
-	if strict && !isEmptyJSON(stored) {
+	baseline := map[string]map[string]bool{}
+	if !isEmptyJSON(stored) {
 		var old []map[string]json.RawMessage
 		if json.Unmarshal(stored, &old) == nil {
 			for _, p := range old {
-				var id string
+				var id, mode string
 				_ = json.Unmarshal(p["id"], &id)
+				_ = json.Unmarshal(p["mode"], &mode)
 				prev[id] = patternSignature(p)
+				var b blocks.Block
+				if raw, ok := p["block"]; ok && json.Unmarshal(raw, &b) == nil {
+					for k, issues := range c.registry().KnownIssues([]blocks.Block{b}, blocks.ValidateOptions{Mode: patternModes[mode], Langs: langs}) {
+						if baseline[k] == nil {
+							baseline[k] = map[string]bool{}
+						}
+						for is := range issues {
+							baseline[k][is] = true
+						}
+					}
+				}
 			}
 		}
 	}
@@ -531,7 +547,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 		fresh := blocks.AssignIDs(tree)
 		// ValidateTree names the lone block block[0]; report it as block.
 		tolerated, err := c.registry().ValidateTree(tree, blocks.ValidateOptions{
-			Mode: m, RootPath: path + ".block", Langs: langs, Strict: pStrict,
+			Mode: m, RootPath: path + ".block", Langs: langs, Strict: pStrict, Baseline: baseline,
 		})
 		logTolerated(renameRoot(tolerated, path+".block[0]", path+".block"))
 		if err != nil {

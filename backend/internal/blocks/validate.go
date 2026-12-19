@@ -47,32 +47,39 @@ type ValidateOptions struct {
 	// StrictIDs limits Strict to these block ids. nil with Strict checks
 	// every block strictly; an empty non-nil map checks none strictly.
 	StrictIDs map[string]bool
-	// Baseline holds, per block id, the soft issues the block already had
-	// before this write (from SoftIssues). A strict block is rejected only
-	// for soft issues not in its baseline; the others are tolerated. A block
-	// without an entry (a new one) is fully strict.
+	// Baseline holds, per block (BlockKey: id and type), the issues, hard and
+	// soft, the block already had before this write (from KnownIssues). An
+	// issue in a block's baseline is tolerated; the block is rejected only for
+	// issues it did not already have (hard ones always, soft ones when it is
+	// strict). A block without an entry (a new one) gets no such tolerance.
 	Baseline map[string]map[string]bool
 }
 
+// BlockKey identifies a block in a Baseline: its id and its type, so a
+// block whose id is reused with another type does not inherit the old
+// block's issues.
+func BlockKey(b *Block) string { return b.ID + "\x00" + b.Type }
+
 // ValidateTree checks a tree against the schemas.
 //
-// Always rejected: unknown block types, schema errors (wrong value types, bad
-// enums, missing envelope keys) and translation values of the wrong type.
-// Rejected for strict blocks and returned as tolerated otherwise: unknown
-// config or envelope keys, translation keys that are not x-translatable,
-// unknown languages, translations in a page tree, a type outside its x-modes
-// or in ExcludeTypes, children the parent's x-children does not allow, and
-// duplicate ids.
+// Hard issues, rejected unless in the block's baseline: unknown block types,
+// schema errors (wrong value types, bad enums, missing envelope keys) and
+// translation values of the wrong type. Soft issues, rejected for strict
+// blocks unless in the block's baseline and returned as tolerated otherwise:
+// unknown config or envelope keys, translation keys that are not
+// x-translatable, unknown languages, translations in a page tree, a type
+// outside its x-modes or in ExcludeTypes, children the parent's x-children
+// does not allow, and duplicate ids.
 func (r *Registry) ValidateTree(blocks []Block, o ValidateOptions) (tolerated []Issue, err error) {
 	v := &treeValidator{r: r, o: o, ids: map[string]int{}, seen: map[string]bool{}}
 	return v.run(blocks)
 }
 
-// SoftIssues returns, per block id, the soft issues (the ones only strict
-// blocks are rejected for) each block of the tree has, checked with o
-// without strictness. Pass it as ValidateOptions.Baseline when validating
-// an edited version of the tree.
-func (r *Registry) SoftIssues(blocks []Block, o ValidateOptions) map[string]map[string]bool {
+// KnownIssues returns, per block (BlockKey), every issue, hard or soft, each
+// block of the tree has, checked with o without strictness. Pass it as
+// ValidateOptions.Baseline when validating an edited version of the tree,
+// so issues the stored tree already had do not fail the write.
+func (r *Registry) KnownIssues(blocks []Block, o ValidateOptions) map[string]map[string]bool {
 	o.Strict, o.StrictIDs, o.Baseline = false, nil, nil
 	v := &treeValidator{r: r, o: o, ids: map[string]int{}, seen: map[string]bool{}, record: map[string]map[string]bool{}}
 	_, _ = v.run(blocks)
@@ -100,7 +107,7 @@ type treeValidator struct {
 	seen      map[string]bool
 	rejected  []Issue
 	tolerated []Issue
-	// record, when set, collects every soft issue per block id.
+	// record, when set, collects every issue per block (BlockKey).
 	record map[string]map[string]bool
 }
 
@@ -108,25 +115,44 @@ func (v *treeValidator) isStrict(b *Block) bool {
 	return v.o.Strict && (v.o.StrictIDs == nil || v.o.StrictIDs[b.ID])
 }
 
-func (v *treeValidator) hard(is ...Issue) { v.rejected = append(v.rejected, is...) }
+// hard records issues of block b (at path p): tolerated when in b's
+// baseline, rejected otherwise.
+func (v *treeValidator) hard(b *Block, p string, is ...Issue) {
+	for _, i := range is {
+		if v.known(b, p, i) {
+			v.tolerated = append(v.tolerated, i)
+		} else {
+			v.rejected = append(v.rejected, i)
+		}
+	}
+}
 
 // soft records issues of block b (at path p): rejected when b is strict and
 // the issue is not in b's baseline, tolerated otherwise.
 func (v *treeValidator) soft(b *Block, p string, strict bool, is ...Issue) {
 	for _, i := range is {
-		key := baselineKey(p, i)
-		if v.record != nil && b.ID != "" {
-			if v.record[b.ID] == nil {
-				v.record[b.ID] = map[string]bool{}
-			}
-			v.record[b.ID][key] = true
-		}
-		if strict && !v.o.Baseline[b.ID][key] {
+		if known := v.known(b, p, i); strict && !known {
 			v.rejected = append(v.rejected, i)
 		} else {
 			v.tolerated = append(v.tolerated, i)
 		}
 	}
+}
+
+// known records issue i of block b (at path p) when recording, and reports
+// whether it is in b's baseline.
+func (v *treeValidator) known(b *Block, p string, i Issue) bool {
+	if b.ID == "" {
+		return false
+	}
+	bk, key := BlockKey(b), baselineKey(p, i)
+	if v.record != nil {
+		if v.record[bk] == nil {
+			v.record[bk] = map[string]bool{}
+		}
+		v.record[bk][key] = true
+	}
+	return v.o.Baseline[bk][key]
 }
 
 // baselineKey identifies an issue of the block at p independently of where
@@ -150,7 +176,7 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 
 		e, known := v.r.types[b.Type]
 		if !known {
-			v.hard(Issue{p + ".type", fmt.Sprintf("unknown block type %q", b.Type)})
+			v.hard(b, p, Issue{p + ".type", fmt.Sprintf("unknown block type %q", b.Type)})
 		} else {
 			v.checkPlacement(b, e, p, parent, strict)
 			v.checkSchema(b, e, p, strict)
@@ -185,11 +211,11 @@ func (v *treeValidator) checkPlacement(b *Block, e *typeEntry, p string, parent 
 func (v *treeValidator) checkSchema(b *Block, e *typeEntry, p string, strict bool) {
 	inst, err := instanceOf(b)
 	if err != nil {
-		v.hard(Issue{p, err.Error()})
+		v.hard(b, p, Issue{p, err.Error()})
 		return
 	}
 	if hard := schemaIssues(e.tolerant.Validate(inst), inst, p); len(hard) > 0 {
-		v.hard(hard...)
+		v.hard(b, p, hard...)
 		return
 	}
 	var unknown []Issue
@@ -237,10 +263,10 @@ func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, stri
 			}
 			inst, err := toInstance(fields[k])
 			if err != nil {
-				v.hard(Issue{fp, err.Error()})
+				v.hard(b, p, Issue{fp, err.Error()})
 				continue
 			}
-			v.hard(schemaIssues(s.Validate(inst), inst, fp)...)
+			v.hard(b, p, schemaIssues(s.Validate(inst), inst, fp)...)
 		}
 	}
 }

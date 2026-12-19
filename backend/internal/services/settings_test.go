@@ -275,11 +275,15 @@ func TestPatchSectionsStrictOnlyOnChangedBlocks(t *testing.T) {
 	if err := json.Unmarshal(got, &tree); err != nil || len(tree) != 2 || tree[1].ID == "" {
 		t.Fatalf("tree %s: %v", got, err)
 	}
-	// Adding an unknown key to a block makes it strict.
+	// A changed block is strict, but only on issues it did not already have.
+	if _, _, err = c.SetSetting(agentCtx(""), "home_sections", json.RawMessage(
+		`[{"id":"old","type":"text","visible":true,"order":0,"config":{"legacyKey":2}}]`)); err != nil {
+		t.Fatalf("changing the legacy value: %v", err)
+	}
 	_, _, err = c.SetSetting(agentCtx(""), "home_sections", json.RawMessage(
-		`[{"id":"old","type":"text","visible":true,"order":0,"config":{"legacyKey":2}}]`))
+		`[{"id":"old","type":"text","visible":true,"order":0,"config":{"legacyKey":2,"otherKey":1}}]`))
 	se := wantStatus(t, err, 422)
-	if se.Error() != "home_sections[0].config.legacyKey: unknown key" {
+	if se.Error() != "home_sections[0].config.otherKey: unknown key" {
 		t.Fatalf("message %q", se.Error())
 	}
 	// product_card does not take a booking block.

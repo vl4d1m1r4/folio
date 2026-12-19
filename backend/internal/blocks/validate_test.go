@@ -271,8 +271,8 @@ func TestValidateBaselineToleratesOnlyOldSoftIssues(t *testing.T) {
 	r := Default()
 	prev := []Block{{ID: "a", Type: "text", Visible: true, Config: map[string]any{"tag": "p", "legacyKey": 1}}}
 	opts := ValidateOptions{Mode: ModeHome, Strict: true, StrictIDs: map[string]bool{"a": true}}
-	base := r.SoftIssues(prev, opts)
-	if !base["a"][".config.legacyKey\x00unknown key"] {
+	base := r.KnownIssues(prev, opts)
+	if !base["a\x00text"][".config.legacyKey\x00unknown key"] {
 		t.Fatalf("baseline = %v", base)
 	}
 	opts.Baseline = base
@@ -292,5 +292,51 @@ func TestValidateBaselineToleratesOnlyOldSoftIssues(t *testing.T) {
 	opts.Baseline = nil
 	if _, err := r.ValidateTree(prev, opts); err == nil {
 		t.Fatal("new block with an unknown key accepted")
+	}
+}
+
+func TestValidateBaselineToleratesOnlyOldHardIssues(t *testing.T) {
+	r := testRegistry(t)
+	prev := parseBlocks(t, `[{"id":"a","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9","fontSize":"big"}},
+		{"id":"u","type":"gone-type","visible":true,"order":1,"config":{}}]`)
+	base := r.KnownIssues(prev, ValidateOptions{Mode: ModeHome})
+	for _, strict := range []bool{false, true} {
+		opts := ValidateOptions{Mode: ModeHome, Strict: strict, Baseline: base}
+		// Unchanged, or edited elsewhere in the block: the old issues are tolerated.
+		edited := parseBlocks(t, `[{"id":"a","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9","fontSize":"big","content":"x"}},
+			{"id":"u","type":"gone-type","visible":true,"order":1,"config":{}}]`)
+		if _, err := r.ValidateTree(edited, opts); err != nil {
+			t.Fatalf("strict=%v: old hard issues rejected: %v", strict, err)
+		}
+		// A new bad value in the same block is rejected, the old ones are not reported.
+		bad := parseBlocks(t, `[{"id":"a","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9","fontSize":"big","align":"middle"}}]`)
+		_, err := r.ValidateTree(bad, opts)
+		if err == nil || !strings.Contains(err.Error(), "sections[0].config.align") || strings.Contains(err.Error(), "tag") {
+			t.Fatalf("strict=%v: err = %v", strict, err)
+		}
+		// A new block, or an id reused with another type, gets no tolerance.
+		for _, tree := range []string{
+			`[{"id":"n","type":"demo-text","visible":true,"order":0,"config":{"tag":"h9"}}]`,
+			`[{"id":"a","type":"demo-box","visible":true,"order":0,"config":{"gapX":-1}}]`,
+			`[{"id":"n","type":"gone-type","visible":true,"order":0,"config":{}}]`,
+		} {
+			if _, err := r.ValidateTree(parseBlocks(t, tree), opts); err == nil {
+				t.Errorf("strict=%v: %s accepted", strict, tree)
+			}
+		}
+	}
+}
+
+// M1: a reused id with another type does not inherit the soft baseline.
+func TestValidateBaselineKeyedByType(t *testing.T) {
+	r := testRegistry(t)
+	prev := parseBlocks(t, `[{"id":"a","type":"demo-text","visible":true,"order":0,"config":{"legacyKey":1}}]`)
+	opts := ValidateOptions{Mode: ModeHome, Strict: true, Baseline: r.KnownIssues(prev, ValidateOptions{Mode: ModeHome})}
+	if _, err := r.ValidateTree(prev, opts); err != nil {
+		t.Fatalf("same block rejected: %v", err)
+	}
+	other := parseBlocks(t, `[{"id":"a","type":"demo-box","visible":true,"order":0,"config":{"legacyKey":1}}]`)
+	if _, err := r.ValidateTree(other, opts); err == nil || !strings.Contains(err.Error(), "legacyKey: unknown key") {
+		t.Fatalf("err = %v", err)
 	}
 }
