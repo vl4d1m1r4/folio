@@ -164,6 +164,8 @@ func newServer(d Deps, scopes actor.ScopeSet) *mcp.Server {
 	addDiscoveryTools(s, d, scopes)
 	addChangeTools(s, d, scopes)
 	addBuildTools(s, d, scopes)
+	addContentTools(s, d, scopes)
+	addTreeTools(s, d, scopes)
 	return s
 }
 

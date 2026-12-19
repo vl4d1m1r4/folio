@@ -702,61 +702,11 @@ func siteURL(raw json.RawMessage) string {
 }
 
 // EditSectionTree runs edit on the stored tree of a section setting and
-// stores the result, in one transaction. Blocks without an id get one. For an
-// agent, the blocks edit reports as touched, and new blocks, are checked
-// strictly; the rest tolerantly. It triggers a build.
+// stores the result: EditTree on {section: key}.
 func (c *Core) EditSectionTree(ctx context.Context, key string, edit func([]blocks.Block) ([]blocks.Block, map[string]bool, error)) ([]blocks.Block, WriteResult, error) {
-	if _, ok := SectionModes[key]; !ok {
-		return nil, WriteResult{}, Invalid(fmt.Sprintf("%q is not a section tree", key))
-	}
-	var out []blocks.Block
-	res, err := c.write(ctx, func(w *Writer) error {
-		stored, err := storedSetting(ctx, w.Repo, key)
-		if err != nil {
-			return err
-		}
-		var tree []blocks.Block
-		if !isEmptyJSON(stored) {
-			if err := json.Unmarshal(stored, &tree); err != nil {
-				return Invalid(fmt.Sprintf("stored %s: %v", key, err))
-			}
-		}
-		next, touched, err := edit(tree)
-		if err != nil {
-			if _, ok := AsError(err); ok {
-				return err
-			}
-			return Invalid(err.Error())
-		}
-		if next == nil {
-			next = []blocks.Block{}
-		}
-		strictIDs := make(map[string]bool, len(touched))
-		for id, t := range touched {
-			strictIDs[id] = t
-		}
-		for _, id := range blocks.AssignIDs(next) {
-			strictIDs[id] = true
-		}
-		if err := c.validateSections(key, next, languageCodes(ctx, w.Repo), actor.From(ctx).Strict(), strictIDs); err != nil {
-			return err
-		}
-		val, err := encodeValue(next)
-		if err != nil {
-			return err
-		}
-		if err := w.Track(settingRef(key)); err != nil {
-			return err
-		}
-		if err := w.Repo.SetSetting(ctx, key, string(val)); err != nil {
-			return internalError("failed to save setting: "+key, err)
-		}
-		out = next
-		return nil
-	})
+	tree, res, err := c.EditTree(ctx, TreeRef{Section: key}, edit)
 	if err != nil {
 		return nil, WriteResult{}, err
 	}
-	c.startBuild(ctx, &res, true)
-	return out, res, nil
+	return tree.Blocks, res, nil
 }

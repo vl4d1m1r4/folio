@@ -3,9 +3,11 @@ package mcpserver
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"log"
 	"net/http"
@@ -42,6 +44,7 @@ func TestMain(m *testing.M) {
 type testEnv struct {
 	t     *testing.T
 	repo  *models.Repository
+	db    *sql.DB
 	uid   int64
 	deps  Deps
 	srv   *httptest.Server
@@ -82,7 +85,12 @@ func newEnv(t *testing.T, rate float64, burst int, extra func(s *mcp.Server, gra
 	t.Cleanup(func() { close(fr.release) })
 	mgr := builds.NewManager(fr.run, 50)
 	reg := blocks.Default()
-	core := services.NewCore(services.CoreConfig{Repo: repo, Blocks: reg, Builds: mgr})
+	core := services.NewCore(services.CoreConfig{Repo: repo, Blocks: reg, Builds: mgr, UploadDir: t.TempDir(),
+		MediaOptimize: func(data []byte, dstPath string, _, _ int, _ bool) error { return os.WriteFile(dstPath, data, 0o644) },
+		MediaWebP: func(_ image.Image, dstPath string, _ int) error {
+			return os.WriteFile(dstPath, []byte("RIFF\x00\x00\x00\x00WEBP"), 0o644)
+		},
+	})
 	d := Deps{Core: core, Repo: repo, Blocks: reg, Builds: mgr, Guide: agentguide.New(reg),
 		Version: "test", RatePerSec: rate, Burst: burst}
 	h := newHandler(d, func(scopes actor.ScopeSet) *mcp.Server {
@@ -94,7 +102,7 @@ func newEnv(t *testing.T, rate float64, burst int, extra func(s *mcp.Server, gra
 	})
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &testEnv{t: t, repo: repo, uid: uid, deps: d, srv: srv, build: fr}
+	return &testEnv{t: t, repo: repo, db: conn, uid: uid, deps: d, srv: srv, build: fr}
 }
 
 func (e *testEnv) pat(scopes string) (string, int64) {

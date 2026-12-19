@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"folio/internal/actor"
 	"folio/internal/blocks"
@@ -360,4 +361,90 @@ func (c *Core) DeletePage(ctx context.Context, id int64) (WriteResult, error) {
 	}
 	c.startBuild(ctx, &res, true)
 	return res, nil
+}
+
+// PageMeta is one language's metadata for UpdatePageMeta; a nil field keeps
+// the stored value.
+type PageMeta struct {
+	Lang            string
+	Slug            *string
+	Title           *string
+	MetaTitle       *string
+	MetaDescription *string
+}
+
+// UpdatePageMeta merges metas over the page's translations (adding a
+// translation that needs a slug and title) and sets is_published when
+// given, in one transaction. Block trees are not touched, so no block is
+// checked strictly. updated_at moves on as with UpdatePage, and the site
+// rebuilds.
+func (c *Core) UpdatePageMeta(ctx context.Context, id int64, isPublished *bool, metas []PageMeta) (*models.Page, WriteResult, error) {
+	if isPublished == nil && len(metas) == 0 {
+		return nil, WriteResult{}, Invalid("nothing to change: give is_published or translations")
+	}
+	defaultLang, langs := c.DefaultLang(ctx), c.Languages(ctx)
+	seen := map[string]bool{}
+	for _, m := range metas {
+		if !slices.Contains(langs, m.Lang) {
+			return nil, WriteResult{}, Invalid(fmt.Sprintf("unknown language %q (site languages: %s)", m.Lang, strings.Join(langs, ", ")))
+		}
+		if seen[m.Lang] {
+			return nil, WriteResult{}, Invalid(fmt.Sprintf("language %q is given twice", m.Lang))
+		}
+		seen[m.Lang] = true
+	}
+	var updated *models.Page
+	res, err := c.write(ctx, func(w *Writer) error {
+		existing, err := loadPage(ctx, w.Repo, id)
+		if err != nil {
+			return err
+		}
+		p := models.Page{ID: id, IsPublished: existing.IsPublished}
+		if isPublished != nil {
+			p.IsPublished = *isPublished
+		}
+		for _, m := range metas {
+			t := models.PageTranslation{PageID: id, LangCode: m.Lang}
+			cur := pageTranslation(existing, m.Lang)
+			if cur != nil {
+				t = *cur
+			} else if m.Slug == nil || m.Title == nil {
+				return Invalid(fmt.Sprintf("page %d has no %s translation yet: give its slug and title", id, m.Lang))
+			}
+			for _, f := range []struct {
+				dst *string
+				src *string
+			}{{&t.Slug, m.Slug}, {&t.Title, m.Title}, {&t.MetaTitle, m.MetaTitle}, {&t.MetaDescription, m.MetaDescription}} {
+				if f.src != nil {
+					*f.dst = strings.TrimSpace(*f.src)
+				}
+			}
+			if t.Slug == "" || t.Title == "" {
+				return Invalid(fmt.Sprintf("translation %q requires slug and title", m.Lang))
+			}
+			p.Translations = append(p.Translations, t)
+		}
+		if err := checkPageTranslations(ctx, w.Repo, p, defaultLang); err != nil {
+			return err
+		}
+		if err := w.Track(pageRef(id)); err != nil {
+			return err
+		}
+		if err := w.Repo.UpdatePage(ctx, p, sqliteTime(existing)); err != nil {
+			if errors.Is(err, models.ErrStaleWrite) {
+				return Conflict(StaleWriteMessage)
+			}
+			return internalError("failed to update page", err)
+		}
+		updated, err = w.Repo.GetPageByID(ctx, id)
+		if err != nil {
+			return internalError("failed to load page", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, WriteResult{}, err
+	}
+	c.startBuild(ctx, &res, true)
+	return updated, res, nil
 }
