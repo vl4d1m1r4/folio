@@ -3,6 +3,7 @@ package blocks
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 )
 
@@ -54,7 +55,8 @@ func (b *Block) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
-	*b = Block{}
+	// The site and admin treat a missing "visible" as visible.
+	*b = Block{Visible: true}
 	for k, v := range raw {
 		var err error
 		switch k {
@@ -68,8 +70,12 @@ func (b *Block) UnmarshalJSON(data []byte) error {
 			err = json.Unmarshal(v, &b.Visible)
 		case "order":
 			var f float64
-			err = json.Unmarshal(v, &f)
-			b.Order = int(f)
+			if err = json.Unmarshal(v, &f); err == nil {
+				if f != math.Trunc(f) || math.Abs(f) > math.MaxInt32 {
+					err = fmt.Errorf("must be an integer, got %s", v)
+				}
+				b.Order = int(f)
+			}
 		case "config":
 			err = json.Unmarshal(v, &b.Config)
 		case "translations":
@@ -92,6 +98,9 @@ func (b *Block) UnmarshalJSON(data []byte) error {
 // Find returns the block with the given id, its parent's id ("" at the root)
 // and its index among its siblings. The pointer points into blocks.
 func Find(blocks []Block, id string) (b *Block, parentID string, index int, ok bool) {
+	if id == "" {
+		return nil, "", 0, false
+	}
 	for i := range blocks {
 		if blocks[i].ID == id {
 			return &blocks[i], "", i, true
@@ -227,6 +236,9 @@ func mergePatch(target, patch any) any {
 
 // locate finds block id and returns the sibling list holding it.
 func locate(list *[]Block, id string) (*[]Block, int, bool) {
+	if id == "" {
+		return nil, 0, false
+	}
 	for i := range *list {
 		if (*list)[i].ID == id {
 			return list, i, true

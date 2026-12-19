@@ -171,3 +171,16 @@ func TestAssignAndDuplicateIDs(t *testing.T) {
 		t.Fatalf("DuplicateIDs = %v", got)
 	}
 }
+
+func TestEmptyIDNeverMatches(t *testing.T) {
+	tree := []Block{{Type: "demo-text", Config: map[string]any{}}}
+	if _, _, _, ok := Find(tree, ""); ok {
+		t.Fatal("Find(\"\") must not match a block without an id")
+	}
+	if _, _, err := Delete(tree, ""); err == nil {
+		t.Fatal("Delete(\"\") must fail")
+	}
+	if _, err := Update(tree, "", map[string]any{"a": 1}, nil); err == nil {
+		t.Fatal("Update(\"\") must fail")
+	}
+}

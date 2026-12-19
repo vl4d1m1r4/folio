@@ -99,3 +99,32 @@ func TestBlockRoundTripKeepsExtra(t *testing.T) {
 		t.Fatalf("round trip lost fields: %s", out)
 	}
 }
+
+func TestBlockMissingVisibleStaysVisible(t *testing.T) {
+	var b Block
+	if err := json.Unmarshal([]byte(`{"id":"a","type":"demo-text","config":{}}`), &b); err != nil {
+		t.Fatal(err)
+	}
+	if !b.Visible {
+		t.Fatal("a block without visible must decode as visible")
+	}
+	out, _ := json.Marshal(b)
+	var m map[string]any
+	_ = json.Unmarshal(out, &m)
+	if m["visible"] != true {
+		t.Fatalf("round trip wrote %s", out)
+	}
+	if err := json.Unmarshal([]byte(`{"id":"a","type":"demo-text","visible":false,"config":{}}`), &b); err != nil || b.Visible {
+		t.Fatalf("explicit false must stay false: %+v %v", b, err)
+	}
+}
+
+func TestBlockFloatOrderRejected(t *testing.T) {
+	var b Block
+	if err := json.Unmarshal([]byte(`{"id":"a","type":"demo-text","order":1.5,"config":{}}`), &b); err == nil {
+		t.Fatal("a fractional order must be rejected")
+	}
+	if err := json.Unmarshal([]byte(`{"id":"a","type":"demo-text","order":2.0,"config":{}}`), &b); err != nil || b.Order != 2 {
+		t.Fatalf("order 2.0: %+v %v", b, err)
+	}
+}
