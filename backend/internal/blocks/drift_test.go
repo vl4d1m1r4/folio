@@ -15,16 +15,6 @@ import (
 	"testing"
 )
 
-// pendingSchemas lists the block types whose schema file has not been written
-// yet. Tasks 4–8 remove a family from here as they add its schemas; the set
-// must end up empty.
-var pendingSchemas = map[string]bool{
-	"product-grid": true, "product-card": true, "product-image": true,
-	"product-title": true, "product-price": true, "product-excerpt": true, "product-category": true,
-	"product-sku": true, "product-duration": true, "product-gallery": true, "product-description": true,
-	"product-buy": true, "booking": true,
-}
-
 // paletteOnlyTypes are BlockType members that expand into trees when dropped
 // and are never stored, so they have no partial and no schema.
 var paletteOnlyTypes = map[string]bool{"preset-nav": true, "preset-footer": true}
@@ -154,19 +144,6 @@ func TestDriftTypesMatch(t *testing.T) {
 	site := sitePartialTypes(t)
 	files := schemaFileTypes(t)
 
-	for typ := range files {
-		if pendingSchemas[typ] {
-			t.Errorf("%s has a schema file; remove it from pendingSchemas", typ)
-		}
-	}
-	schemas := map[string]bool{}
-	for typ := range files {
-		schemas[typ] = true
-	}
-	for typ := range pendingSchemas {
-		schemas[typ] = true
-	}
-
 	check := func(aName string, a map[string]bool, bName string, b map[string]bool) {
 		if miss := missingFrom(a, b); len(miss) > 0 {
 			t.Errorf("in %s but not in %s: %v", aName, bName, miss)
@@ -174,8 +151,8 @@ func TestDriftTypesMatch(t *testing.T) {
 	}
 	check("admin BlockType", admin, "site partials", site)
 	check("site partials", site, "admin BlockType", admin)
-	check("admin BlockType", admin, "schemas (+pendingSchemas)", schemas)
-	check("schemas (+pendingSchemas)", schemas, "admin BlockType", admin)
+	check("admin BlockType", admin, "schemas", files)
+	check("schemas", files, "admin BlockType", admin)
 
 	// The embedded registry must load exactly the schema files.
 	got := map[string]bool{}
@@ -274,9 +251,6 @@ func TestDriftDefaultsCovered(t *testing.T) {
 			t.Errorf("%s (for %s) no longer exists in blockShared.tsx", name, typ)
 			continue
 		}
-		if pendingSchemas[typ] {
-			continue
-		}
 		e, ok := r.types[typ]
 		if !ok {
 			t.Errorf("%s: no schema", typ)
@@ -291,6 +265,17 @@ func TestDriftDefaultsCovered(t *testing.T) {
 		sort.Strings(missing)
 		if len(missing) > 0 {
 			t.Errorf("%s: %s sets config keys the schema lacks: %v", typ, name, missing)
+		}
+	}
+}
+
+// TestDriftNoPending closes the guard: every block type the admin can store
+// has a schema, with no pending list to hide behind.
+func TestDriftNoPending(t *testing.T) {
+	r := Default()
+	for typ := range adminBlockTypes(t) {
+		if _, ok := r.types[typ]; !ok {
+			t.Errorf("%s has no schema", typ)
 		}
 	}
 }

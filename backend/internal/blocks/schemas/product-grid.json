@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-grid",
+  "x-label": "Product grid",
+  "x-purpose": "A responsive grid of shop products with a custom card design: it picks the products (latest, featured or one category, up to max_count) and repeats its single Product card child once per product, in grid_cols columns, with an optional \"View all\" link to the product list (or the category page). Renders a \"no products found\" message when none match. The card child is the design: arrange Product image, title, price, excerpt (and Containers, Text, Buttons) inside it. A new grid from the admin comes with a ready card (image, title, price). Product catalog only: the palette offers it only when the catalog is enabled.",
+  "x-use-when": [
+    "A list of products with your own card design, on the home page, a page or the product layout",
+    "Showing the products of one category, or only featured ones"
+  ],
+  "x-avoid-when": [
+    "One specific product: use a standalone Product card with productId",
+    "More than one card child: only the first visible Product card child is used as the template",
+    "Do not put anything but one Product card in it"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": true,
+    "types": [
+      "product-card"
+    ],
+    "x-note": "Exactly one Product card, the template repeated for every product."
+  },
+  "x-example": {
+    "id": "product-grid-1766000800030-g1r2d",
+    "type": "product-grid",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "source": "latest",
+      "max_count": 3,
+      "grid_cols": 3,
+      "gap": 6,
+      "show_view_all": true,
+      "padding_top": 10,
+      "padding_bottom": 10
+    },
+    "children": [
+      {
+        "id": "product-card-1766000800031-c1r2d",
+        "type": "product-card",
+        "visible": true,
+        "order": 0,
+        "config": {
+          "direction": "col",
+          "gapY": 2,
+          "borderRadius": 8
+        },
+        "children": [
+          {
+            "id": "product-image-1766000800032-i1m2g",
+            "type": "product-image",
+            "visible": true,
+            "order": 0,
+            "config": {
+              "aspectRatio": "1/1"
+            }
+          },
+          {
+            "id": "product-title-1766000800033-t1t2l",
+            "type": "product-title",
+            "visible": true,
+            "order": 1,
+            "config": {}
+          },
+          {
+            "id": "product-price-1766000800034-p1r2c",
+            "type": "product-price",
+            "visible": true,
+            "order": 2,
+            "config": {}
+          }
+        ]
+      }
+    ]
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "latest",
+            "featured",
+            "category"
+          ],
+          "default": "latest",
+          "description": "Which products of the current language: latest (newest first), featured (those marked featured) or category (those in the category category_id)."
+        },
+        "category_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "description": "The category to show when source is category: its id (the admin's picker sets it; an id, because slugs differ per language). null with source category shows all latest products. Ignored for other sources."
+        },
+        "category_slug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Legacy category binding by slug, kept by older layouts and used only when category_id is empty. Prefer category_id; the admin clears it when a category is picked."
+        },
+        "max_count": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 6,
+          "description": "Maximum number of cards (the admin offers 1-24 but does not enforce it; use 1-24). The admin writes 0 for an emptied field, which the site treats as 6; null also falls back to 6."
+        },
+        "grid_cols": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "default": 3,
+          "description": "Columns on wide screens (one column on phones). The admin offers 1-4 as buttons."
+        },
+        "gap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 6,
+          "description": "Gap between cards, a Tailwind spacing step (1 = 4px, so 6 = 24px; the admin offers 0-16 but does not enforce it; use 0-16, other steps may be missing from the built CSS). The admin writes 0 for an emptied field, which the site treats as 6."
+        },
+        "show_view_all": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a \"View all\" link above the grid to the product list (or the category page for source category)."
+        },
+        "padding_top": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 10,
+          "description": "Space above the grid, a Tailwind spacing step (1 = 4px; the admin offers 0-32 but does not enforce it; use 0-32). null falls back to 10."
+        },
+        "padding_bottom": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 10,
+          "description": "Space below the grid, a Tailwind spacing step (1 = 4px; the admin offers 0-32 but does not enforce it; use 0-32). null falls back to 10."
+        },
+        "elementId": {
+          "$ref": "folio:common#/$defs/elementId"
+        },
+        "customClass": {
+          "$ref": "folio:common#/$defs/customClass"
+        }
+      }
+    }
+  }
+}

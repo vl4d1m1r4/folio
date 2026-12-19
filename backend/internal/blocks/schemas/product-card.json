@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-card",
+  "x-label": "Product card",
+  "x-purpose": "The card template of a Product grid, or a standalone card for one chosen product. It is a Container (same layout and style settings, rendered by the same code, default direction col) whose children read the product in scope: Product image, title, price, excerpt, category, SKU and duration, and also any plain block (Text, Button, nested Container). Inside a Product grid it is the single template repeated once per product; outside a grid, set productId to show that product. The same card design is also the one used for the shop's product listings (Settings, Product card builder). Design the card by arranging children: image on top, then a padded Container holding title, excerpt and price. The product field blocks are valid inside a card in every layout mode (the palette lists them only in the product layout, but the card inspector adds them everywhere). Product catalog only: the palette offers Product grid and Product card only when the catalog is enabled.",
+  "x-use-when": [
+    "The card design inside a Product grid (exactly one card per grid)",
+    "Showing one specific product as a card anywhere (set productId)",
+    "A whole-card look: backgroundColor, borderRadius, a border via customStyle, padding 0 with the image flush to the edge, and a padded inner Container for the text"
+  ],
+  "x-avoid-when": [
+    "A quick list of latest products without a custom design: use a Product grid (it comes with a ready card)",
+    "Card children outside a Product card or the product layout (they render nothing without a product)",
+    "Do not put a Product grid, Product gallery, Product description, Buy Box or Booking inside a card: the admin does not accept them there (Booking would render nothing in a card)"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": true,
+    "types": [
+      "*"
+    ],
+    "x-note": "Product image, title, price, excerpt, category, SKU and duration fields, Containers, and any other plain block (Text, Button, Image...). The admin does not accept a Product grid, Product gallery, Product description, Buy Box or Booking inside a card."
+  },
+  "x-example": {
+    "id": "product-card-1766000800020-c1r2d",
+    "type": "product-card",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "direction": "col",
+      "align": "stretch",
+      "height": "h-full",
+      "gapY": 0,
+      "paddingTop": 0,
+      "paddingBottom": 0,
+      "paddingLeft": 0,
+      "paddingRight": 0,
+      "borderRadius": 8,
+      "backgroundColor": "var(--color-bg-surface)",
+      "customStyle": "border:1px solid var(--color-border);overflow:hidden;"
+    },
+    "children": [
+      {
+        "id": "product-image-1766000800021-i1m2g",
+        "type": "product-image",
+        "visible": true,
+        "order": 0,
+        "config": {
+          "aspectRatio": "4/3",
+          "borderRadius": 0
+        }
+      },
+      {
+        "id": "container-1766000800022-b0d1y",
+        "type": "container",
+        "visible": true,
+        "order": 1,
+        "config": {
+          "direction": "col",
+          "align": "stretch",
+          "gapY": 2,
+          "paddingTop": 5,
+          "paddingBottom": 5,
+          "paddingLeft": 5,
+          "paddingRight": 5
+        },
+        "children": [
+          {
+            "id": "product-title-1766000800023-t1t2l",
+            "type": "product-title",
+            "visible": true,
+            "order": 0,
+            "config": {
+              "fontSize": 18
+            }
+          },
+          {
+            "id": "product-excerpt-1766000800024-e1x2c",
+            "type": "product-excerpt",
+            "visible": true,
+            "order": 1,
+            "config": {
+              "fontSize": 14
+            }
+          },
+          {
+            "id": "product-price-1766000800025-p1r2c",
+            "type": "product-price",
+            "visible": true,
+            "order": 2,
+            "config": {
+              "fontSize": 14,
+              "marginTop": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "enum": [
+            "row",
+            "col"
+          ],
+          "default": "col",
+          "description": "Flex direction of the children: row = side by side, col = stacked."
+        },
+        "wrap": {
+          "enum": [
+            "nowrap",
+            "wrap"
+          ],
+          "default": "nowrap",
+          "description": "wrap lets children flow onto new lines (use with a row for card grids)."
+        },
+        "justify": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "between"
+          ],
+          "default": "start",
+          "description": "Distribution along the main axis (justify-content): start, center, end, or between = spread to the edges."
+        },
+        "align": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "stretch"
+          ],
+          "default": "start",
+          "description": "Alignment on the cross axis (align-items)."
+        },
+        "width": {
+          "type": "string",
+          "default": "w-full",
+          "description": "w-full, w-1/2, w-1/3, w-1/4, w-page (max-w-5xl, centered), w-prose (max-w-prose, centered), w-auto (hug contents) or w-screen (100vw); or a CSS length such as \"400px\" or \"60%\" (set as inline style)."
+        },
+        "height": {
+          "type": "string",
+          "default": "h-auto",
+          "description": "h-auto (hug contents), h-full, h-screen (100vh); or a CSS length such as \"400px\" (set as inline style)."
+        },
+        "gapX": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Horizontal gap between children; default 0. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "gapY": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 2,
+          "description": "Vertical gap between children; default 2. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 2,
+          "description": "Inner space on the top; default 2 (8px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 2,
+          "description": "Inner space on the bottom; default 2 (8px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 2,
+          "description": "Inner space on the left; default 2 (8px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 2,
+          "description": "Inner space on the right; default 2 (8px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "backgroundColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Background fill of the container. null = transparent.",
+          "default": null
+        },
+        "backgroundImage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Background image URL, usually /uploads/<file> from the media library. null = none."
+        },
+        "backgroundSize": {
+          "enum": [
+            "cover",
+            "contain",
+            "auto",
+            "100% 100%"
+          ],
+          "default": "cover",
+          "description": "How the background image is sized (100% 100% = stretch). Only used with backgroundImage."
+        },
+        "backgroundPosition": {
+          "enum": [
+            "center",
+            "top",
+            "bottom",
+            "left",
+            "right",
+            "top left",
+            "top right",
+            "bottom left",
+            "bottom right"
+          ],
+          "default": "center",
+          "description": "Where the background image is anchored. Only used with backgroundImage."
+        },
+        "backgroundOverlay": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Tint/scrim drawn over the background image: a CSS color, normally with alpha, e.g. #00000080 (50% black). Only drawn when backgroundImage is set. null = none."
+        },
+        "borderRadius": {
+          "type": "number",
+          "default": 8,
+          "description": "Corner radius in px (the admin offers 0-999 but does not enforce it). Default 8."
+        },
+        "textColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Text color inherited by everything inside. null = inherit.",
+          "default": null
+        },
+        "productId": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "description": "Standalone use only: the id of the product this card shows (the admin's picker sets it). null = take the product from the enclosing Product grid (or the product page). A card inside a grid ignores it."
+        },
+        "productSlug": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Legacy standalone binding by slug, kept by older layouts and used only when productId is empty. Prefer productId; the admin clears it when a product is picked."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        },
+        {
+          "$ref": "folio:common#/$defs/animation"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacingNonNeg": {
+      "oneOf": [
+        {
+          "type": "number",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0
+    }
+  }
+}
