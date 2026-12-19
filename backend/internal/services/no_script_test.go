@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+
 	"folio/internal/actor"
 	"folio/internal/blocks"
 )
@@ -167,4 +169,87 @@ func TestAgentScriptBypassesRefused(t *testing.T) {
 	if _, _, err := c.EditTree(agentCtx(""), page, insertOp(newText(`<iframe src="https://maps.example/embed" loading="lazy"></iframe>`))); err != nil {
 		t.Fatalf("empty https iframe: %v", err)
 	}
+}
+
+// I2 round 3: two fields that run script only together are stored
+// normalized, so the page that renders them side by side is clean.
+func TestAgentHTMLIsNormalizedBeforeStorage(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	home := TreeRef{Section: "home_sections"}
+	pairs := [][2]string{
+		{`<iframe src="https://x.example">`, `<a title="</iframe><img src=x onerror=alert(1)>">x</a>`},
+		{`<p>intro</p><!-- x>`, `<a title="--><img src=x onerror=alert(1)>">x</a>`},
+	}
+	for _, p := range pairs {
+		if err := repo.SetSetting(ctx, "home_sections", `[]`); err != nil {
+			t.Fatal(err)
+		}
+		var stored []string
+		for _, f := range p {
+			tree, _, err := c.EditTree(agentCtx(""), home, insertOp(newText(f)))
+			if err != nil {
+				t.Fatalf("insert %q: %v", f, err)
+			}
+			// The write result shows the stored (normalized) value.
+			got := tree.Blocks[len(tree.Blocks)-1].Config["content"].(string)
+			if want, _ := blocks.NormalizeHTML(f); got != want {
+				t.Fatalf("result %q, want normalized %q", got, want)
+			}
+			stored = append(stored, got)
+		}
+		saved, err := c.GetTree(ctx, home)
+		if err != nil || saved.Blocks[0].Config["content"] != stored[0] || saved.Blocks[1].Config["content"] != stored[1] {
+			t.Fatalf("stored %+v, %v", saved.Blocks, err)
+		}
+		page := `<!doctype html><body><p class="x">` + stored[0] + `</p><section><p>` + stored[1] + `</p></section></body>`
+		if !noHandlers(t, page) {
+			t.Errorf("%q + %q: page still runs script:\n%s", p[0], p[1], page)
+		}
+	}
+
+	// Articles too; an agent with code and the admin store what they send.
+	a := articleWith("split")
+	a.Translations[0].Body = `<p>intro</p><!-- x>`
+	created, _, err := c.CreateArticle(agentCtx(""), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.GetArticle(ctx, created.ID); got.Translations[0].Body != "<p>intro</p>" {
+		t.Fatalf("article body %q", got.Translations[0].Body)
+	}
+	raw := `<p>intro</p><!-- x>`
+	tree, _, err := c.EditTree(codeAgentCtx(), home, insertOp(newText(raw)))
+	if err != nil || tree.Blocks[len(tree.Blocks)-1].Config["content"] != raw {
+		t.Fatalf("code agent: %v %+v", err, tree.Blocks)
+	}
+}
+
+// noHandlers parses page as a browser would and reports that no element
+// has an on* attribute or is a script.
+func noHandlers(t *testing.T, page string) bool {
+	t.Helper()
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := true
+	var walk func(n *html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode {
+			if n.Data == "script" {
+				ok = false
+			}
+			for _, a := range n.Attr {
+				if strings.HasPrefix(strings.ToLower(a.Key), "on") {
+					ok = false
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(doc)
+	return ok
 }

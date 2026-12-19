@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -82,6 +83,30 @@ func (c *Core) GetArticle(ctx context.Context, id int64) (*models.Article, error
 	return a, nil
 }
 
+// normalizeArticle normalizes, for an agent without the code scope, the
+// article fields the site renders as HTML (body, excerpt, tag) that differ
+// from existing (nil for a new article), then re-checks the result.
+func normalizeArticle(ctx context.Context, a *models.Article, existing *models.Article) error {
+	old := map[string]models.ArticleTranslation{}
+	if existing != nil {
+		for _, t := range existing.Translations {
+			old[t.LangCode] = t
+		}
+	}
+	a.Translations = slices.Clone(a.Translations)
+	for i := range a.Translations {
+		t, o := &a.Translations[i], old[a.Translations[i].LangCode]
+		if err := normalizeFields(ctx, []*string{&t.Body, &t.Excerpt, &t.Tag}, []string{o.Body, o.Excerpt, o.Tag}); err != nil {
+			return err
+		}
+	}
+	var prev any
+	if existing != nil {
+		prev = existing
+	}
+	return checkNoScript(ctx, "article", a, prev)
+}
+
 // checkArticleTranslations requires a slug and title on every translation
 // and applies the slug rules.
 func checkArticleTranslations(ctx context.Context, r *models.Repository, a models.Article) error {
@@ -111,6 +136,9 @@ func (c *Core) CreateArticle(ctx context.Context, a models.Article) (*models.Art
 	}
 	a.ID = 0
 	if err := checkNoScript(ctx, "article", a, nil); err != nil {
+		return nil, WriteResult{}, err
+	}
+	if err := normalizeArticle(ctx, &a, nil); err != nil {
 		return nil, WriteResult{}, err
 	}
 	res, err := c.write(ctx, func(w *Writer) error {
@@ -147,6 +175,9 @@ func (c *Core) UpdateArticle(ctx context.Context, a models.Article, knownUpdated
 		}
 		wasPublished = existing.PublishedAt != nil
 		if err := checkNoScript(ctx, "article", a, existing); err != nil {
+			return err
+		}
+		if err := normalizeArticle(ctx, &a, existing); err != nil {
 			return err
 		}
 		if err := checkArticleTranslations(ctx, w.Repo, a); err != nil {

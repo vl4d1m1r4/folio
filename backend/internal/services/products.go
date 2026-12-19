@@ -323,6 +323,30 @@ func (c *Core) GetProduct(ctx context.Context, id int64) (*models.Product, error
 	return p, nil
 }
 
+// normalizeProduct normalizes, for an agent without the code scope, product
+// descriptions (rendered as HTML) that differ from existing (nil when new),
+// then re-checks the result.
+func normalizeProduct(ctx context.Context, p *models.Product, existing *models.Product) error {
+	old := map[string]string{}
+	if existing != nil {
+		for _, t := range existing.Translations {
+			old[t.LangCode] = t.Description
+		}
+	}
+	p.Translations = slices.Clone(p.Translations)
+	for i := range p.Translations {
+		t := &p.Translations[i]
+		if err := normalizeFields(ctx, []*string{&t.Description}, []string{old[t.LangCode]}); err != nil {
+			return err
+		}
+	}
+	var prev any
+	if existing != nil {
+		prev = existing
+	}
+	return checkNoScript(ctx, "product", p, prev)
+}
+
 // CreateProduct stores a new product and pushes it to commerce. A failed push
 // is a *SyncError carrying the stored product (a warning for agents). REST
 // rebuilds the site itself; agents get a build here.
@@ -332,6 +356,9 @@ func (c *Core) CreateProduct(ctx context.Context, p models.Product) (*models.Pro
 	}
 	p.ID = 0
 	if err := checkNoScript(ctx, "product", p, nil); err != nil {
+		return nil, WriteResult{}, err
+	}
+	if err := normalizeProduct(ctx, &p, nil); err != nil {
 		return nil, WriteResult{}, err
 	}
 	var created *models.Product
@@ -383,6 +410,9 @@ func (c *Core) UpdateProduct(ctx context.Context, p models.Product, knownUpdated
 			return NotFound("product not found")
 		}
 		if err := checkNoScript(ctx, "product", p, existing); err != nil {
+			return err
+		}
+		if err := normalizeProduct(ctx, &p, existing); err != nil {
 			return err
 		}
 		if err := checkBookingStaff(ctx, w.Repo, p); err != nil {

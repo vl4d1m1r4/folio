@@ -414,12 +414,16 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 		opts.StrictIDs = changedBlocks(tree, prev)
 	}
 	opts.Baseline = c.registry().KnownIssues(prev, opts)
+	normalized, err := normalizeHTML(opts, tree, blocks.HTMLValues(prev))
+	if err != nil {
+		return nil, err
+	}
 	tolerated, err := c.registry().ValidateTree(tree, opts)
 	logTolerated(tolerated)
 	if err != nil {
 		return nil, Invalid(err.Error())
 	}
-	if len(fresh) == 0 {
+	if len(fresh) == 0 && !normalized {
 		return val, nil
 	}
 	return encodeValue(tree)
@@ -435,6 +439,25 @@ func sectionOptions(key string, langs []string, strict bool, strictIDs map[strin
 		StrictIDs:    strictIDs,
 		Baseline:     baseline,
 	}
+}
+
+// normalizeHTML normalizes the HTML fields of the strict blocks of bs (see
+// blocks.NormalizeBlocks; prev holds the stored values, left alone) when
+// opts is strict and NoScript: an agent without the code scope stores only
+// self-contained markup. It reports whether it
+// ran, so the caller stores the rewritten tree.
+func normalizeHTML(opts blocks.ValidateOptions, bs []blocks.Block, prev map[string]string) (bool, error) {
+	if !opts.Strict || !opts.NoScript {
+		return false, nil
+	}
+	root := opts.RootPath
+	if root == "" {
+		root = "sections"
+	}
+	if err := blocks.NormalizeBlocks(bs, opts.StrictIDs, root, prev); err != nil {
+		return false, Invalid(err.Error())
+	}
+	return true, nil
 }
 
 // noScript reports whether the actor in ctx may not store script-capable
@@ -461,6 +484,26 @@ func checkNoScript(ctx context.Context, what string, next, prev any) error {
 		return nil
 	}
 	return scriptError(blocks.NewScriptHits(what, jsonValue(next), jsonValue(prev)))
+}
+
+// normalizeFields normalizes (blocks.NormalizeHTML), for an agent without
+// the code scope, each field whose value differs from its stored value
+// (prev; "" when new), then re-checks the result with checkNoScript.
+func normalizeFields(ctx context.Context, fields []*string, prev []string) error {
+	if !noScript(ctx) {
+		return nil
+	}
+	for i, f := range fields {
+		if *f == prev[i] {
+			continue
+		}
+		n, err := blocks.NormalizeHTML(*f)
+		if err != nil {
+			return Invalid("markup that can't be parsed")
+		}
+		*f = n
+	}
+	return nil
 }
 
 // jsonValue returns v as decoded JSON (nil for nil or on an error).
@@ -506,6 +549,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 	}
 	strict := actor.From(ctx).Strict()
 	prev := map[string]string{}
+	prevHTML := map[string]string{}
 	baseline := map[string]map[string]bool{}
 	if !isEmptyJSON(stored) {
 		var old []map[string]json.RawMessage
@@ -517,6 +561,9 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 				prev[id] = patternSignature(p)
 				var b blocks.Block
 				if raw, ok := p["block"]; ok && json.Unmarshal(raw, &b) == nil {
+					for k, v := range blocks.HTMLValues([]blocks.Block{b}) {
+						prevHTML[k] = v
+					}
 					for k, issues := range c.registry().KnownIssues([]blocks.Block{b}, blocks.ValidateOptions{Mode: patternModes[mode], Langs: langs, NoScript: noScript(ctx)}) {
 						if baseline[k] == nil {
 							baseline[k] = map[string]bool{}
@@ -575,10 +622,15 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 		}
 		tree := []blocks.Block{b}
 		fresh := blocks.AssignIDs(tree)
-		// ValidateTree names the lone block block[0]; report it as block.
-		tolerated, err := c.registry().ValidateTree(tree, blocks.ValidateOptions{
+		popts := blocks.ValidateOptions{
 			Mode: m, RootPath: path + ".block", Langs: langs, Strict: pStrict, Baseline: baseline, NoScript: noScript(ctx),
-		})
+		}
+		normalized, err := normalizeHTML(popts, tree, prevHTML)
+		if err != nil {
+			return nil, err
+		}
+		// ValidateTree names the lone block block[0]; report it as block.
+		tolerated, err := c.registry().ValidateTree(tree, popts)
 		logTolerated(renameRoot(tolerated, path+".block[0]", path+".block"))
 		if err != nil {
 			var ve *blocks.ValidationError
@@ -587,7 +639,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 			}
 			return nil, Invalid(err.Error())
 		}
-		if len(fresh) > 0 {
+		if len(fresh) > 0 || normalized {
 			enc, err := encodeValue(tree[0])
 			if err != nil {
 				return nil, err

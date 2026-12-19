@@ -199,12 +199,18 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 		fresh := blocks.AssignIDs(tree)
 		opts := blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: root, Langs: langs, Strict: strict,
 			NoScript: noScript(ctx)}
+		var prevHTML map[string]string
 		if stored != nil {
 			prev := storedSections(stored, t.LangCode)
+			prevHTML = blocks.HTMLValues(prev)
 			if strict {
 				opts.StrictIDs = changedBlocks(tree, prev)
 			}
 			opts.Baseline = c.registry().KnownIssues(prev, opts)
+		}
+		normalized, err := normalizeHTML(opts, tree, prevHTML)
+		if err != nil {
+			return err
 		}
 		tolerated, err := c.registry().ValidateTree(tree, opts)
 		for _, is := range tolerated {
@@ -213,7 +219,7 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 		if err != nil {
 			return Invalid(err.Error())
 		}
-		if len(fresh) > 0 {
+		if len(fresh) > 0 || normalized {
 			b, err := json.Marshal(tree)
 			if err != nil {
 				return internalError("failed to encode sections", err)

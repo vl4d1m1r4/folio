@@ -194,8 +194,9 @@ func (c *Core) baseline(opts blocks.ValidateOptions, prev []blocks.Block) map[st
 // in baseline (it existed before the write) is only rejected for issues,
 // hard or soft, it did not already have, so moving or patching a legacy
 // block, or editing next to one, does not fail on what was already stored;
-// new blocks get no such tolerance.
-func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[string]bool, bs []blocks.Block, touched map[string]bool) error {
+// new blocks get no such tolerance. For an agent without the code scope the
+// HTML fields the write changed (compared with prevHTML) are normalized.
+func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[string]bool, prevHTML map[string]string, bs []blocks.Block, touched map[string]bool) error {
 	strictIDs := make(map[string]bool, len(touched))
 	for id, t := range touched {
 		if t {
@@ -206,6 +207,9 @@ func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[
 		strictIDs[id] = true
 	}
 	opts.StrictIDs, opts.Baseline = strictIDs, baseline
+	if _, err := normalizeHTML(opts, bs, prevHTML); err != nil {
+		return err
+	}
 	tolerated, err := c.registry().ValidateTree(bs, opts)
 	logTolerated(tolerated)
 	if err != nil {
@@ -274,6 +278,7 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 		}
 		opts := c.treeOptions(ctx, w.Repo, ref)
 		base := c.baseline(opts, cur)
+		prevHTML := blocks.HTMLValues(cur)
 		next, touched, err := op(cur)
 		if err != nil {
 			return opError(err)
@@ -281,7 +286,7 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 		if next == nil {
 			next = []blocks.Block{}
 		}
-		if err := c.prepareTree(opts, base, next, touched); err != nil {
+		if err := c.prepareTree(opts, base, prevHTML, next, touched); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, next); err != nil {
@@ -343,7 +348,7 @@ func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, 
 				return err
 			}
 		}
-		if err := c.prepareTree(opts, c.baseline(opts, src), src, map[string]bool{}); err != nil {
+		if err := c.prepareTree(opts, c.baseline(opts, src), blocks.HTMLValues(src), src, map[string]bool{}); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, src); err != nil {

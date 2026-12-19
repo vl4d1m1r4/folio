@@ -293,7 +293,7 @@ func elementReason(tag string, attrs []html.Attribute) string {
 		switch {
 		case strings.HasPrefix(k, "on"):
 			return fmt.Sprintf("an %s attribute on <%s>", k, name)
-		case k == "srcdoc" || k == "formaction":
+		case k == "srcdoc" || k == "formaction" || k == "ping":
 			return fmt.Sprintf("a %s attribute on <%s>", k, name)
 		case name == "meta" && k == "http-equiv":
 			return "a <meta http-equiv> element"
