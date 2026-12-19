@@ -383,6 +383,22 @@ func (h *AdminHandler) ListContacts(c echo.Context) error {
 	})
 }
 
+// DeleteContact — DELETE /admin/contacts/:id
+func (h *AdminHandler) DeleteContact(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return respondError(c, http.StatusBadRequest, "invalid contact id")
+	}
+	found, err := h.repo.DeleteContactSubmission(c.Request().Context(), id)
+	if err != nil {
+		return respondError(c, http.StatusInternalServerError, "failed to delete contact")
+	}
+	if !found {
+		return respondError(c, http.StatusNotFound, "contact not found")
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
 // ── Newsletter ────────────────────────────────────────────────────────────────
 
 // ListNewsletter — GET /admin/newsletter

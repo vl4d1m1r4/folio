@@ -85,9 +85,9 @@ a way the owner can't maintain.
   company and phone, email and message) and the Newsletter sign-up. No other
   fields, no file uploads, no other form types. For anything else, link to or
   embed an outside form service in a Text block.
-- **The contact form sends no confirmation to the visitor**, and the owner's
-  notification has no Reply-To. Mail is sent only once the developer has set
-  up an email provider (`get_guide("secrets")`).
+- **The visitor confirmation email is the owner's choice** (off by default,
+  Settings → Email in the admin); agents can't turn it on. Mail is sent only
+  once the developer has set up an email provider (`get_guide("secrets")`).
 
 ## Media
 

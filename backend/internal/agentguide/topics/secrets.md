@@ -10,7 +10,7 @@ code or settings: everything there is public on the site.
 |---|---|---|
 | Site URL | Admin: Settings → General, the **Url** field, then Save & Rebuild. Agents can't change `site.url`. | The site build falls back to `SITE_URL` (below); with neither, no `sitemap.xml`, no `Sitemap:` line in `robots.txt`, no `og:url` and no absolute `og:image` tags. |
 | Agent connection URL (optional) | Environment: `SITE_URL`. The site build uses it while the Url field is empty or the placeholder `https://yourblog.com`. For OAuth and the agent connection it wins over the Url field, so changing that field doesn't disconnect agent apps. | Agent connections and `wait_for_build()`'s `url` use the Url field; with neither set, OAuth clients can't connect and `url` is empty. |
-| Email provider | Environment: `EMAIL_PROVIDER` (`msgraph`, the default, or `smtp`), then `MS_GRAPH_TENANT_ID`, `MS_GRAPH_CLIENT_ID`, `MS_GRAPH_CLIENT_SECRET`, `MS_GRAPH_SENDER`, or `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_SENDER`. Restart Folio. | **Every email is skipped** and only noted in the server log: contact form notifications, order and booking emails. Contact messages are still saved and listed in the admin (Contacts). |
+| Email provider | Environment: `EMAIL_PROVIDER` (`msgraph`, the default, or `smtp`), then `MS_GRAPH_TENANT_ID`, `MS_GRAPH_CLIENT_ID`, `MS_GRAPH_CLIENT_SECRET`, `MS_GRAPH_SENDER`, or `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_SENDER`. Restart Folio. | **Every email is skipped** and only noted in the server log: contact form notifications and visitor confirmations, order and booking emails. Contact messages are still saved and listed in the admin (Contacts). |
 | Spam protection (Turnstile) | Environment: `TURNSTILE_SITE_KEY` **and** `TURNSTILE_SECRET_KEY` (both, or Turnstile stays off). Restart Folio. | Forms are protected by a hidden honeypot field only. |
 | Shop service | Environment: `COMMERCE_ENABLED=true`, `COMMERCE_SECRET` (at least 32 characters) and, when the shop service isn't at the default address, `COMMERCE_URL`. Supported in the Docker image. | No cart, checkout or booking; the booking tools fail with `commerce_disabled`. Products can still be shown. `get_site_overview()` reports `commerce_enabled`. |
 | Payments and checkout | Admin, Shop settings: card payments (provider and its keys), cash on delivery, bank transfer, shipping zones. Stock levels: the admin's product list. | Nothing can be bought until at least one payment method is on. Bookings can't be paid cash on delivery (`get_guide("booking")`). |
@@ -30,8 +30,22 @@ one):
 
 Either way, nothing is sent until the email provider is configured. Tell the
 developer so, and ask them to send a test message from the built site
-(`get_guide("verification")`). The notification has no Reply-To: the owner
-replies by writing to the visitor's address shown in the message.
+(`get_guide("verification")`). Until then the admin's Contacts page and
+dashboard warn that submissions are only saved, and they warn too when no
+contact address is set.
+
+- The owner's notification has the visitor's address as **Reply-To**, so the
+  owner answers with their mail app's Reply. (An address that isn't a single
+  plain one, such as `Name <a@b.c>`, is left out.)
+- **Visitor confirmation** is an owner setting, off by default: in the admin
+  under Settings → Email, "Send visitors a confirmation". When it is on, the
+  visitor gets a thank-you email with a copy of their message, in the language
+  of the page they wrote from. Agents can't turn it on or off
+  (`site.contactConfirmation`); tell the developer if the site needs it. Its
+  texts are the `ui_strings` `email_contact_confirmation_subject` (`{site}`,
+  `{name}`) and `email_contact_confirmation_intro`, which you can translate
+  (`get_guide("translations")`); English and Macedonian have built-in
+  texts.
 
 ## Files you can't upload
 

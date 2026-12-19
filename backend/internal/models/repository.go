@@ -777,6 +777,17 @@ func (r *Repository) ListContactSubmissions(ctx context.Context, limit, offset i
 	return result, total, rows.Err()
 }
 
+// DeleteContactSubmission deletes a contact form submission; found is
+// false when there was none with that id.
+func (r *Repository) DeleteContactSubmission(ctx context.Context, id int64) (found bool, err error) {
+	res, err := r.q.ExecContext(ctx, `DELETE FROM contact_submissions WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // ── Newsletter ────────────────────────────────────────────────────────────────
 
 func (r *Repository) CreateNewsletterSubscriber(ctx context.Context, email, ipHash string) error {

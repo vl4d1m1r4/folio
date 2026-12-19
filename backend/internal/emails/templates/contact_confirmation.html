@@ -1,0 +1,5 @@
+{{/* The visitor's confirmation of their contact form message. Data: emails.contactConfirmationData. */ -}}
+{{define "content" -}}
+<p>{{.T.email_contact_confirmation_intro}}</p>
+<blockquote style="margin:0;padding:8px 12px;border-left:3px solid #ccc;white-space:pre-wrap">{{.Message}}</blockquote>
+{{- end}}

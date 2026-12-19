@@ -164,6 +164,33 @@ func TestPatchSettingSiteURLForbidden(t *testing.T) {
 	}
 }
 
+func TestPatchSettingContactConfirmationForbidden(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	repo.SetSetting(ctx, "site", `{"name":"Old"}`)
+
+	_, _, err := c.PatchSetting(agentCtx(""), "site", json.RawMessage(`{"contactConfirmation":{"enabled":true}}`))
+	se := wantStatus(t, err, 403)
+	if se.Message != contactConfirmationForbidden {
+		t.Fatalf("message %q", se.Message)
+	}
+	// Owner turned it on: an agent can't turn it off, but can edit the rest.
+	repo.SetSetting(ctx, "site", `{"name":"Old","contactConfirmation":{"enabled":true}}`)
+	_, _, err = c.SetSetting(agentCtx(""), "site", json.RawMessage(`{"name":"New"}`))
+	wantStatus(t, err, 403)
+	got, _, err := c.PatchSetting(agentCtx(""), "site", json.RawMessage(`{"name":"New"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contactConfirmation(got) {
+		t.Fatalf("site %s", got)
+	}
+	// The admin can change it.
+	if _, err := c.PutSettings(adminCtx(), rawSettings(t, map[string]string{"site": `{"name":"New"}`}), ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestPatchSettingConcurrent(t *testing.T) {
 	c, repo, _ := newFileTestCore(t)
 	ctx := context.Background()

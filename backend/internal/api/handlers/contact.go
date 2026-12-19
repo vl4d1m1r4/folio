@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -18,10 +19,49 @@ type ContactHandler struct {
 	emailSvc     services.EmailSender
 	contactEmail string
 	cfg          *config.Config
+	// emailProvider and emailConfigured describe the email provider for
+	// the admin's status endpoint (SetEmailStatus).
+	emailProvider   string
+	emailConfigured bool
 }
 
 func NewContactHandler(repo *models.Repository, emailSvc services.EmailSender, contactEmail string, cfg *config.Config) *ContactHandler {
 	return &ContactHandler{repo: repo, emailSvc: emailSvc, contactEmail: contactEmail, cfg: cfg}
+}
+
+// SetEmailStatus records the email provider's name and whether it has
+// credentials, for EmailStatus.
+func (h *ContactHandler) SetEmailStatus(provider string, configured bool) {
+	h.emailProvider, h.emailConfigured = provider, configured
+}
+
+// recipient is the address contact form notifications go to: the site
+// setting's contactEmail, else the startup value (env / config.yaml).
+func (h *ContactHandler) recipient(ctx context.Context) string {
+	if site := siteSetting(ctx, h.repo); strings.TrimSpace(site.ContactEmail) != "" {
+		return strings.TrimSpace(site.ContactEmail)
+	}
+	return strings.TrimSpace(h.contactEmail)
+}
+
+// contactEmailStatus is what EmailStatus answers. It holds no secrets.
+type contactEmailStatus struct {
+	// Provider is the configured provider's name ("msgraph", "smtp").
+	Provider string `json:"provider"`
+	// Configured: the provider has credentials, so email is really sent.
+	Configured bool `json:"configured"`
+	// RecipientSet: there is an address to send notifications to.
+	RecipientSet bool `json:"recipient_set"`
+}
+
+// EmailStatus — GET /api/v1/admin/contacts/email-status
+// Whether contact form notifications can be sent.
+func (h *ContactHandler) EmailStatus(c echo.Context) error {
+	return c.JSON(http.StatusOK, contactEmailStatus{
+		Provider:     h.emailProvider,
+		Configured:   h.emailConfigured,
+		RecipientSet: strings.Contains(h.recipient(c.Request().Context()), "@"),
+	})
 }
 
 type contactRequest struct {
@@ -32,6 +72,9 @@ type contactRequest struct {
 	Phone          string `json:"phone"`
 	Message        string `json:"message"`
 	PrivacyConsent string `json:"privacy_consent"`
+	// Lang is the language of the page the form was sent from, for the
+	// visitor's confirmation; unknown or empty means the default language.
+	Lang string `json:"lang"`
 }
 
 // SubmitContact — POST /api/v1/contact
@@ -72,26 +115,59 @@ func (h *ContactHandler) SubmitContact(c echo.Context) error {
 	}
 	cs.ID = id
 
-	// Resolve the contact recipient from the DB site settings (updated via admin UI),
-	// falling back to the value set at startup via env / config.yaml.
 	ctx := c.Request().Context()
-	contactEmail := h.contactEmail
-	if site := siteSetting(ctx, h.repo); site.ContactEmail != "" {
-		contactEmail = site.ContactEmail
-	}
-
-	subject, htmlBody, err := emails.RenderContact(emails.Contact{
+	msg := emails.Contact{
 		Name:    strings.TrimSpace(req.FirstName + " " + req.LastName),
 		Email:   req.Email,
 		Company: req.Company,
 		Phone:   req.Phone,
 		Message: req.Message,
-	}, ownerEmailStrings(ctx, h.repo, h.cfg))
-	if err != nil {
-		log.Printf("[contact] email notification: %v", err)
-	} else if err := h.emailSvc.SendEmail(ctx, contactEmail, subject, htmlBody); err != nil {
-		log.Printf("[contact] email notification failed: %v", err)
 	}
+	h.notifyOwner(ctx, msg)
+	h.confirmToVisitor(ctx, msg, req.Lang)
 
 	return c.JSON(http.StatusCreated, cs)
+}
+
+// notifyOwner emails the owner about a saved message, with the visitor's
+// address as Reply-To. A failure is only logged.
+func (h *ContactHandler) notifyOwner(ctx context.Context, msg emails.Contact) {
+	subject, htmlBody, err := emails.RenderContact(msg, ownerEmailStrings(ctx, h.repo, h.cfg))
+	if err != nil {
+		log.Printf("[contact] email notification: %v", err)
+		return
+	}
+	opts := services.EmailOptions{ReplyTo: services.ReplyToAddress(msg.Email)}
+	if err := services.SendEmailWithOptions(ctx, h.emailSvc, h.recipient(ctx), subject, htmlBody, opts); err != nil {
+		log.Printf("[contact] email notification failed: %v", err)
+	}
+}
+
+// confirmToVisitor sends the visitor a copy of their saved message in lang
+// when the owner turned confirmations on. Only a single valid address gets
+// one. A failure is only logged.
+func (h *ContactHandler) confirmToVisitor(ctx context.Context, msg emails.Contact, lang string) {
+	site := siteSetting(ctx, h.repo)
+	if !site.ContactConfirmation.Enabled {
+		return
+	}
+	to := services.ReplyToAddress(msg.Email)
+	if to == "" {
+		log.Printf("[contact] confirmation skipped: not a single plain address")
+		return
+	}
+	lang = visitorLang(ctx, h.repo, h.cfg, strings.TrimSpace(lang))
+	strs := emails.Strings(lang, siteDefaultLang(ctx, h.repo, h.cfg), storedUIStrings(ctx, h.repo))
+	name := site.Name
+	if name == "" {
+		name = "Folio"
+	}
+	subject, htmlBody, err := emails.RenderContactConfirmation(name, msg, strs)
+	if err != nil {
+		log.Printf("[contact] confirmation: %v", err)
+		return
+	}
+	if err := h.emailSvc.SendEmail(ctx, to, subject, htmlBody); err != nil {
+		log.Printf("[contact] confirmation failed: %v", err)
+	}
 }

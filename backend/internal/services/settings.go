@@ -89,6 +89,8 @@ var SettingScope = map[string]actor.Scope{
 
 const blockPatternsKey = "block_patterns"
 
+const contactConfirmationForbidden = "site.contactConfirmation is the owner's choice: they turn the visitor confirmation email on or off in the admin under Settings → Email"
+
 const siteURLForbidden = "site.url can only be changed by the developer: the Url field in the admin under Settings → General (the sitemap and og tags need it); the SITE_URL environment variable optionally pins the agent connection URL"
 
 // catalogKeys are the settings the commerce catalog depends on: the shop
@@ -816,8 +818,25 @@ func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key strin
 		if siteURL(val) != siteURL(stored) {
 			return nil, Forbidden(siteURLForbidden)
 		}
+		if contactConfirmation(val) != contactConfirmation(stored) {
+			return nil, Forbidden(contactConfirmationForbidden)
+		}
 	}
 	return val, nil
+}
+
+// contactConfirmation reports whether a site value turns the contact form's
+// visitor confirmation on (false when absent or unreadable).
+func contactConfirmation(raw json.RawMessage) bool {
+	var s struct {
+		ContactConfirmation struct {
+			Enabled bool `json:"enabled"`
+		} `json:"contactConfirmation"`
+	}
+	if raw != nil {
+		_ = json.Unmarshal(raw, &s)
+	}
+	return s.ContactConfirmation.Enabled
 }
 
 // siteURL returns the url of a site value ("" when absent or unreadable).
