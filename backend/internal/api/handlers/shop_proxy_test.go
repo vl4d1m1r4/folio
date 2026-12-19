@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -459,5 +460,62 @@ func TestShopProxy_PayCallbackCrossOrigin(t *testing.T) {
 	}
 	if rec := serve(e, httptest.NewRequest(http.MethodPost, "/shop/pay/cpay/ok/", nil)); rec.Code != http.StatusNotFound {
 		t.Errorf("trailing slash: status = %d, want 404", rec.Code)
+	}
+}
+
+// Every public /shop/* route refuses a body over shopBodyLimit with 413
+// before anything reaches commerce, whether or not the client declares a
+// Content-Length; a realistic checkout still passes.
+func TestShopProxy_BodyLimit(t *testing.T) {
+	f := newFakeCommerce(t)
+	e := echo.New()
+	admin := e.Group("/api/v1/admin")
+	RegisterShopRoutes(e, admin, f.config(t), nil, nil, nil)
+
+	big := `{"qty":1,"x":"` + strings.Repeat("A", shopBodyLimit) + `"}`
+	routes := []struct{ method, path string }{
+		{http.MethodPatch, "/shop/api/cart/items/1"},
+		{http.MethodPost, "/shop/api/cart/items"},
+		{http.MethodPost, "/shop/api/booking/hold"},
+		{http.MethodPost, "/shop/api/checkout"},
+		{http.MethodPost, "/shop/api/orders/tok/pay"},
+		{http.MethodPost, "/shop/pay/cpay/push"},
+	}
+	for _, rt := range routes {
+		for _, chunked := range []bool{false, true} {
+			req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(big))
+			if chunked {
+				// An unknown length, as with Transfer-Encoding: chunked.
+				req.ContentLength = -1
+				req.Body = io.NopCloser(strings.NewReader(big))
+			}
+			if rec := serve(e, req); rec.Code != http.StatusRequestEntityTooLarge {
+				t.Errorf("%s %s (chunked=%v): status = %d, want 413", rt.method, rt.path, chunked, rec.Code)
+			}
+		}
+	}
+	if n := len(f.requests()); n != 0 {
+		t.Fatalf("upstream got %d oversized requests, want 0", n)
+	}
+
+	// The largest legitimate checkout: every field at its cap in a script
+	// that JSON-escapes to \uXXXX (6 bytes per character).
+	field := strings.Repeat(`ж`, 200)
+	checkout := `{"lang":"mk","buyer":{"name":"` + field + `","email":"a@b.mk","phone":"` + field +
+		`"},"address":{"line1":"` + field + `","line2":"` + field + `","city":"` + field +
+		`","postal_code":"` + field + `","country":"MK"},"note":"` + strings.Repeat(`ж`, 1000) +
+		`","payment_method":"cod","expected_total_minor":100}`
+	req := httptest.NewRequest(http.MethodPost, "/shop/api/checkout", strings.NewReader(checkout))
+	req.ContentLength = -1
+	req.Body = io.NopCloser(strings.NewReader(checkout))
+	if rec := serve(e, req); rec.Code != http.StatusOK {
+		t.Fatalf("checkout of %d bytes: status = %d, want 200", len(checkout), rec.Code)
+	}
+	reqs := f.requests()
+	if len(reqs) != 1 || reqs[0].Body != checkout {
+		t.Fatalf("upstream did not get the checkout body intact (%d requests)", len(reqs))
+	}
+	if got := reqs[0].Header.Get("Content-Length"); got != strconv.Itoa(len(checkout)) {
+		t.Errorf("forwarded Content-Length = %q, want %d", got, len(checkout))
 	}
 }

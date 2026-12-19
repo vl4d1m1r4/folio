@@ -19,8 +19,14 @@ type AuthHandler struct {
 	repo      *models.Repository
 	jwtSecret string
 	tokenTTL  time.Duration
-	// mfaFails counts wrong second-factor codes per username at login.
+	// mfaFails counts wrong second-factor codes per username, at login and
+	// on the account endpoints: one budget per secret, whichever endpoint
+	// guesses it. Only a verified code resets it.
 	mfaFails *middleware.FailureLimiter
+	// pwFails counts wrong current passwords on the account endpoints per
+	// username (same limits). Kept apart from mfaFails so that a password
+	// change, which resets it, can't reset the code count.
+	pwFails *middleware.FailureLimiter
 }
 
 // mfaTTL bounds the gap between the password step and the second factor.
@@ -28,8 +34,9 @@ const mfaTTL = 5 * time.Minute
 
 const msgLoginExpired = "login expired, sign in again"
 
-// At most mfaMaxFails wrong codes per username within mfaFailWindow at the
-// second login step; the IP rate limit alone would let a botnet guess on.
+// At most mfaMaxFails wrong codes (and, on the account endpoints, wrong
+// passwords) per username within mfaFailWindow; the IP rate limit alone
+// would let a botnet guess on.
 const (
 	mfaMaxFails   = 10
 	mfaFailWindow = 15 * time.Minute
@@ -41,6 +48,7 @@ func NewAuthHandler(repo *models.Repository, jwtSecret string) *AuthHandler {
 		jwtSecret: jwtSecret,
 		tokenTTL:  24 * time.Hour,
 		mfaFails:  middleware.NewFailureLimiter(mfaMaxFails, mfaFailWindow),
+		pwFails:   middleware.NewFailureLimiter(mfaMaxFails, mfaFailWindow),
 	}
 }
 
@@ -206,20 +214,22 @@ func (h *AuthHandler) LoginTwoFactor(c echo.Context) error {
 	if u == nil {
 		return respondError(c, http.StatusUnauthorized, msgLoginExpired)
 	}
-	// Checked before the code, so a blocked guess can't burn a valid one.
-	if h.mfaFails.Blocked(u.Username) {
-		return respondError(c, http.StatusTooManyRequests, "too many attempts, try again later")
+	// Counted before the code is checked (atomically, so a concurrent burst
+	// can't all pass), and a blocked guess can't burn a valid code.
+	if !h.mfaFails.Begin(u.Username) {
+		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
 	}
 	var req twoFactorRequest
 	if err := c.Bind(&req); err != nil {
+		h.mfaFails.Forgive(u.Username)
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
 	ok, err := h.checkSecondFactor(c.Request().Context(), u, req.Code)
 	if err != nil {
+		h.mfaFails.Forgive(u.Username)
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
 	if !ok {
-		h.mfaFails.Fail(u.Username)
 		return respondError(c, http.StatusUnauthorized, "invalid code")
 	}
 	h.mfaFails.Reset(u.Username)

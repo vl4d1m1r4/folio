@@ -12,6 +12,10 @@ import (
 // defaultBookingSweepInterval is how often BookingSweeper runs.
 const defaultBookingSweepInterval = time.Minute
 
+// HoldRetention is how long after it ran out a hold that was never ordered
+// is kept before DeleteOldHolds removes it (and its cart line).
+const HoldRetention = 24 * time.Hour
+
 // unpaidReason is the order_events note and the event Reason of an order
 // cancelled because its payment did not arrive by pay_by.
 const unpaidReason = "unpaid"
@@ -73,6 +77,42 @@ func (s *Store) ExpireBooking(ctx context.Context, now time.Time) (holds, orders
 		}
 	}
 	return holds, orders, errors.Join(errs...)
+}
+
+// oldHolds selects the appointments DeleteOldHolds removes: holds (held,
+// or expired by the sweeper) that ran out at or before the cutoff and were
+// never part of an order. Taking a hold at checkout clears hold_expires_at
+// and sets order_id, and an order line's appointment_id is checked too, so
+// nothing an order refers to is matched.
+const oldHolds = `SELECT a.id FROM appointments a
+	WHERE a.status IN ('held', 'expired') AND a.order_id IS NULL AND a.order_line_id IS NULL
+		AND a.hold_expires_at IS NOT NULL AND a.hold_expires_at <= ?
+		AND NOT EXISTS (SELECT 1 FROM order_lines ol WHERE ol.appointment_id = a.id)`
+
+// DeleteOldHolds deletes the holds that ran out more than HoldRetention
+// before now and were never ordered, with the cart lines that point at them
+// (the line goes first: it references the appointment). The cart itself
+// stays; an emptied cart is left to DeleteStaleCarts. It returns how many
+// holds went.
+func (s *Store) DeleteOldHolds(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := utcString(now.Add(-HoldRetention))
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM cart_items WHERE appointment_id IN (`+oldHolds+`)`, cutoff); err != nil {
+		return 0, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM appointments WHERE id IN (`+oldHolds+`)`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }
 
 // dueUnpaidOrders lists the orders ExpireBooking cancels at ts.
@@ -197,8 +237,8 @@ func cancelOrder(ctx context.Context, tx *sql.Tx, o *Order, apptStatus, reason s
 	return nil
 }
 
-// BookingSweeper expires run-out holds and unpaid orders once at start and
-// then every Interval.
+// BookingSweeper expires run-out holds and unpaid orders, and deletes holds
+// past HoldRetention, once at start and then every Interval.
 type BookingSweeper struct {
 	Store *Store
 	// Now is the clock (nil: time.Now); Interval is the period (0: 1 min).
@@ -244,6 +284,11 @@ func (w *BookingSweeper) RunOnce(ctx context.Context) {
 	}
 	if holds > 0 || orders > 0 {
 		log.Printf("booking: expired %d holds, cancelled %d unpaid orders", holds, orders)
+	}
+	if n, err := w.Store.DeleteOldHolds(ctx, now); err != nil && ctx.Err() == nil {
+		log.Printf("booking: delete old holds: %v", err)
+	} else if n > 0 {
+		log.Printf("booking: deleted %d old holds", n)
 	}
 	if w.lastReconcile.IsZero() || now.Sub(w.lastReconcile) >= reconcileInterval {
 		w.lastReconcile = now

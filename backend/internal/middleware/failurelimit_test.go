@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -42,5 +44,37 @@ func TestFailureLimiter(t *testing.T) {
 	l.Fail("alice")
 	if _, ok := l.fails["carol"]; ok {
 		t.Fatal("expired key kept")
+	}
+}
+
+// Begin admits at most max concurrent attempts per key, Forgive takes one
+// back, and Reset clears the key.
+func TestFailureLimiter_Begin(t *testing.T) {
+	l := NewFailureLimiter(10, 15*time.Minute)
+	var admitted atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if l.Begin("alice") {
+				admitted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := admitted.Load(); n != 10 {
+		t.Fatalf("admitted %d, want 10", n)
+	}
+	if l.Begin("alice") || !l.Blocked("alice") {
+		t.Fatal("alice should be blocked")
+	}
+	l.Forgive("alice")
+	if !l.Begin("alice") {
+		t.Fatal("Forgive should free one attempt")
+	}
+	l.Reset("alice")
+	if l.Blocked("alice") || !l.Begin("bob") {
+		t.Fatal("Reset should clear alice, bob is separate")
 	}
 }

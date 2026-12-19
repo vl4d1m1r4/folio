@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -40,6 +42,13 @@ func dirUsage(t *testing.T, dir string) int64 {
 	return total
 }
 
+// allows checks whether n bytes fit, without keeping the reservation.
+func allows(q *storageQuota, n int64) bool {
+	r, ok, _ := q.Reserve(n)
+	r.Release()
+	return ok
+}
+
 func TestStorageQuota_AllowsUpToLimit(t *testing.T) {
 	root := t.TempDir()
 	db := filepath.Join(root, "blog.db")
@@ -50,13 +59,14 @@ func TestStorageQuota_AllowsUpToLimit(t *testing.T) {
 	writeSized(t, filepath.Join(uploads, "sub", "a.bin"), 200)
 
 	q := newStorageQuota(400, []string{db, wal, db + "-shm", filepath.Join(root, "commerce.db")}, uploads)
-	ok, err := q.Allows(50)
+	r, ok, err := q.Reserve(50)
 	if err != nil || !ok {
-		t.Fatalf("Allows(50) = %v, %v; want true, nil", ok, err)
+		t.Fatalf("Reserve(50) = %v, %v; want true, nil", ok, err)
 	}
-	ok, err = q.Allows(51)
+	r.Release()
+	_, ok, err = q.Reserve(51)
 	if err != nil || ok {
-		t.Fatalf("Allows(51) = %v, %v; want false, nil", ok, err)
+		t.Fatalf("Reserve(51) = %v, %v; want false, nil", ok, err)
 	}
 }
 
@@ -67,16 +77,16 @@ func TestStorageQuota_CachesUntilInvalidated(t *testing.T) {
 	now := time.Now()
 	q.now = func() time.Time { return now }
 
-	if ok, _ := q.Allows(100); !ok {
+	if ok := allows(q, 100); !ok {
 		t.Fatal("first Allows(100) should be true")
 	}
 	writeSized(t, filepath.Join(uploads, "b.bin"), 100)
 	now = now.Add(30 * time.Second)
-	if ok, _ := q.Allows(100); !ok {
+	if ok := allows(q, 100); !ok {
 		t.Fatal("cached result should be unchanged within 60s")
 	}
 	q.Invalidate()
-	if ok, _ := q.Allows(100); ok {
+	if ok := allows(q, 100); ok {
 		t.Fatal("after Invalidate the new file should count")
 	}
 
@@ -86,12 +96,12 @@ func TestStorageQuota_CachesUntilInvalidated(t *testing.T) {
 	q2 := newStorageQuota(250, nil, uploads2)
 	now2 := time.Now()
 	q2.now = func() time.Time { return now2 }
-	if ok, _ := q2.Allows(100); !ok {
+	if ok := allows(q2, 100); !ok {
 		t.Fatal("first Allows(100) should be true")
 	}
 	writeSized(t, filepath.Join(uploads2, "b.bin"), 100)
 	now2 = now2.Add(61 * time.Second)
-	if ok, _ := q2.Allows(100); ok {
+	if ok := allows(q2, 100); ok {
 		t.Fatal("after 61s the new file should count")
 	}
 }
@@ -154,5 +164,84 @@ func TestUploadMedia_InvalidatesQuotaAfterUpload(t *testing.T) {
 	}
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("second upload status = %d, want 413", rec.Code)
+	}
+}
+
+// Concurrent reservations see each other: of 20 requests for 100 bytes
+// under a 1000-byte quota, exactly 10 are allowed.
+func TestStorageQuota_ConcurrentReservations(t *testing.T) {
+	q := newStorageQuota(1000, nil, t.TempDir())
+	var allowed atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, ok, err := q.Reserve(100); err == nil && ok {
+				allowed.Add(1)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if got := allowed.Load(); got != 10 {
+		t.Fatalf("allowed = %d, want 10", got)
+	}
+}
+
+// Release frees the reserved bytes (once, however often it is called), and
+// Add grows a reservation so others see bytes written after the check.
+func TestStorageQuota_ReleaseAndAdd(t *testing.T) {
+	q := newStorageQuota(1000, nil, t.TempDir())
+	r, ok, _ := q.Reserve(600)
+	if !ok {
+		t.Fatal("first Reserve(600) should fit")
+	}
+	if allows(q, 600) {
+		t.Fatal("second Reserve(600) should not fit while the first is held")
+	}
+	r.Release()
+	r.Release()
+	if !allows(q, 1000) {
+		t.Fatal("after Release the whole quota should be free")
+	}
+	r, _, _ = q.Reserve(100)
+	r.Add(500)
+	if allows(q, 401) {
+		t.Fatal("Add should count against the quota")
+	}
+	r.Release()
+	if q.pending != 0 {
+		t.Fatalf("pending = %d after release, want 0", q.pending)
+	}
+}
+
+// Every upload, failed or successful, gives its reservation back.
+func TestUploadMedia_ReleasesReservation(t *testing.T) {
+	h, _, dir := newMediaTestHandler(t)
+	q := newStorageQuota(1<<30, nil, dir)
+	h.SetStorageQuota(q)
+
+	c, rec := uploadRequest(t, "bad.png", []byte("\x89PNG\r\n\x1a\nnot a real png"))
+	if err := h.UploadMedia(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("invalid image: status = %d, want 415", rec.Code)
+	}
+	if q.pending != 0 {
+		t.Fatalf("pending = %d after a failed upload, want 0", q.pending)
+	}
+	c, rec = uploadRequest(t, "a.png", pngData(t, 64, 64))
+	if err := h.UploadMedia(c); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: status = %d, want 201", rec.Code)
+	}
+	if q.pending != 0 {
+		t.Fatalf("pending = %d after an upload, want 0", q.pending)
 	}
 }

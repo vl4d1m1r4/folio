@@ -378,8 +378,15 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
 	}
 
+	reserve := &quotaReservation{}
+
 	if h.quota != nil {
-		ok, err := h.quota.Allows(file.Size)
+		// The reservation is held until the handler returns: a failed
+		// upload releases it, a successful one Invalidates first so the
+		// re-measure takes over from it.
+		res, ok, err := h.quota.Reserve(file.Size)
+		defer res.Release()
+		reserve = res
 		if err != nil {
 			// Never block an upload on a measuring failure.
 			log.Printf("[media] storage quota check failed, allowing upload: %v", err)
@@ -412,6 +419,9 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	if err != nil {
 		log.Printf("[media] variants for %q: %v", stored.Filename, err)
 	}
+	// Count what was written beyond the reserved input size (a larger
+	// re-encode, the thumbnail and OG variants) until the re-measure.
+	reserve.Add(stored.Size - file.Size + fileSizes(h.uploadDir, variants.ThumbFilename, variants.OGFilename))
 
 	mf := models.MediaFile{
 		Filename:      stored.Filename,
@@ -433,6 +443,21 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		h.quota.Invalidate()
 	}
 	return c.JSON(http.StatusCreated, mf)
+}
+
+// fileSizes sums the sizes of the named files in dir, skipping empty names
+// and files that can't be read.
+func fileSizes(dir string, names ...string) int64 {
+	var total int64
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, filepath.Base(n))); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
 }
 
 // DeleteMedia — DELETE /admin/media/:id

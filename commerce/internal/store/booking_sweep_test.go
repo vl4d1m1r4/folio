@@ -211,3 +211,64 @@ func TestExpireBooking_FailingOrderDoesNotStopSweep(t *testing.T) {
 		t.Fatalf("failing appointment = %+v", a)
 	}
 }
+
+func apptExists(t *testing.T, st *store.Store, id int64) bool {
+	t.Helper()
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM appointments WHERE id = ?`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+// Holds that ran out more than HoldRetention ago and were never ordered are
+// deleted with their cart lines; younger ones, and any appointment tied to
+// an order (even one expired with its unpaid order), stay.
+func TestDeleteOldHolds(t *testing.T) {
+	st, c := bookingShop(t)
+	ctx := context.Background()
+	seedShop(t, st, nil)
+	held := mustHold(t, st, holdIn(0, 1, c.ID, skopje(t, "2026-12-16", "17:00"), "key-old-hold-1"))
+	// Marked expired by the sweeper first, in a cart with a product line.
+	swept := mustHold(t, st, holdIn(0, 1, c.ID, skopje(t, "2026-12-16", "17:30"), "key-old-hold-2"))
+	if err := st.AddToCart(ctx, swept.CartID, 40, 1, bookingClock); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.ExpireBooking(ctx, bookingClock.Add(10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	// Ordered, then expired with its unpaid order.
+	_, ordered := placeBooking(t, st, c.ID, "18:30", "key-old-hold-3", bookingClock)
+	if _, _, err := st.ExpireBooking(ctx, bookingClock.Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if a := apptOf(t, st, ordered.AppointmentID); a.Status != "expired" || a.OrderID == 0 {
+		t.Fatalf("ordered appointment = %+v", a)
+	}
+	expires := held.ExpiresAt
+
+	if n, err := st.DeleteOldHolds(ctx, expires.Add(store.HoldRetention-time.Minute)); err != nil || n != 0 {
+		t.Fatalf("within retention: deleted %d, %v; want 0", n, err)
+	}
+	if n, err := st.DeleteOldHolds(ctx, expires.Add(store.HoldRetention+time.Hour)); err != nil || n != 2 {
+		t.Fatalf("after retention: deleted %d, %v; want 2", n, err)
+	}
+	for _, h := range []store.Hold{held, swept} {
+		if apptExists(t, st, h.AppointmentID) {
+			t.Errorf("hold %d still there", h.AppointmentID)
+		}
+		var lines int
+		st.DB.QueryRow(`SELECT COUNT(*) FROM cart_items WHERE appointment_id = ?`, h.AppointmentID).Scan(&lines)
+		if lines != 0 {
+			t.Errorf("hold %d: %d cart lines left", h.AppointmentID, lines)
+		}
+	}
+	if !apptExists(t, st, ordered.AppointmentID) {
+		t.Fatal("an ordered appointment was deleted")
+	}
+	// The other line of the swept hold's cart stays.
+	lines, err := st.CartLines(ctx, swept.CartID, bookingClock)
+	if err != nil || len(lines) != 1 || lines[0].VariantID != 40 || lines[0].Booking != nil {
+		t.Fatalf("cart = %+v, %v", lines, err)
+	}
+}

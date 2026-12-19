@@ -95,6 +95,14 @@ func (s *Store) HoldSlot(ctx context.Context, in HoldInput) (Hold, error) {
 	}
 
 	cartID, token := in.CartID, ""
+	// A cart swept since its cookie was read is "no cart": start a new one.
+	if cartID != 0 {
+		if ok, err := cartExists(ctx, tx, cartID); err != nil {
+			return Hold{}, err
+		} else if !ok {
+			cartID = 0
+		}
+	}
 	if cartID == 0 {
 		if cartID, token, err = createCart(ctx, tx, now); err != nil {
 			return Hold{}, err

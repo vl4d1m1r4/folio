@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v4"
-	echomw "github.com/labstack/echo/v4/middleware"
 )
 
 // CommerceConfig describes the commerce service Folio proxies to. It is read
@@ -28,18 +27,27 @@ const (
 	shopPrefix      = "/shop/"
 	adminShopPrefix = "/api/v1/admin/shop/"
 	internalAdmin   = "/internal/admin/"
+
+	// shopBodyLimit caps the request body of every public /shop/* route.
+	// The largest legitimate body is a checkout: seven 200-character buyer
+	// and address fields and a 1000-character note, under 30 KB even if every
+	// character is sent JSON-escaped as a surrogate pair (12 bytes). Cart
+	// lines live on the server, not in the body.
+	shopBodyLimit = 64 << 10
 )
 
-// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (sameOrigin on
-// writes), POST /shop/api/cart/items with cartLimit as well (each add can
-// create a cart row), POST /shop/api/booking/hold likewise (a hold can
-// create a cart), POST /shop/api/checkout with checkoutGuards as well,
-// and /shop/* on the admin group, which must already apply sameOrigin and
-// the JWT check. open (ShopOpen) runs first on every public route. A nil
-// open, sameOrigin or cartLimit is skipped (tests).
+// RegisterShopRoutes mounts the commerce proxies: /shop/* on e (body
+// limited to shopBodyLimit first, then sameOrigin on writes),
+// POST /shop/api/cart/items with cartLimit as well (each add can create a
+// cart row), POST /shop/api/booking/hold likewise (a hold can create a
+// cart), POST /shop/api/checkout with checkoutGuards as well, and /shop/* on
+// the admin group, which must already apply sameOrigin and the JWT check.
+// open (ShopOpen) runs first on every public route. A nil open, sameOrigin
+// or cartLimit is skipped (tests).
 func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
 	open, sameOrigin, cartLimit echo.MiddlewareFunc, checkoutGuards ...echo.MiddlewareFunc) {
-	var base []echo.MiddlewareFunc
+	limit := bufferBody(shopBodyLimit)
+	base := []echo.MiddlewareFunc{limit}
 	for _, m := range []echo.MiddlewareFunc{open, sameOrigin} {
 		if m != nil {
 			base = append(base, m)
@@ -62,9 +70,39 @@ func RegisterShopRoutes(e *echo.Echo, admin *echo.Group, cfg CommerceConfig,
 	// /shop/pay/* has no sameOrigin, and no open check either: a verified
 	// callback for money already taken must still be recorded. Commerce
 	// verifies every callback itself.
-	e.Any("/shop/pay/*", shop, echomw.BodyLimit("64K"))
+	e.Any("/shop/pay/*", shop, limit)
 	e.Any("/shop/*", shop, base...)
 	admin.Any("/shop/*", AdminShopProxy(cfg))
+}
+
+// bufferBody reads the whole request body, up to limit bytes, before the
+// request goes on, and answers 413 if it is longer. Unlike Echo's BodyLimit,
+// which only checks a declared Content-Length up front, a streamed (chunked)
+// oversized body is also refused before the proxy has sent any of it to
+// commerce. The buffered body is forwarded with an exact Content-Length.
+func bufferBody(limit int64) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			req := c.Request()
+			if req.ContentLength > limit {
+				return echo.ErrStatusRequestEntityTooLarge
+			}
+			if req.Body == nil || req.Body == http.NoBody {
+				return next(c)
+			}
+			body, err := io.ReadAll(io.LimitReader(req.Body, limit+1))
+			if err != nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "could not read the request body")
+			}
+			if int64(len(body)) > limit {
+				return echo.ErrStatusRequestEntityTooLarge
+			}
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.ContentLength = int64(len(body))
+			req.TransferEncoding = nil
+			return next(c)
+		}
+	}
 }
 
 // canonicalPath returns the request path if it is already canonical (no
