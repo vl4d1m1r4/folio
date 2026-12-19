@@ -19,8 +19,17 @@ layouts you can't change. Use them only when the design matches them.
 - **Text**: one element (`tag` p, h1–h4, span, code or time) whose `content` is
   HTML, output as written.
 - **Image**: one picture (`src` from `upload_media()`, `alt`, `aspectRatio`,
-  `objectFit`). An Image takes no link; for a linked picture use the card
-  recipe below.
+  `objectFit`). `linkUrl` makes the picture a link, named by its `alt`, and
+  `eager: true` loads the first big picture of a page at once. The admin has
+  no field for either yet, so the owner can't see or change them in the
+  inspector: tell the developer where you used them. For a card whose title
+  links too, use the card recipe below instead, so the link isn't there twice.
+
+```json
+{"type": "image", "name": "Partner logo",
+ "config": {"src": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp", "alt": "Visit our partner's shop", "linkUrl": "https://example.com/", "width": "w-1/3"}}
+```
+
 - **Button**: a link (`label`, `href`, `variant` filled, outline or ghost).
 - Every block's config takes `elementId` (an HTML id) and `customClass` (CSS
   classes); most also take `customStyle` (inline CSS). `get_block_schema()`
@@ -85,7 +94,7 @@ under a body Container:
      "config": {"paddingTop": 0, "paddingBottom": 0, "paddingLeft": 0, "paddingRight": 0, "customClass": "x-hero-media"},
      "children": [
        {"type": "image", "name": "Hero photo",
-        "config": {"src": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp", "alt": "The studio at dusk"}}
+        "config": {"src": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp", "alt": "The studio at dusk", "eager": true}}
      ]},
     {"type": "container", "name": "Hero text",
      "config": {"direction": "col", "align": "start", "customClass": "x-hero-body"},

@@ -98,6 +98,9 @@ func TestGuideHasAllTopics(t *testing.T) {
 	}
 }
 
+// exampleLangs are the languages the guide's examples may use.
+var exampleLangs = []string{"en", "mk"}
+
 // jsonFence matches a fenced ```json code block.
 var jsonFence = regexp.MustCompile("(?s)```json\\n(.*?)```")
 
@@ -140,10 +143,16 @@ func exampleTree(v any) (raw any, ok bool) {
 	return nil, false
 }
 
-// exampleMode is the tree mode an example is checked in: home when any block
+// exampleMode is the tree mode an example is checked in: its "mode" key
+// (save_block_pattern arguments) when it has one, else home when any block
 // carries translations (section trees), else page, unless the root type is
 // not available in page trees.
-func exampleMode(reg *blocks.Registry, tree []blocks.Block) blocks.Mode {
+func exampleMode(reg *blocks.Registry, v any, tree []blocks.Block) blocks.Mode {
+	if m, ok := v.(map[string]any); ok {
+		if s, ok := m["mode"].(string); ok && s != "" {
+			return blocks.Mode(s)
+		}
+	}
 	var hasTr func(bs []blocks.Block) bool
 	hasTr = func(bs []blocks.Block) bool {
 		for _, b := range bs {
@@ -185,8 +194,9 @@ func TestGuideJSONExamplesValidate(t *testing.T) {
 				continue
 			}
 			blocks.AssignIDs(tree)
-			mode := exampleMode(reg, tree)
-			if _, err := reg.ValidateTree(tree, blocks.ValidateOptions{Mode: mode, Strict: true}); err != nil {
+			mode := exampleMode(reg, v, tree)
+			opts := blocks.ValidateOptions{Mode: mode, Strict: true, Langs: exampleLangs}
+			if _, err := reg.ValidateTree(tree, opts); err != nil {
 				t.Errorf("%s: json example %d (%s mode) is invalid: %v\n%s", tp.Name, i, mode, err, m[1])
 			}
 			checked++

@@ -11,7 +11,7 @@
   "x-avoid-when": [
     "A background behind other content: set backgroundImage on a Container instead",
     "Several photos in a grid with a lightbox: use Gallery",
-    "A clickable picture: Image has no link setting; layer a Button over it or use a Container with a customClass hook",
+    "A picture plus a separate title link to the same place (a card): link the title Button and leave linkUrl empty, or stretch the Button over the card in CSS, so the link is not announced twice",
     "SVG files: they cannot be uploaded; inline the SVG in a Text block"
   ],
   "x-modes": [
@@ -53,6 +53,16 @@
           "type": "string",
           "default": "",
           "description": "Alternative text for accessibility and SEO; \"\" for a purely decorative image. Not translated per language: in a multilingual site set it per language page/tree as needed."
+        },
+        "linkUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. The admin has no field for it yet: owners can't see or change it in the inspector."
+        },
+        "eager": {
+          "type": "boolean",
+          "default": false,
+          "description": "Load the picture at once with high priority (fetchpriority=high) instead of lazily. Set it only on the first large picture of a page (a hero), never on many."
         },
         "width": {
           "type": "string",

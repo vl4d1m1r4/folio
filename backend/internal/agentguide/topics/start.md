@@ -4,6 +4,11 @@ Folio is a self-hosted, multilingual website. Read this topic first, then call
 `get_site_overview()`, then read the topics your task needs (`get_guide()`
 lists them).
 
+In this guide `tool(…)` names a tool. A JSON object inside the parentheses is
+its arguments as they are; a bare value is shorthand for the one obvious
+argument: `get_guide("theme")` means `{"topic": "theme"}` and
+`get_block_schema("container")` means `{"type": "container"}`.
+
 ## How a Folio site is put together
 
 - **The public site is static.** Folio regenerates it after every change. Each
@@ -69,7 +74,9 @@ Build a new site in this order. Each step names its tools.
    `upload_media()` for each picture and logo. Repeating an upload returns the
    first one. See `get_guide("media")`.
 5. **Empty pages**, so navigation can link to them: `create_page()` with every
-   language's slug and title.
+   language's slug and title. A page is a **draft unless you pass
+   `"is_published": true`**, and the site builds only published pages. Publish
+   a draft later with `update_page_meta({"page_id": 3, "is_published": true})`.
 6. **Navigation.** Call `set_links({"kind": "nav", …})` (and `"footer"`), using
    `{"type": "page", "page_id": …}` items so each language gets its own URL.
 7. **Header and footer.** Build `header_sections` and `footer_sections` with
@@ -79,12 +86,15 @@ Build a new site in this order. Each step names its tools.
 9. **Home**: build `home_sections`.
 10. **Articles, catalog and booking**, when the developer wants them and your
     scopes allow: `create_article()`, `create_category()`, `create_product()`,
-    `create_calendar()`, `set_rules()`, `create_staff()`. Fill the interface
+    `create_calendar()`, `set_rules()`, `create_staff()`. Articles and products
+    without `published_at` are drafts (`set_article_published()` publishes an
+    article). Fill the interface
     texts of every language with `set_ui_strings()`.
 11. **Patterns.** Call `save_block_pattern()` for every repeated or editable
     section, so the owner can add more without you. See `get_guide("patterns")`.
 12. **Verify.** Call `wait_for_build()` on the last `build_id`, then fetch the
-    built pages in every language and check them.
+    built pages in every language and check them. A custom page that returns
+    404 is usually still a draft: check `is_published` with `list_pages()`.
 
 Read `get_guide("limitations")` before you promise the developer anything a
 design needs.

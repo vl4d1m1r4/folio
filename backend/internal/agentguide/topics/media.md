@@ -3,7 +3,8 @@
 Call `list_media({"query": "team"})` before you upload: it searches the
 original file names, so you can reuse what the site already has. Then call
 `upload_media()` with **either** `url` (a public http(s) address) **or**
-`base64` (the bytes, or a `data:` URL), and optionally a `filename` and an
+`base64` (the bytes, or a `data:` URL), a **required** `filename` (e.g.
+`"team-photo.jpg"`; it is what `list_media()` searches), and optionally an
 `alt`. Use the returned `media.url` (`/uploads/<uuid>.webp`) in an Image's
 `src`, a Container's `backgroundImage`, a Hero's `bg_image`, an article's
 `cover_image_path`, a product's images, a staff `image`, or the site's `logo`
@@ -46,6 +47,8 @@ picture is online.
 
 - Image: `src`, `alt`, `aspectRatio` (e.g. `"3 / 2"`) and `objectFit` (`cover`
   crops, `contain` letterboxes) make consistent cards from pictures of
-  different shapes.
+  different shapes. `linkUrl` links the picture, and `eager: true` loads it at
+  once (only the first large picture of a page); the admin's inspector has no
+  field for either yet.
 - In section trees an Image's `src` and `alt` are one value for every language
   (`get_guide("translations")`).

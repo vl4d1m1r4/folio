@@ -35,11 +35,18 @@ Folio's editor styles.
   lacks `!important`: Text `color`, `fontSize`, `letterSpacing`, `lineHeight`,
   `bgColor`, `maxWidth`; Container `backgroundColor`, `textColor`,
   `borderRadius`, `backgroundImage`, and a `width` or `height` given as a CSS
-  length; every `customStyle`. Leave such a setting empty (`null`) when your
-  CSS should decide it.
+  length; every `customStyle`. When your CSS should decide such a property,
+  leave the key out of a new block, or remove it with `update_block()` and
+  `"config_patch": {"maxWidth": null}` (in a merge patch `null` deletes the
+  key). Writing a value instead: colours, `fontSize`, `lineHeight`,
+  `backgroundImage` and `customStyle` accept `null`; `letterSpacing` and the
+  Container's `borderRadius` take `0`, and `maxWidth` takes `""`, which render
+  no style. A `null` for those three is refused.
 - **A Button's colours and corner radius are always inline**, even when unset
-  (the accent fill, white text, 6 px). Restyle them in CSS only with
-  `!important`, or set them in the block.
+  (the accent fill, white text, 6 px). A `borderRadius` of `0` also renders
+  as 6 px, so a square button needs CSS. Restyle a Button's colours or
+  corners in CSS only with `!important`, or set colours and a non-zero radius
+  in the block.
 - **Block settings that become Tailwind classes** (padding, margin, gap, Text
   sizes such as `text-3xl` on an h2, `font-normal`, `text-left`) have one
   class's specificity. A class rule of yours wins over them because it loads
@@ -61,9 +68,10 @@ every Container.
 
 The theme loads its `body` and `heading` fonts from Google Fonts in the styles
 `ital,wght@0,400;0,600;0,700;1,400`: weights 400, 600 and 700, and 400 italic.
-A family that lacks one of these styles can make Google refuse the request, so
-check that the built page really shows the font. Text `fontWeight` `medium`
-(500) has no loaded weight and shows as a neighbour. For other weights or
+A family that lacks some of these styles still loads: Google serves the
+styles it has, and the browser fakes or substitutes the missing ones (a
+synthesised bold or italic, or a neighbouring weight). The same happens to
+Text `fontWeight` `medium` (500), which is never loaded. For other weights or
 families, put an `@import` on the first line of the custom CSS:
 
 ```css

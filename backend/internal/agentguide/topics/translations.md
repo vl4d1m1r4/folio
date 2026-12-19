@@ -12,8 +12,9 @@ differ, but usually they mirror each other.
 
 Build the default language first, then copy it:
 
-1. `create_page()` with a slug and title for **every** language (or add a
-   language later with `update_page_meta()`). The copy needs the target
+1. `create_page()` with a slug and title for **every** language and
+   `"is_published": true` (or add a language, or publish, later with
+   `update_page_meta()`); a draft page is left out of the site. The copy needs the target
    language to exist on the page.
 2. Build the default-language tree (`replace_tree()` or `insert_block()`).
 3. `copy_page_tree({"page_id": 3, "from_lang": "mk", "to_lang": "en"})`. The
