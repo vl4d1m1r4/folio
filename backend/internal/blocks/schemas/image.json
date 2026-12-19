@@ -57,9 +57,10 @@
         },
         "linkUrl": {
           "type": "string",
+          "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$",
           "default": "",
           "x-translatable": true,
-          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. In section trees (home, header, footer) and article/product layouts, config.linkUrl is the value every language shares and translations[lang].linkUrl overrides it for one language; in a page tree it lives in config.linkUrl."
+          "description": "Makes the picture a link: a reference, a URL, a path (/en/contact/) or an anchor (#contact). Prefer a reference for the site's own content: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) links each language to its own translation (the default language's when it has none) and renders no link once the target is deleted; a file links by its /uploads/<filename> URL. An unresolvable reference renders the picture without a link. The link is named by alt, so give a linked image a real alt. \"\" = no link. In section trees (home, header, footer) and article/product layouts, config.linkUrl is the value every language shares and translations[lang].linkUrl overrides it for one language; in a page tree it lives in config.linkUrl."
         },
         "eager": {
           "type": "boolean",

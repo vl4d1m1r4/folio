@@ -7,6 +7,7 @@ import {
 } from "../../components/admin/shopShared";
 import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
+import { LinkField } from "../../components/admin/LinkField";
 import SiteUrlAgentNote from "../../components/admin/SiteUrlAgentNote";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
@@ -352,6 +353,7 @@ export default function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["shopConfig"] });
       qc.invalidateQueries({ queryKey: ["robots"] });
       qc.invalidateQueries({ queryKey: ["siteConfig"] });
+      qc.invalidateQueries({ queryKey: ["siteTheme"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -917,7 +919,7 @@ function LinkTargetFields({
       >
         <option value="builtin">Built-in page</option>
         <option value="page">Custom page</option>
-        <option value="external">External URL</option>
+        <option value="external">URL or link</option>
         <option value="group">Group (label only)</option>
       </select>
 
@@ -973,12 +975,16 @@ function LinkTargetFields({
         </select>
       )}
       {link.type === "external" && (
-        <input
-          type="url"
-          placeholder="https://…"
+        // A URL (opens in a new tab), or a picked article, product, page or
+        // file: a reference (folio:article/7) opens in the same tab, in the
+        // visitor's language.
+        <LinkField
           value={link.url}
-          onChange={(e) => onUpdate({ url: e.target.value })}
-          className={`${sizeClass} px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)`}
+          onChange={(url) => onUpdate({ url })}
+          placeholder="https://… or pick"
+          className={sizeClass}
+          inputClassName="w-full min-w-0 px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)"
+          aria-label="Link"
         />
       )}
     </>
@@ -2045,6 +2051,14 @@ const UI_STRING_GROUPS: {
       { key: "email_contact_company", label: "Contact message: Company" },
       { key: "email_contact_phone", label: "Contact message: Phone" },
       { key: "email_contact_message", label: "Contact message: Message" },
+      {
+        key: "email_contact_confirmation_subject",
+        label: "Visitor confirmation: subject ({site} = site name)",
+      },
+      {
+        key: "email_contact_confirmation_intro",
+        label: "Visitor confirmation: text",
+      },
       { key: "email_test_subject", label: "Test email: subject ({site} = site name)" },
       { key: "email_test_intro", label: "Test email: text" },
       { key: "email_test_success", label: "Test email: success line" },
@@ -2339,6 +2353,35 @@ function EmailTab({
         <p className="mt-1 text-xs text-(--color-muted)">
           Recipient for contact form notification emails. Save &amp; Rebuild to
           apply.
+        </p>
+      </div>
+
+      {/* Visitor confirmation */}
+      <div>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={site.contactConfirmation?.enabled ?? false}
+            onChange={(e) =>
+              onChange({
+                ...site,
+                contactConfirmation: { enabled: e.target.checked },
+              })
+            }
+          />
+          Send visitors a confirmation
+        </label>
+        <p className="mt-1 text-xs text-(--color-muted)">
+          After a contact form message is saved, the visitor gets a short
+          thank-you email (your texts and the site name only, nothing they
+          typed) in the language of the page they wrote from. Edit its texts on
+          the Translations tab (&ldquo;Visitor confirmation&rdquo;).
+          Notifications to you always have the visitor&rsquo;s address as
+          Reply-To.
+        </p>
+        <p className="mt-1 text-xs text-(--color-warning)">
+          It goes to whatever address the visitor enters, so keep Turnstile on
+          if spam is a concern.
         </p>
       </div>
 

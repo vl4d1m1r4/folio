@@ -7,6 +7,7 @@ import type {
   PaginatedArticles,
   PaginatedMediaFiles,
   PaginatedContacts,
+  ContactEmailStatus,
   PaginatedSubscribers,
   PaginatedPages,
   AllSettings,
@@ -118,7 +119,10 @@ export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
   /** Public site config; its url is the effective one (SITE_URL applied). */
-  getSiteConfig: () => request<{ url?: string }>("/config/site"),
+  /** The saved site theme (public); null before one is saved. */
+  getThemeConfig: () => request<unknown>("/config/theme"),
+  getSiteConfig: () =>
+    request<{ url?: string; name?: string; favicon?: string }>("/config/site"),
   getRobotsConfig: () =>
     request<{ content: string; is_default: boolean; default: string }>("/config/robots"),
 };
@@ -283,8 +287,12 @@ export const adminApi = {
   getTags: () => request<string[]>("/admin/tags", { auth: true }),
 
   // Media
-  listMedia: (page = 1) =>
-    request<PaginatedMediaFiles>(`/admin/media?page=${page}`, { auth: true }),
+  /** q: keep files whose original or stored file name contains it. */
+  listMedia: (page = 1, q = "") =>
+    request<PaginatedMediaFiles>(
+      `/admin/media?page=${page}${q ? `&q=${encodeURIComponent(q)}` : ""}`,
+      { auth: true },
+    ),
   uploadMedia: (file: File) => {
     const fd = new FormData();
     fd.append("file", file);
@@ -301,6 +309,10 @@ export const adminApi = {
   // Contacts
   listContacts: (page = 1) =>
     request<PaginatedContacts>(`/admin/contacts?page=${page}`, { auth: true }),
+  deleteContact: (id: number) =>
+    request<void>(`/admin/contacts/${id}`, { method: "DELETE", auth: true }),
+  contactEmailStatus: () =>
+    request<ContactEmailStatus>("/admin/contacts/email-status", { auth: true }),
 
   // Newsletter
   listSubscribers: (page = 1) =>

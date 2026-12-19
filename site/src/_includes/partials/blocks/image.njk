@@ -2,6 +2,9 @@
 
 {%- if cc.src -%}
 
+{#- linkUrl: a URL, or a reference resolved per language (lib/links.js); one to nothing gives no link. -#}
+{%- set _link = cc.linkUrl | resolveLink(lang) if cc.linkUrl else "" -%}
+
 {# Width class — stored as Tailwind class directly #}
 {%- set _widthCls = cc.width if cc.width else "w-full" -%}
 {# Height class — stored as Tailwind class directly #}
@@ -59,20 +62,20 @@
 <div class="{{ _wCls | join(' ') }}{%- if cc.animation and cc.animation !== 'none' %} anim-child animate-{{ cc.animation }}{%- endif %}"{% if cc.animation and cc.animation !== 'none' %} data-anim-trigger="{{ cc.animTrigger if cc.animTrigger else 'scroll' }}" data-anim-once="{{ 'false' if cc.animOnce === false else 'true' }}" style="--anim-duration:{{ cc.animDuration if cc.animDuration else 600 }}ms;--anim-easing:{{ cc.animEasing if cc.animEasing else 'ease-out' }};--anim-delay:{{ cc.animDelay if cc.animDelay else 0 }}ms;"{% endif %}>
   {%- if cc.aspectRatio -%}
   <div style="aspect-ratio:{{ cc.aspectRatio }};overflow:hidden;border-radius:{{ _br }}px;">
-    {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}"{{ _linkAttrs | safe }}>{%- endif -%}
+    {%- if _link -%}<a href="{{ _link }}"{{ _linkAttrs | safe }}>{%- endif -%}
     <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
          src="{{ cc.src }}"
          alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{{ _loadAttrs | safe }}
          class="{{ _imgCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %} />
-    {%- if cc.linkUrl -%}</a>{%- endif -%}
+    {%- if _link -%}</a>{%- endif -%}
   </div>
   {%- else -%}
-  {%- if cc.linkUrl -%}<a href="{{ cc.linkUrl }}"{{ _linkAttrs | safe }}>{%- endif -%}
+  {%- if _link -%}<a href="{{ _link }}"{{ _linkAttrs | safe }}>{%- endif -%}
   <img{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
        src="{{ cc.src }}"
        alt="{{ cc.alt if cc.alt else '' }}"{{ _extra | safe }}{% if cc.eager or cc.srcset %}{{ _loadAttrs | safe }}{% endif %}
        class="{{ _imgCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if _imgStyle or cc.customStyle %} style="{{ _imgStyle }}{{ cc.customStyle }}"{% endif %} />
-  {%- if cc.linkUrl -%}</a>{%- endif -%}
+  {%- if _link -%}</a>{%- endif -%}
   {%- endif -%}
 </div>
 

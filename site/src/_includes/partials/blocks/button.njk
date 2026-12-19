@@ -1,6 +1,10 @@
 {%- set cc = b.config -%}
 {#- linkToProduct: the href is the product page of _productCtx (a product page,
-    grid or card; lib/productLinks.js buttonHref), else cc.href. -#}
+    grid or card; lib/productLinks.js buttonHref), else cc.href. A reference
+    (folio:page/3) resolves per language (lib/links.js); one to nothing makes
+    the button a <span> without a link. -#}
+{%- set _href = cc | buttonHref(_productCtx, lang) | resolveLink(lang) -%}
+{%- set _tag = "a" if _href else "span" -%}
 
 {# Size presets #}
 {%- set _size = cc.size if cc.size else "md" -%}
@@ -68,8 +72,8 @@
 
 <div class="{{ _wCls | join(' ') }}{%- if cc.animation and cc.animation !== 'none' %} anim-child animate-{{ cc.animation }}{%- endif %}"
 {%- if cc.animation and cc.animation !== 'none' %} data-anim-trigger="{{ cc.animTrigger if cc.animTrigger else 'scroll' }}" data-anim-once="{{ 'false' if cc.animOnce === false else 'true' }}" style="--anim-duration:{{ cc.animDuration if cc.animDuration else 600 }}ms;--anim-easing:{{ cc.animEasing if cc.animEasing else 'ease-out' }};--anim-delay:{{ cc.animDelay if cc.animDelay else 0 }}ms;"{% endif %}>
-  <a{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
-     href="{{ cc | buttonHref(_productCtx, lang) | escape }}"
-     target="{{ cc.target if cc.target else '_self' }}"
-     class="{{ _btnCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}" style="{{ _btnStyle }}{{ cc.customStyle }}">{{ cc.label if cc.label else "Button" }}</a>
+  <{{ _tag }}{% if cc.elementId %} id="{{ cc.elementId }}"{% endif %}
+     {%- if _href %} href="{{ _href | escape }}"
+     target="{{ cc.target if cc.target else '_self' }}"{% endif %}
+     class="{{ _btnCls | join(' ') }}{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}" style="{{ _btnStyle }}{{ cc.customStyle }}">{{ cc.label if cc.label else "Button" }}</{{ _tag }}>
 </div>

@@ -13,10 +13,11 @@ colour, highlight) and drops SVG, iframes, classes and other unknown markup.
 ## How to write it
 
 - The Text block wraps the content in its own element: `tag` `p` (the default),
-  `h1`–`h4`, `span`, `code` or `time`. Use `"tag": "span"` for markup blocks, and
-  keep the content to inline elements (`a`, `span`, `svg`, `iframe`, `img`,
-  `br`, `strong`, `em`). A `<div>`, `<ul>` or heading inside a `<p>` breaks the
-  page's markup: the browser closes the `<p>` early.
+  `h1`–`h4`, `span`, `div`, `code` or `time`. Use `"tag": "div"` for block markup
+  (a `<div>`, `<ul>`, a map wrapper) and `"tag": "span"` for inline markup
+  (`a`, `span`, `svg`, `iframe`, `img`, `br`, `strong`, `em`). A `<div>`, `<ul>`
+  or heading inside a `<p>` breaks the page's markup: the browser closes the
+  `<p>` early.
 - Give the block a `name` that warns the owner, e.g.
   `"Logo (HTML, edit in the inspector)"`, and hook CSS to classes inside the
   markup or to the block's `customClass`.

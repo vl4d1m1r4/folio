@@ -149,7 +149,7 @@ function newsletterFixture() {
 
 // Loads forms.js with the given forms and a controllable clock; returns the
 // captured fetch calls and a function that advances the clock.
-async function loadForms({ contact = [], newsletter = [] }) {
+async function loadForms({ contact = [], newsletter = [], lang } = {}) {
   const source = await readFile(
     new URL("../src/site-assets/forms.js", import.meta.url),
     "utf8",
@@ -171,6 +171,7 @@ async function loadForms({ contact = [], newsletter = [] }) {
     getElementById() {
       return null;
     },
+    documentElement: lang === undefined ? undefined : { lang },
   };
   class FakeFormData {
     constructor(form) {
@@ -265,6 +266,14 @@ test("trap value is not in the posted body", async () => {
   const body = JSON.parse(calls[0].init.body);
   assert.deepEqual(Object.keys(body).sort(), ["email", "first_name", "message"]);
   assert.ok(!Object.values(body).includes("trap-value"));
+});
+
+test("the contact form posts the page's language", async () => {
+  const fx = contactWithTrap("first");
+  const { calls, advance } = await loadForms({ contact: [fx], lang: "mk" });
+  advance(3000);
+  await fx.handlers.submit(submitEvent);
+  assert.equal(JSON.parse(calls[0].init.body).lang, "mk");
 });
 
 test("each form has its own trap", async () => {

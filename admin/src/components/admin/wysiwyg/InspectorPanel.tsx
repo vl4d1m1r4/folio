@@ -174,6 +174,7 @@ export function InspectorPanel({
         {block.type === "image" && (
           <ImageInspector
             config={block.config}
+            activeLang={activeLang}
             onConfigChange={cfgChange}
             shared={shared}
             themeColors={themeColors}
@@ -347,6 +348,7 @@ export function InspectorPanel({
             activeLang={activeLang}
             onConfigChange={cfgChange}
             onTransChange={transChange}
+            shared={shared}
             themeColors={themeColors}
             navSnapshot={navSnapshot}
             footerSnapshot={footerSnapshot}

@@ -186,10 +186,6 @@ function PageForm({
       [activeLang]: {
         ...prev[activeLang],
         sections: clonedSections,
-        slug: src.slug,
-        title: src.title,
-        meta_title: src.meta_title,
-        meta_description: src.meta_description,
       },
     }));
   }

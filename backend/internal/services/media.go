@@ -143,7 +143,7 @@ func (c *Core) registerMedia() {
 // ── Media ─────────────────────────────────────────────────────────────────────
 
 // ListMedia lists uploads newest first; a non-empty query keeps those whose
-// original name contains it (case-insensitive).
+// original or stored file name contains it (case-insensitive).
 func (c *Core) ListMedia(ctx context.Context, query string, limit, offset int) ([]models.MediaFile, int, error) {
 	if q := strings.TrimSpace(query); q != "" {
 		return c.repo.SearchMediaFiles(ctx, q, limit, offset)

@@ -256,6 +256,10 @@ func (h *PublicHandler) GetHomeSections(c echo.Context) error {
 
 // resolveBlockTranslations merges the requested language's translation fields into
 // each block's config, removes the raw translations key, and recurses into children.
+// sharedLinkKeys are the link fields config holds for every language and
+// translations[lang] overrides; an empty override is no override.
+var sharedLinkKeys = map[string]bool{"href": true, "cta_url": true, "linkUrl": true}
+
 func resolveBlockTranslations(blocks []map[string]json.RawMessage, lang string) {
 	for i, block := range blocks {
 		if translationsRaw, ok := block["translations"]; ok {
@@ -272,6 +276,11 @@ func resolveBlockTranslations(blocks []map[string]json.RawMessage, lang string) 
 					var langFields map[string]json.RawMessage
 					if err := json.Unmarshal(langData, &langFields); err == nil {
 						for k, v := range langFields {
+							// An empty link override means "use the shared
+							// link", as the admin edits it.
+							if sharedLinkKeys[k] && string(v) == `""` {
+								continue
+							}
 							config[k] = v
 						}
 					}

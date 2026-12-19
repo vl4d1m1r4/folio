@@ -7,13 +7,16 @@ import {
   CustomStyleSection,
 } from "./InspectorShared";
 import { AnimationSection } from "./AnimationSection";
+import { LinkField } from "../LinkField";
 import type { SharedFields } from "./blockText";
 import { parseIntrinsicSize } from "./imageSize";
 
 interface ImageInspectorProps {
   config: Record<string, unknown>;
+  /** Language the link chip's title is shown in. */
+  activeLang?: string;
   onConfigChange: (key: string, value: unknown) => void;
-  /** Alt text: shared by every language unless one overrides it. */
+  /** Alt text and link: shared by every language unless one overrides them. */
   shared: SharedFields;
   themeColors?: Record<string, string>;
 }
@@ -25,11 +28,13 @@ const numInput =
 
 export function ImageInspector({
   config: c,
+  activeLang,
   onConfigChange,
   shared,
 }: ImageInspectorProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const alt = shared.view("alt");
+  const link = shared.view("linkUrl");
 
   return (
     <div>
@@ -88,6 +93,28 @@ export function ImageInspector({
             placeholder={alt.placeholder ?? "Describe the image…"}
             className="w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
           />
+        </div>
+
+        {/* Link */}
+        <div className="py-3">
+          <p className={sLabel}>
+            Link (optional)
+            {link.hint && (
+              <span className="ml-1 normal-case tracking-normal font-normal">
+                {link.hint}
+              </span>
+            )}
+          </p>
+          <LinkField
+            value={link.value}
+            onChange={(v) => shared.onChange("linkUrl", v)}
+            placeholder={link.placeholder ?? "https://… or pick a page"}
+            lang={activeLang}
+            aria-label="Image link"
+          />
+          <p className="text-[11px] text-(--color-muted) mt-1">
+            Makes the picture a link, named by its alt text.
+          </p>
         </div>
 
         {/* Sizing */}

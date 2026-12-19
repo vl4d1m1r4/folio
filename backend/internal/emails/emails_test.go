@@ -358,3 +358,52 @@ func mustRenderWith(t *testing.T, kind string, o Order, s map[string]string, peo
 	}
 	return subj, body
 }
+
+func TestRenderContactConfirmation(t *testing.T) {
+	subj, body, err := RenderContactConfirmation("My <Site>", Strings("en", "en", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subj != "We received your message" {
+		t.Errorf("subject = %q", subj)
+	}
+	if !strings.Contains(body, "Thank you for your message") {
+		t.Errorf("body:\n%s", body)
+	}
+	// {site} in a stored subject is the site name; a leftover {name} is
+	// dropped, never filled with what the visitor typed.
+	stored := map[string]map[string]string{"en": {"email_contact_confirmation_subject": "Thanks {name} from {site}"}}
+	if subj, _, _ := RenderContactConfirmation("Radost", Strings("en", "en", stored)); subj != "Thanks from Radost" {
+		t.Errorf("subject = %q", subj)
+	}
+}
+
+// Macedonian has built-in confirmation texts; stored ones win over them.
+func TestStrings_BuiltInLanguageDefaults(t *testing.T) {
+	mk := Strings("mk", "en", nil)
+	if mk["email_contact_confirmation_subject"] != "Ја добивме вашата порака" {
+		t.Errorf("mk subject = %q", mk["email_contact_confirmation_subject"])
+	}
+	if mk["email_total"] != "Total" {
+		t.Errorf("keys without mk default stay English: %q", mk["email_total"])
+	}
+	if en := Strings("en", "mk", nil); en["email_contact_confirmation_subject"] != "We received your message" {
+		t.Errorf("en visitor on mk site = %q", en["email_contact_confirmation_subject"])
+	}
+	stored := map[string]map[string]string{"mk": {"email_contact_confirmation_subject": "Благодариме"}}
+	if got := Strings("mk", "mk", stored)["email_contact_confirmation_subject"]; got != "Благодариме" {
+		t.Errorf("stored mk = %q", got)
+	}
+	// A seeded English value doesn't hide the mk default.
+	seeded := map[string]map[string]string{"en": {"email_contact_confirmation_subject": "We received your message"}}
+	if got := Strings("mk", "en", seeded)["email_contact_confirmation_subject"]; got != "Ја добивме вашата порака" {
+		t.Errorf("mk over seeded en = %q", got)
+	}
+	for lang, m := range LanguageDefaults {
+		for k := range m {
+			if _, ok := Defaults[k]; !ok {
+				t.Errorf("LanguageDefaults[%q] has %q, which has no English default", lang, k)
+			}
+		}
+	}
+}

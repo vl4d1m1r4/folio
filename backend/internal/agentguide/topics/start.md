@@ -80,6 +80,8 @@ Build a new site in this order. Each step names its tools.
    a draft later with `update_page_meta({"page_id": 3, "is_published": true})`.
 6. **Navigation.** Call `set_links({"kind": "nav", …})` (and `"footer"`), using
    `{"type": "page", "page_id": …}` items so each language gets its own URL.
+   In blocks, link the site's own pages, articles and products with references
+   (`folio:page/<id>`, `get_guide("composition")`), not typed URLs.
 7. **Header and footer.** Build `header_sections` and `footer_sections` with
    `replace_tree()` or `insert_block()`.
 8. **Page content.** Build each page's default-language tree, then call

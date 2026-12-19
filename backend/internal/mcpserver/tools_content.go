@@ -19,7 +19,7 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	// Pages.
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name:        "list_pages",
-		Description: "List the custom pages: id, published flag, and per language the slug, title, meta fields and block count. A page's blocks are one tree per language: read them with get_tree({page_id, lang}).",
+		Description: "List the custom pages: id, published flag, and per language the slug, title, meta fields and block count. A page's blocks are one tree per language: read them with get_tree({page_id, lang}). Link to a page from a block or a nav item with the reference folio:page/<id>.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in listIn) (listPagesOut, error) { return listPages(ctx, d, in) })
 
@@ -49,7 +49,7 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	// Articles.
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name:        "list_articles",
-		Description: "List articles newest first, 20 per page: id, publish date, featured flag, cover and per language the slug, title, excerpt and tag (no body; use get_article).",
+		Description: "List articles newest first, 20 per page: id, publish date, featured flag, cover and per language the slug, title, excerpt and tag (no body; use get_article). Link to an article from a block or a nav item with the reference folio:article/<id>.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in listIn) (listArticlesOut, error) { return listArticles(ctx, d, in) })
 
@@ -95,7 +95,7 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name:        "list_media",
-		Description: "List uploads newest first, 50 per page; query keeps those whose original file name contains it. Check here before uploading an image the site may already have.",
+		Description: "List uploads newest first, 50 per page; query keeps those whose original or stored file name contains it. Check here before uploading an image the site may already have. Link a file (a PDF) by its url (/uploads/<filename>).",
 		Annotations: readOnly,
 	}, func(ctx context.Context, in listMediaIn) (listMediaOut, error) { return listMedia(ctx, d, in) })
 }

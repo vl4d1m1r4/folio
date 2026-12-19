@@ -137,6 +137,9 @@ document.addEventListener("DOMContentLoaded", () => {
       form.setAttribute("aria-busy", "true");
 
       const data = Object.fromEntries(new FormData(form).entries());
+      // The page's language, for the visitor's confirmation email.
+      const lang = document.documentElement?.lang;
+      if (lang) data.lang = lang;
 
       try {
         const res = await fetch("/api/v1/contact", {
