@@ -441,12 +441,27 @@ func TestPatchThemeQuotedFallbackStack(t *testing.T) {
 		`{"fonts":{"fallback":"Arial\\</style>"}}`,
 		`{"fonts":{"fallback":"Arial,\nserif"}}`,
 		`{"fonts":{"body":"Inter'); } x {"}}`,
-		`{"fonts":{"heading":"\"Inter\""}}`,
+		`{"fonts":{"heading":"Inter\\"}}`,
 		`{"colors":{"bad key":"#000"}}`,
 		`{"radius":{"x;y":"1px"}}`,
 		`{"spacing":{"a b":"1px"}}`,
 	} {
 		_, _, err := c.PatchSetting(agentCtx(""), "theme", json.RawMessage(patch))
 		wantStatus(t, err, 422)
+	}
+}
+
+func TestPatchThemeQuotedBodyFont(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	repo.SetSetting(ctx, "theme", `{"colors":{"accent":"#1a56db"},
+		"fonts":{"body":"Foo \"Bar\"","heading":"It's","fallback":"serif"},
+		"radius":{"button":"8px"}}`)
+	got, _, err := c.PatchSetting(agentCtx(""), "theme", json.RawMessage(`{"colors":{"accent":"#000000"}}`))
+	if err != nil {
+		t.Fatalf("unrelated patch: %v", err)
+	}
+	if !strings.Contains(string(got), `"body":"Foo \"Bar\""`) {
+		t.Fatalf("theme %s", got)
 	}
 }

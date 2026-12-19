@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "folio:setting/theme",
   "title": "Theme",
-  "description": "Colours, fonts and radii, flattened into CSS custom properties (--color-*, --font-*, --radius-*) in <style id=\"folio-theme\">. Values go into CSS unescaped, so they may not contain ; { } < > backslashes or line breaks, and font names and colours may not contain quotes.",
+  "description": "Colours, fonts and radii, flattened into CSS custom properties (--color-*, --font-*, --radius-*) in <style id=\"folio-theme\">. Values go into CSS unescaped, so they may not contain ; { } < > backslashes or line breaks, and colours and font URLs may not contain quotes.",
   "type": "object",
   "required": [
     "colors",
@@ -83,7 +83,7 @@
           "description": "Heading font family."
         },
         "fallback": {
-          "$ref": "#/$defs/fontStack",
+          "$ref": "#/$defs/font",
           "description": "CSS font stack used when the fonts above are unavailable, e.g. \"system-ui, sans-serif\"."
         },
         "body_url": {
@@ -96,7 +96,7 @@
         }
       },
       "additionalProperties": {
-        "$ref": "#/$defs/fontStack"
+        "$ref": "#/$defs/font"
       },
       "propertyNames": {
         "$ref": "#/$defs/name"
@@ -159,8 +159,8 @@
     },
     "font": {
       "type": "string",
-      "pattern": "^[^;{}<>\"'\\\\\n\r]*$",
-      "description": "A font family name, unquoted (it is placed inside '…' in @font-face)."
+      "pattern": "^[^;{}<>\\\\\n\r]*$",
+      "description": "A font family name or a CSS font stack; names may be quoted, e.g. \"Helvetica Neue\", Arial, sans-serif."
     },
     "fontUrl": {
       "type": [
@@ -173,11 +173,6 @@
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]+$",
       "description": "A key, used in a CSS variable name."
-    },
-    "fontStack": {
-      "type": "string",
-      "pattern": "^[^;{}<>\\\\\n\r]*$",
-      "description": "A CSS font stack; family names may be quoted, e.g. \"Helvetica Neue\", Arial, sans-serif."
     }
   },
   "propertyNames": {
