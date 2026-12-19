@@ -7,6 +7,7 @@ import {
 } from "../../components/admin/shopShared";
 import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
+import SiteUrlAgentNote from "../../components/admin/SiteUrlAgentNote";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
 import { VAT_OPTIONS } from "../../utils/price";
@@ -597,6 +598,7 @@ function GeneralTab({
       {field("name")}
       {field("tagline")}
       {field("url")}
+      <SiteUrlAgentNote />
       {field("bookingUrl")}
 
       <div>
