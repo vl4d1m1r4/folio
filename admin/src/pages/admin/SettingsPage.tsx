@@ -2047,11 +2047,11 @@ const UI_STRING_GROUPS: {
       { key: "email_contact_message", label: "Contact message: Message" },
       {
         key: "email_contact_confirmation_subject",
-        label: "Visitor confirmation: subject ({site} = site name, {name} = sender)",
+        label: "Visitor confirmation: subject ({site} = site name)",
       },
       {
         key: "email_contact_confirmation_intro",
-        label: "Visitor confirmation: text above the copy of the message",
+        label: "Visitor confirmation: text",
       },
       { key: "email_test_subject", label: "Test email: subject ({site} = site name)" },
       { key: "email_test_intro", label: "Test email: text" },
@@ -2366,11 +2366,16 @@ function EmailTab({
           Send visitors a confirmation
         </label>
         <p className="mt-1 text-xs text-(--color-muted)">
-          After a contact form message is saved, the visitor gets an email
-          thanking them, with a copy of their message, in the language of the
-          page they wrote from. Edit its texts on the Translations tab
-          (&ldquo;Visitor confirmation&rdquo;). Notifications to you always
-          have the visitor&rsquo;s address as Reply-To.
+          After a contact form message is saved, the visitor gets a short
+          thank-you email (your texts and the site name only, nothing they
+          typed) in the language of the page they wrote from. Edit its texts on
+          the Translations tab (&ldquo;Visitor confirmation&rdquo;).
+          Notifications to you always have the visitor&rsquo;s address as
+          Reply-To.
+        </p>
+        <p className="mt-1 text-xs text-(--color-warning)">
+          It goes to whatever address the visitor enters, so keep Turnstile on
+          if spam is a concern.
         </p>
       </div>
 
