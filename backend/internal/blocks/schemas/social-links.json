@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/social-links",
+  "x-label": "Social Links",
+  "x-purpose": "A list of all the social links from Settings > Footer & Social (platform and URL), each with its platform icon. Entries without a URL are skipped. The links are not stored in the block.",
+  "x-use-when": [
+    "A footer or contact section that shows every configured social profile",
+    "A vertical list in a footer column, or a horizontal row of icons and names"
+  ],
+  "x-avoid-when": [
+    "Showing one profile: use Single social link",
+    "Custom link text or a different URL: use Button or Text"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "social-links-176600040000-sox4y",
+    "type": "social-links",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "show_icons": true,
+      "icon_style": "outline",
+      "layout": "vertical",
+      "link_color": null,
+      "hover_color": null
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "show_icons": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the platform icon before the name."
+        },
+        "icon_style": {
+          "enum": [
+            "outline",
+            "filled"
+          ],
+          "default": "outline",
+          "description": "Icon style option. The admin stores it, but the site and canvas do not use it yet (same icons either way)."
+        },
+        "layout": {
+          "enum": [
+            "horizontal",
+            "vertical"
+          ],
+          "default": "horizontal",
+          "description": "A wrapping row or a column."
+        },
+        "link_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Link color. null = var(--color-muted)."
+        },
+        "hover_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Color on hover. null = var(--color-text)."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Extra CSS classes added to the <ul> element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}
