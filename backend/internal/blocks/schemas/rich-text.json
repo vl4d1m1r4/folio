@@ -47,7 +47,7 @@
           "description": "Formatted body as HTML from the admin's rich text editor (headings, paragraphs, lists, links, images, bold/italic). In a home/header/footer tree the per-language value lives in translations[lang].content; in a page tree it lives in config.content."
         },
         "paddingTop": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
@@ -57,7 +57,7 @@
           "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
         "paddingBottom": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
@@ -67,7 +67,7 @@
           "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
         "paddingLeft": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
@@ -77,7 +77,7 @@
           "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
         "paddingRight": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
         },
@@ -103,19 +103,6 @@
         {
           "type": "string",
           "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
-        }
-      ],
-      "default": 0
-    },
-    "spacingNonNeg": {
-      "oneOf": [
-        {
-          "type": "number",
-          "minimum": 0
-        },
-        {
-          "type": "string",
-          "pattern": "^\\[\\d+(\\.\\d+)?px\\]$"
         }
       ],
       "default": 0

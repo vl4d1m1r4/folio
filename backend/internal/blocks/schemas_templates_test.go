@@ -112,3 +112,15 @@ func TestTemplateBlocksStrictAcceptsUnclampedAdminNumbers(t *testing.T) {
 		t.Fatalf("strict rejected unclamped admin numbers: %v", err)
 	}
 }
+
+// The admin's padding inputs do not clamp: -8px is stored as -2 and -5px as
+// "[-5px]", so strict validation must accept negative padding.
+func TestStrictAcceptsNegativePaddingFromAdmin(t *testing.T) {
+	tree := `[{"id":"t","type":"text","visible":true,"order":0,"config":{"content":"x","paddingTop":-2,"paddingLeft":"[-5px]"}},
+ {"id":"i","type":"image","visible":true,"order":1,"config":{"src":"/uploads/a.webp","paddingBottom":-2}},
+ {"id":"b","type":"button","visible":true,"order":2,"config":{"label":"x","paddingRight":"[-5px]"}},
+ {"id":"r","type":"rich-text","visible":true,"order":3,"config":{"content":"<p>x</p>","paddingTop":-1}}]`
+	if _, err := Default().ValidateTree(parseBlocks(t, tree), ValidateOptions{Mode: ModeHome, Strict: true}); err != nil {
+		t.Fatalf("strict rejected negative padding: %v", err)
+	}
+}

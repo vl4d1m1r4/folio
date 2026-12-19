@@ -85,7 +85,7 @@
           "description": "Corner radius in px."
         },
         "paddingTop": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
@@ -95,7 +95,7 @@
           "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
         "paddingBottom": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
@@ -105,7 +105,7 @@
           "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
         "paddingLeft": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
@@ -115,7 +115,7 @@
           "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
         "paddingRight": {
-          "$ref": "#/$defs/spacingNonNeg",
+          "$ref": "#/$defs/spacing",
           "default": 0,
           "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
         },
@@ -144,19 +144,6 @@
         {
           "type": "string",
           "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
-        }
-      ],
-      "default": 0
-    },
-    "spacingNonNeg": {
-      "oneOf": [
-        {
-          "type": "number",
-          "minimum": 0
-        },
-        {
-          "type": "string",
-          "pattern": "^\\[\\d+(\\.\\d+)?px\\]$"
         }
       ],
       "default": 0
