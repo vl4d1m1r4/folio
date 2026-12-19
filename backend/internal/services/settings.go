@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"folio/internal/actor"
@@ -715,4 +716,85 @@ func (c *Core) EditSectionTree(ctx context.Context, key string, edit func([]bloc
 		return nil, WriteResult{}, err
 	}
 	return tree.Blocks, res, nil
+}
+
+// SaveBlockPattern stores block as a block pattern in the admin's shape
+// ({id, name, mode, created_at, block}; admin/src/api/blockPatterns.ts) and
+// returns it. Every block in it gets a fresh id. With id, that pattern is
+// replaced (keeping its created_at); otherwise a new "pat-…" pattern is
+// appended. The saved pattern is validated strictly for agents, the others
+// as stored. Patterns do not change the site, so nothing is built.
+func (c *Core) SaveBlockPattern(ctx context.Context, id, name, mode string, block blocks.Block) (json.RawMessage, WriteResult, error) {
+	tree := []blocks.Block{block}
+	freshIDs(tree)
+	encBlock, err := encodeValue(tree[0])
+	if err != nil {
+		return nil, WriteResult{}, err
+	}
+	id = strings.TrimSpace(id)
+	enc := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+	savedID := id
+	val, res, err := c.putSetting(ctx, blockPatternsKey, func(stored json.RawMessage) (json.RawMessage, error) {
+		var list []map[string]json.RawMessage
+		if !isEmptyJSON(stored) && json.Unmarshal(stored, &list) != nil {
+			return nil, Invalid("the stored block_patterns is not a list of patterns; fix it in the admin first")
+		}
+		p := map[string]json.RawMessage{"name": enc(name), "mode": enc(mode), "block": encBlock}
+		if id == "" {
+			savedID = "pat-" + randomHex(12)
+			p["id"] = enc(savedID)
+			p["created_at"] = enc(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+			return encodeValue(append(list, p))
+		}
+		for i, old := range list {
+			var oldID string
+			_ = json.Unmarshal(old["id"], &oldID)
+			if oldID != id {
+				continue
+			}
+			p["id"] = enc(id)
+			if ca, ok := old["created_at"]; ok {
+				p["created_at"] = ca
+			} else {
+				p["created_at"] = enc(time.Now().UTC().Format("2006-01-02T15:04:05.000Z"))
+			}
+			list[i] = p
+			return encodeValue(list)
+		}
+		return nil, NotFound(fmt.Sprintf("no block pattern with id %q (list_block_patterns lists them)", id))
+	})
+	if err != nil {
+		return nil, WriteResult{}, err
+	}
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(val, &list); err != nil {
+		return nil, WriteResult{}, internalError("failed to read saved block patterns", err)
+	}
+	for _, p := range list {
+		var pid string
+		_ = json.Unmarshal(p["id"], &pid)
+		if pid == savedID {
+			out, err := encodeValue(p)
+			return out, res, err
+		}
+	}
+	return nil, WriteResult{}, internalError("saved block pattern missing", nil)
+}
+
+// freshIDs gives every block in bs a new id, unique within bs.
+func freshIDs(bs []blocks.Block) {
+	var clear func(bs []blocks.Block)
+	clear = func(bs []blocks.Block) {
+		for i := range bs {
+			bs[i].ID = ""
+			clear(bs[i].Children)
+		}
+	}
+	for {
+		clear(bs)
+		blocks.AssignIDs(bs)
+		if len(blocks.DuplicateIDs(bs)) == 0 {
+			return
+		}
+	}
 }
