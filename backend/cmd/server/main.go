@@ -268,8 +268,7 @@ func main() {
 		productsH.SetCatalogSyncer(commerce.NewClient(commerceCfg.URL, commerceCfg.Secret))
 		settingsH.SetAfterShopSave(productsH.ResyncShopSettings)
 	}
-	// The service core that handlers and the MCP server will share. Not used
-	// by any handler yet.
+	// The service core that handlers and the MCP server share.
 	core := services.NewCore(services.CoreConfig{
 		Repo:            repo,
 		Blocks:          blocks.Default(),
@@ -277,7 +276,9 @@ func main() {
 		UploadDir:       uploadDir,
 		CommerceEnabled: commerceCfg.Enabled,
 	})
-	_ = core
+	adminH.SetCore(core)
+	pagesH.SetCore(core)
+	productsH.SetCore(core)
 
 	// 7. Echo setup
 	e := echo.New()

@@ -15,11 +15,12 @@ import (
 
 	"folio/internal/config"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
 
-const staleWriteMessage = "This record was modified by someone else since you opened it. Reload to get the latest version."
+const staleWriteMessage = services.StaleWriteMessage
 
 // ProductsHandler serves the product catalog: public reads and admin CRUD.
 type ProductsHandler struct {
@@ -33,14 +34,18 @@ type ProductsHandler struct {
 	syncer catalogSyncer
 	// syncMu serializes pushes so an older product state is never pushed last.
 	syncMu sync.Mutex
+	core   *services.Core
 }
+
+// SetCore makes the handler use the shared service core.
+func (h *ProductsHandler) SetCore(core *services.Core) { h.core = core }
 
 // SetCommerceEnabled records whether the commerce service runs behind Folio.
 func (h *ProductsHandler) SetCommerceEnabled(enabled bool) { h.commerceEnabled = enabled }
 
 // NewProductsHandler creates a ProductsHandler that rebuilds via site/build.sh.
 func NewProductsHandler(repo *models.Repository, cfg *config.Config) *ProductsHandler {
-	return &ProductsHandler{repo: repo, cfg: cfg, rebuild: triggerSiteRebuild}
+	return &ProductsHandler{repo: repo, cfg: cfg, rebuild: triggerSiteRebuild, core: newDefaultCore(repo, "")}
 }
 
 // shopSettings is the parsed "shop" setting.
@@ -130,7 +135,7 @@ func validateProduct(p models.Product) error {
 		if t.Slug == "" || t.Title == "" {
 			return validationError(fmt.Sprintf("translation %q requires slug and title", t.LangCode))
 		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
+		if msg := services.ReservedItemSlugError(t.Slug); msg != "" {
 			return validationError(msg)
 		}
 	}

@@ -1,9 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -12,10 +12,13 @@ import (
 	"sync"
 	"time"
 
+	"folio/internal/actor"
+	"folio/internal/blocks"
 	"folio/internal/builds"
 	"folio/internal/config"
 	"folio/internal/media"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
@@ -31,6 +34,7 @@ type AdminHandler struct {
 	webp media.WebPEncoder
 	// quota refuses uploads past the storage limit; nil means unlimited.
 	quota *storageQuota
+	core  *services.Core
 }
 
 // SetStorageQuota enables the storage limit for media uploads.
@@ -44,8 +48,12 @@ func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir stri
 		uploadDir: uploadDir,
 		optimize:  optimizeImageWithCWebP,
 		webp:      media.CWebP,
+		core:      newDefaultCore(repo, uploadDir),
 	}
 }
+
+// SetCore makes the handler use the shared service core.
+func (h *AdminHandler) SetCore(core *services.Core) { h.core = core }
 
 // siteBuildScript is the path of site/build.sh: $SITE_BUILD_SCRIPT, or
 // ../site/build.sh relative to backend/ in dev.
@@ -66,13 +74,58 @@ var installDefaultBuilds sync.Once
 // are serialized (build.sh deletes leftover $SITE_DIST.tmp.* on start) and
 // triggers during a running build coalesce into one follow-up build.
 func triggerSiteRebuild() <-chan error {
+	ensureDefaultBuilds()
+	_, ch := builds.Default().Trigger("admin")
+	return ch
+}
+
+// ensureDefaultBuilds installs the script build manager as the default once,
+// unless main.go has already set one.
+func ensureDefaultBuilds() {
 	installDefaultBuilds.Do(func() {
 		if builds.Default() == nil {
 			builds.SetDefault(builds.NewManager(builds.ScriptRunner(siteBuildScript()), 50))
 		}
 	})
-	_, ch := builds.Default().Trigger("admin")
-	return ch
+}
+
+// newDefaultCore builds the service core a handler uses until main.go hands
+// it the shared one. Its builds fall back to the default manager.
+func newDefaultCore(repo *models.Repository, uploadDir string) *services.Core {
+	return services.NewCore(services.CoreConfig{
+		Repo:      repo,
+		Blocks:    blocks.Default(),
+		Builds:    builds.Default(),
+		UploadDir: uploadDir,
+	})
+}
+
+// adminContext is the request context marked as an admin session, for
+// service calls.
+func adminContext(c echo.Context) context.Context {
+	ensureDefaultBuilds()
+	return actor.With(c.Request().Context(), actor.Actor{Kind: actor.Admin})
+}
+
+// respondServiceError sends a service error with its status and message, and
+// any other error as a 500 with fallback.
+func respondServiceError(c echo.Context, err error, fallback string) error {
+	if se, ok := services.AsError(err); ok {
+		return respondError(c, se.Status, se.Error())
+	}
+	log.Printf("[services] %s: %v", fallback, err)
+	return respondError(c, http.StatusInternalServerError, fallback)
+}
+
+const rebuildFailedWarning = "Site regeneration failed — check server logs."
+
+// waitForRebuild waits up to 30 s for the write's site build and returns the
+// rebuild_warning to send: non-empty only when the build finished and failed.
+func waitForRebuild(res services.WriteResult) string {
+	if err, done := res.WaitBuild(30 * time.Second); done && err != nil {
+		return rebuildFailedWarning
+	}
+	return ""
 }
 
 func paginationParams(c echo.Context) (limit, offset, page int) {
@@ -96,7 +149,7 @@ func paginationParams(c echo.Context) (limit, offset, page int) {
 // ListArticles — GET /admin/articles
 func (h *AdminHandler) ListArticles(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListAllArticles(c.Request().Context(), limit, offset)
+	items, total, err := h.core.ListArticles(c.Request().Context(), limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load articles")
 	}
@@ -114,12 +167,9 @@ func (h *AdminHandler) GetArticleByID(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-	a, err := h.repo.GetArticleByID(c.Request().Context(), id)
+	a, err := h.core.GetArticle(c.Request().Context(), id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if a == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
+		return respondServiceError(c, err, "failed to load article")
 	}
 	return c.JSON(http.StatusOK, a)
 }
@@ -130,52 +180,16 @@ func (h *AdminHandler) CreateArticle(c echo.Context) error {
 	if err := c.Bind(&a); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	if len(a.Translations) == 0 {
-		return respondError(c, http.StatusUnprocessableEntity, "at least one translation is required")
-	}
-
-	// Validate each translation and check slug uniqueness.
-	for _, t := range a.Translations {
-		if t.Slug == "" || t.Title == "" {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-
-	id, err := h.repo.CreateArticle(c.Request().Context(), a)
+	created, res, err := h.core.CreateArticle(adminContext(c), a)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to create article")
-	}
-	a.ID = id
-
-	var rebuildWarning string
-	if a.PublishedAt != nil {
-		select {
-		case rebuildErr := <-triggerSiteRebuild():
-			if rebuildErr != nil {
-				rebuildWarning = "Site regeneration failed — check server logs."
-			}
-		case <-time.After(30 * time.Second):
-			// Still running; don't block the response.
-		}
+		return respondServiceError(c, err, "failed to create article")
 	}
 
 	type resp struct {
 		models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusCreated, resp{Article: a, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusCreated, resp{Article: *created, RebuildWarning: waitForRebuild(res)})
 }
 
 // UpdateArticle — PUT /admin/articles/:id
@@ -184,13 +198,8 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-
-	existing, err := h.repo.GetArticleByID(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
+	if _, err := h.core.GetArticle(c.Request().Context(), id); err != nil {
+		return respondServiceError(c, err, "failed to load article")
 	}
 
 	var a models.Article
@@ -199,52 +208,16 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 	}
 	a.ID = id
 
-	// Validate slug uniqueness for each provided translation.
-	for _, t := range a.Translations {
-		if t.Slug == "" || t.Title == "" {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if msg := reservedItemSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-
-	wasPublished := existing.PublishedAt != nil
-	if err := h.repo.UpdateArticle(c.Request().Context(), a, a.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
-		if errors.Is(err, models.ErrStaleWrite) {
-			return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to update article")
-	}
-
-	updated, _ := h.repo.GetArticleByID(c.Request().Context(), id)
-
-	var rebuildWarning string
-	publishChanged := (a.PublishedAt != nil) != wasPublished
-	if publishChanged || (a.PublishedAt != nil) {
-		select {
-		case rebuildErr := <-triggerSiteRebuild():
-			if rebuildErr != nil {
-				rebuildWarning = "Site regeneration failed — check server logs."
-			}
-		case <-time.After(30 * time.Second):
-		}
+	updated, res, err := h.core.UpdateArticle(adminContext(c), a, a.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		return respondServiceError(c, err, "failed to update article")
 	}
 
 	type resp struct {
 		*models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: waitForRebuild(res)})
 }
 
 // DeleteArticle — DELETE /admin/articles/:id
@@ -253,8 +226,8 @@ func (h *AdminHandler) DeleteArticle(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid article id")
 	}
-	if err := h.repo.DeleteArticle(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete article")
+	if _, err := h.core.DeleteArticle(adminContext(c), id); err != nil {
+		return respondServiceError(c, err, "failed to delete article")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -294,39 +267,17 @@ func (h *AdminHandler) SetArticlePublished(c echo.Context) error {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
 
-	existing, err := h.repo.GetArticleByID(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load article")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "article not found")
-	}
-
-	err = h.repo.SetArticlePublishedAt(c.Request().Context(), id, req.PublishedAt,
+	updated, res, err := h.core.SetArticlePublished(adminContext(c), id, req.PublishedAt,
 		req.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
-	if errors.Is(err, models.ErrStaleWrite) {
-		return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-	}
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to update article")
-	}
-
-	updated, _ := h.repo.GetArticleByID(c.Request().Context(), id)
-
-	var rebuildWarning string
-	select {
-	case rebuildErr := <-triggerSiteRebuild():
-		if rebuildErr != nil {
-			rebuildWarning = "Site regeneration failed — check server logs."
-		}
-	case <-time.After(30 * time.Second):
+		return respondServiceError(c, err, "failed to update article")
 	}
 
 	type resp struct {
 		*models.Article
 		RebuildWarning string `json:"rebuild_warning,omitempty"`
 	}
-	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: rebuildWarning})
+	return c.JSON(http.StatusOK, resp{Article: updated, RebuildWarning: waitForRebuild(res)})
 }
 
 // TriggerRebuild manually triggers a site rebuild.

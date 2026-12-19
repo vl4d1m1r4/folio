@@ -1,4 +1,4 @@
-package handlers
+package services
 
 import (
 	"fmt"
@@ -20,17 +20,17 @@ func normalizeSlug(slug string) string {
 	return strings.ToLower(strings.Trim(strings.TrimSpace(slug), "/"))
 }
 
-// reservedPageSlugError returns the 422 message when slug belongs to a built-in page.
-func reservedPageSlugError(slug string) string {
+// ReservedPageSlugError returns the 422 message when slug belongs to a built-in page.
+func ReservedPageSlugError(slug string) string {
 	if builtInPageSlugs[normalizeSlug(slug)] {
 		return fmt.Sprintf("slug %q is reserved for a built-in page", slug)
 	}
 	return ""
 }
 
-// reservedItemSlugError returns the 422 message when an article or product
+// ReservedItemSlugError returns the 422 message when an article or product
 // slug would overwrite its listing page (/<lang>/articles/index.html).
-func reservedItemSlugError(slug string) string {
+func ReservedItemSlugError(slug string) string {
 	if normalizeSlug(slug) == "index" {
 		return fmt.Sprintf("slug %q is reserved for the listing page", slug)
 	}

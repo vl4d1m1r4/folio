@@ -693,6 +693,39 @@ func (r *Repository) DeleteArticle(ctx context.Context, id int64) error {
 	return err
 }
 
+// RestoreArticle puts an article back to a snapshot: the row is re-inserted
+// under a.ID when it was deleted (or updated in place, keeping created_at)
+// and its translations are replaced by a's. updated_at becomes now;
+// content_updated_at is kept, or NULL for a re-inserted row.
+func (r *Repository) RestoreArticle(ctx context.Context, a Article) error {
+	return r.InTx(ctx, func(tx *Repository) error {
+		if _, err := tx.q.ExecContext(ctx, `
+			INSERT INTO articles (id, is_featured, cover_image_path, published_at)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				is_featured=excluded.is_featured, cover_image_path=excluded.cover_image_path,
+				published_at=excluded.published_at, updated_at=CURRENT_TIMESTAMP`,
+			a.ID, boolToInt(a.IsFeatured), a.CoverImagePath, timePtrToStr(a.PublishedAt),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM article_translations WHERE article_id = ?`, a.ID); err != nil {
+			return err
+		}
+		for _, t := range a.Translations {
+			if _, err := tx.q.ExecContext(ctx, `
+				INSERT INTO article_translations
+					(article_id, lang_code, slug, title, excerpt, body, tag, meta_title, meta_description)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				a.ID, t.LangCode, t.Slug, t.Title, t.Excerpt, t.Body, t.Tag, t.MetaTitle, t.MetaDescription,
+			); err != nil {
+				return fmt.Errorf("restore translation %s: %w", t.LangCode, err)
+			}
+		}
+		return nil
+	})
+}
+
 // ── ContactSubmissions ────────────────────────────────────────────────────────
 
 func (r *Repository) CreateContactSubmission(ctx context.Context, cs ContactSubmission) (int64, error) {
@@ -1255,6 +1288,35 @@ func (r *Repository) UpdatePage(ctx context.Context, p Page, knownUpdatedAt stri
 func (r *Repository) DeletePage(ctx context.Context, id int64) error {
 	_, err := r.q.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, id)
 	return err
+}
+
+// RestorePage puts a page back to a snapshot: the row is re-inserted under
+// p.ID when it was deleted (or updated in place, keeping created_at) and its
+// translations are replaced by p's. updated_at becomes now.
+func (r *Repository) RestorePage(ctx context.Context, p Page) error {
+	return r.InTx(ctx, func(tx *Repository) error {
+		if _, err := tx.q.ExecContext(ctx, `
+			INSERT INTO pages (id, is_published) VALUES (?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				is_published=excluded.is_published, updated_at=CURRENT_TIMESTAMP`,
+			p.ID, boolToInt(p.IsPublished),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM page_translations WHERE page_id = ?`, p.ID); err != nil {
+			return err
+		}
+		for _, t := range p.Translations {
+			if _, err := tx.q.ExecContext(ctx, `
+				INSERT INTO page_translations (page_id, lang_code, slug, title, body, sections, meta_title, meta_description)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, t.LangCode, t.Slug, t.Title, t.Body, sectionsJSON(t.Sections), t.MetaTitle, t.MetaDescription,
+			); err != nil {
+				return fmt.Errorf("restore page translation %s: %w", t.LangCode, err)
+			}
+		}
+		return nil
+	})
 }
 
 // PageSlugConflictExists returns true if a different page already uses the slug.

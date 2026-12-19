@@ -105,7 +105,7 @@ type Core struct {
 }
 
 func NewCore(cfg CoreConfig) *Core {
-	return &Core{
+	c := &Core{
 		repo:            cfg.Repo,
 		blocks:          cfg.Blocks,
 		builds:          cfg.Builds,
@@ -113,6 +113,9 @@ func NewCore(cfg CoreConfig) *Core {
 		commerceEnabled: cfg.CommerceEnabled,
 		entities:        map[changes.EntityType]entityKind{},
 	}
+	c.registerPages()
+	c.registerArticles()
+	return c
 }
 
 // entityKind tells change sets how to read and restore one entity type.
