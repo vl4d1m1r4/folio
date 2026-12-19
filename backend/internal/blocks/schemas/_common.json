@@ -67,8 +67,10 @@
     },
     "color": {
       "type": ["string", "null"],
+      "pattern": "^[^'\"\\\\;<>`]*$",
+      "not": { "type": "string", "pattern": "(?i)javascript|expression" },
       "default": null,
-      "description": "CSS color: hex (#1a1a1a), rgb()/rgba(), or a theme variable such as var(--color-accent) (preferred, it follows the theme). null = the theme default."
+      "description": "CSS color: hex (#1a1a1a), rgb()/rgba()/hsl(), or a theme variable such as var(--color-accent) (preferred, it follows the theme). null = the theme default. No quotes, backslashes, ; < > or `."
     },
     "spacingPx": {
       "type": "number",
