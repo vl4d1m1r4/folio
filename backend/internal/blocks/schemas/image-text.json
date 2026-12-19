@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/image-text",
+  "x-label": "Image + Text",
+  "x-purpose": "A two-column section: an image on one side (half width, rounded) and a headline with rich-text body on the other. On narrow screens they stack. Without an image the text takes the full width. The body is HTML, rendered as written. Inside a Container it fills the parent's width, otherwise it is a centered section.",
+  "x-use-when": [
+    "A simple feature or about section: one picture next to a heading and a few paragraphs",
+    "Alternating left/right sections down a page (image_position)"
+  ],
+  "x-avoid-when": [
+    "Anything with several images, buttons, custom proportions or vertical centering rules: compose it from a Container (row) with an Image and a Text block",
+    "A banner with text over a photo: use a Container with backgroundImage and backgroundOverlay"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "image-text-1766000140000-i1t2x",
+    "type": "image-text",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "image_url": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp",
+      "image_position": "left"
+    },
+    "translations": {
+      "en": {
+        "headline": "About the studio",
+        "body": "<p>We work with <strong>local</strong> growers.</p>"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "image_url": {
+          "type": "string",
+          "default": "",
+          "description": "Image URL, normally /uploads/<file>. Empty = no image (the text takes the full width). The image alt text is the headline."
+        },
+        "image_position": {
+          "enum": [
+            "left",
+            "right"
+          ],
+          "default": "left",
+          "description": "Which side the image is on from md screens up (on mobile the image is always on top)."
+        },
+        "headline": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading (h2). Empty hides it. Also used as the image alt text. In a home, article or product tree the per-language value lives in translations[lang].headline; in a page tree it lives in config.headline."
+        },
+        "body": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Body as HTML (paragraphs, lists, links, as the admin's rich-text editor writes it), output unescaped. In a home, article or product tree the per-language value lives in translations[lang].body; in a page tree it lives in config.body."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

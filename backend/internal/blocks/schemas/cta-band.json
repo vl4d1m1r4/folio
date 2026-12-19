@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/cta-band",
+  "x-label": "CTA band",
+  "x-purpose": "A centered call-to-action strip: a headline, an optional sentence and one accent-colored button. Outside a Container it is a full-width band with a surface background and a top border; inside one it is a plain centered block. IMPORTANT: it renders nothing unless cta_url is set or the site has a booking URL configured, in which case the button falls back to that URL.",
+  "x-use-when": [
+    "A closing \"Book a call\" / \"Get in touch\" strip at the bottom of a page with one clear action"
+  ],
+  "x-avoid-when": [
+    "Anything beyond one headline, one sentence and one button (two buttons, an image, custom colors): compose it from a Container with Text and Button blocks",
+    "A hero banner: use Hero",
+    "Newsletter signup: use Newsletter"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "cta-band-1766000130000-c1t2a",
+    "type": "cta-band",
+    "visible": true,
+    "order": 0,
+    "config": {},
+    "translations": {
+      "en": {
+        "headline": "Ready to plan your trip?",
+        "body": "Tell us where you want to go.",
+        "cta_label": "Get in touch",
+        "cta_url": "/en/contact.html"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "headline": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading (h2). Empty falls back to \"Ready to get started?\". In a home, article or product tree the per-language value lives in translations[lang].headline; in a page tree it lives in config.headline."
+        },
+        "body": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Sentence under the heading, plain text. Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].body; in a page tree it lives in config.body."
+        },
+        "cta_label": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Button text. Empty falls back to \"Book a call\". In a home, article or product tree the per-language value lives in translations[lang].cta_label; in a page tree it lives in config.cta_label."
+        },
+        "cta_url": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Button target (URL or path). Empty uses the site's booking URL; if there is none, the whole block is not rendered. Translatable so each language can link to its own page. In a home, article or product tree the per-language value lives in translations[lang].cta_url; in a page tree it lives in config.cta_url."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

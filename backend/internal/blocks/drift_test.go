@@ -19,9 +19,6 @@ import (
 // yet. Tasks 4–8 remove a family from here as they add its schemas; the set
 // must end up empty.
 var pendingSchemas = map[string]bool{
-	"hero": true, "featured-articles": true, "latest-articles": true,
-	"cta-band": true, "image-text": true, "testimonials": true,
-	"newsletter": true, "contact-form": true,
 	"nav-links": true, "subnav-links": true, "single-nav-item": true, "social-links": true,
 	"single-social-link": true, "article-grid": true, "article-card": true, "article-image": true,
 	"article-title": true, "article-excerpt": true, "article-date": true, "article-tag": true,
