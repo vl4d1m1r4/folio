@@ -13,8 +13,12 @@ import (
 // side by side, so a field that leaves the browser's parser mid-comment or
 // inside an <iframe> can make the next field's attribute text into markup.
 // Checking each field alone can't see that; normalizing can: a field parsed
-// as a fragment and serialized again is self-contained (every element
-// closed, no comments, attribute values quoted and escaped).
+// as a fragment and serialized again leaves the parser where it found it
+// (every element it opens is closed, no comment or raw-text element is left
+// open, attribute values are quoted and escaped). The output is not free of
+// comment-closer text: a tag name such as <x--> survives, and could end a
+// comment already open before the field, but what follows it is the field's
+// own well-formed, checked markup.
 
 // htmlFields lists, per block type, the config (and translation) keys the
 // site renders as HTML.
