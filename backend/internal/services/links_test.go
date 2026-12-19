@@ -53,6 +53,17 @@ func TestAgentLinkRefsMustExist(t *testing.T) {
 		t.Fatalf("error = %q", se.Error())
 	}
 
+	// References work only in the fields the site resolves.
+	_, _, err = c.SetSetting(agentCtx(""), "social_links", json.RawMessage(`[{"platform":"x","url":"folio:page/1"}]`))
+	if se := wantStatus(t, err, 422); !strings.Contains(se.Error(), blocks.MisplacedRefMessage) {
+		t.Fatalf("error = %q", se.Error())
+	}
+	video := blocks.Block{Type: "video", Visible: true, Config: map[string]any{"url": good}}
+	_, _, err = c.EditTree(agentCtx(""), home, insertOp(video))
+	if se := wantStatus(t, err, 422); !strings.Contains(se.Error(), blocks.MisplacedRefMessage) {
+		t.Fatalf("error = %q", se.Error())
+	}
+
 	// The admin may store a dangling ref (the site renders no link).
 	if _, _, err := c.EditTree(adminCtx(), home, insertOp(linkButton("folio:product/42"))); err != nil {
 		t.Fatalf("admin: %v", err)

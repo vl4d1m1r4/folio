@@ -58,8 +58,9 @@ type ValidateOptions struct {
 	// for agents without the code scope.
 	NoScript bool
 	// RefExists, when set, rejects in strict blocks a link reference
-	// (folio:page/<id>, …) whose target it reports missing, except values
-	// the block already had in its baseline. Set it for agents.
+	// (folio:page/<id>, …) whose target it reports missing, and a folio:
+	// value in a URL field the site does not resolve (see BlockRefKeys),
+	// except values the block already had in its baseline. Set it for agents.
 	RefExists func(LinkRef) bool
 }
 
@@ -214,6 +215,11 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 			}
 		}
 		if v.o.RefExists != nil && (strict || v.record != nil) {
+			for _, h := range blockMisplacedRefs(b, p) {
+				if known := v.knownKey(b, "misref\x00"+h.Value); strict && !known {
+					v.rejected = append(v.rejected, Issue{h.Path, MisplacedRefMessage})
+				}
+			}
 			for _, h := range blockRefHits(b, p) {
 				if v.o.RefExists(h.Ref) {
 					continue

@@ -810,13 +810,18 @@ func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key strin
 			return nil, err
 		}
 	}
-	if key == "nav_links" || key == "footer_links" {
+	{
+		// References resolve only in nav and footer link urls.
+		var refKeys map[string]bool
+		if key == "nav_links" || key == "footer_links" {
+			refKeys = blocks.NavRefKeys
+		}
 		var next, prev any
 		_ = decodeJSON(val, &next)
 		if stored != nil {
 			_ = decodeJSON(stored, &prev)
 		}
-		if err := checkLinkRefs(ctx, r, key, next, prev); err != nil {
+		if err := checkLinkRefs(ctx, r, key, next, prev, refKeys); err != nil {
 			return nil, err
 		}
 	}

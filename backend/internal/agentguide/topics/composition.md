@@ -55,7 +55,10 @@ an `external` item of the link lists (`set_links()`).
   language; no per-language override needed.
 - It survives slug changes. If the target is deleted (or never published),
   the element renders without a link: a Button as plain text.
-- Writes are checked: a reference to an id that does not exist is refused.
+- Writes are checked: a reference to an id that does not exist is refused,
+  and so is a reference in any other field (a Video `url`, an Image `src`,
+  social links), where it would not resolve. In Text content, link with a
+  URL.
 - The owner sees it as "Page: About us" in the admin's link field. Prefer
   references over typed internal URLs (`/en/about/`); keep URLs for other
   sites, anchors (`#contact`) and built-in pages (`/en/contact/`).

@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 // Link references. A link field (a button's href, an image's linkUrl, a
@@ -61,13 +62,22 @@ func (h RefHit) Issue() Issue {
 
 func (h RefHit) key() string { return "ref\x00" + h.Value }
 
-// LinkRefs returns the well-formed link references held by URL fields (keys
-// naming a url, href or link, as ScriptHits sees them) anywhere in v
-// (decoded JSON; path names it).
-func LinkRefs(path string, v any) []RefHit {
+// BlockRefKeys are the block config keys the site resolves references in.
+var BlockRefKeys = map[string]bool{"href": true, "cta_url": true, "linkUrl": true}
+
+// NavRefKeys are the nav and footer link keys the site resolves references in.
+var NavRefKeys = map[string]bool{"url": true}
+
+// MisplacedRefMessage is the issue for a reference in a field the site
+// doesn't resolve, where it would be output as a broken link.
+const MisplacedRefMessage = "a folio: reference only works in a Button's href, an Image's linkUrl, a Hero or CTA band cta_url and a nav or footer link's url; put a URL here"
+
+// LinkRefs returns the well-formed link references held by keys (key
+// names) anywhere in v (decoded JSON; path names it).
+func LinkRefs(path string, v any, keys map[string]bool) []RefHit {
 	var out []RefHit
 	walkStrings(path, "", v, func(p, key, s string) {
-		if !isURLKey(key) {
+		if !keys[key] {
 			return
 		}
 		if ref, ok := ParseLinkRef(s); ok {
@@ -77,14 +87,15 @@ func LinkRefs(path string, v any) []RefHit {
 	return out
 }
 
-// NewLinkRefs returns the references of next whose value prev does not hold.
-func NewLinkRefs(path string, next, prev any) []RefHit {
+// NewLinkRefs returns the references of next (in keys) whose value prev
+// does not hold.
+func NewLinkRefs(path string, next, prev any, keys map[string]bool) []RefHit {
 	old := map[string]bool{}
-	for _, h := range LinkRefs(path, prev) {
+	for _, h := range LinkRefs(path, prev, keys) {
 		old[h.Value] = true
 	}
 	var out []RefHit
-	for _, h := range LinkRefs(path, next) {
+	for _, h := range LinkRefs(path, next, keys) {
 		if !old[h.Value] {
 			out = append(out, h)
 		}
@@ -92,8 +103,39 @@ func NewLinkRefs(path string, next, prev any) []RefHit {
 	return out
 }
 
-func blockRefHits(b *Block, p string) []RefHit {
-	out := LinkRefs(p+".config", map[string]any(b.Config))
+// MisplacedRefs returns the values starting with "folio:" in URL fields
+// (keys naming a url, href, link, src or image) other than allowed.
+func MisplacedRefs(path string, v any, allowed map[string]bool) []RefHit {
+	var out []RefHit
+	walkStrings(path, "", v, func(p, key, s string) {
+		if allowed[key] || !isURLKey(key) || !strings.HasPrefix(s, "folio:") {
+			return
+		}
+		ref, _ := ParseLinkRef(s)
+		out = append(out, RefHit{p, s, ref})
+	})
+	return out
+}
+
+// NewMisplacedRefs is MisplacedRefs for the values prev does not hold.
+func NewMisplacedRefs(path string, next, prev any, allowed map[string]bool) []Issue {
+	old := map[string]bool{}
+	for _, h := range MisplacedRefs(path, prev, allowed) {
+		old[h.Value] = true
+	}
+	var out []Issue
+	for _, h := range MisplacedRefs(path, next, allowed) {
+		if !old[h.Value] {
+			out = append(out, Issue{h.Path, MisplacedRefMessage})
+		}
+	}
+	return out
+}
+
+// blockStrings calls collect on the block's config and on each language's
+// translations (sorted), with their paths.
+func blockStrings[T any](b *Block, p string, collect func(path string, v any) []T) []T {
+	out := collect(p+".config", map[string]any(b.Config))
 	langs := make([]string, 0, len(b.Translations))
 	for lang := range b.Translations {
 		langs = append(langs, lang)
@@ -104,7 +146,15 @@ func blockRefHits(b *Block, p string) []RefHit {
 		for k, v := range b.Translations[lang] {
 			fields[k] = v
 		}
-		out = append(out, LinkRefs(p+".translations."+lang, fields)...)
+		out = append(out, collect(p+".translations."+lang, fields)...)
 	}
 	return out
+}
+
+func blockRefHits(b *Block, p string) []RefHit {
+	return blockStrings(b, p, func(path string, v any) []RefHit { return LinkRefs(path, v, BlockRefKeys) })
+}
+
+func blockMisplacedRefs(b *Block, p string) []RefHit {
+	return blockStrings(b, p, func(path string, v any) []RefHit { return MisplacedRefs(path, v, BlockRefKeys) })
 }

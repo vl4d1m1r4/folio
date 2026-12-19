@@ -29,14 +29,16 @@ func refExists(ctx context.Context, r *models.Repository) func(blocks.LinkRef) b
 }
 
 // checkLinkRefs rejects, for an agent, link references in next (decoded
-// JSON; what names it) to missing targets, except values prev already held.
-func checkLinkRefs(ctx context.Context, r *models.Repository, what string, next, prev any) error {
+// JSON; what names it) to missing targets in the keys the site resolves
+// (refKeys; nil for none), and folio: values in other URL fields, except
+// values prev already held.
+func checkLinkRefs(ctx context.Context, r *models.Repository, what string, next, prev any, refKeys map[string]bool) error {
 	exists := refExists(ctx, r)
 	if exists == nil {
 		return nil
 	}
-	var issues []blocks.Issue
-	for _, h := range blocks.NewLinkRefs(what, next, prev) {
+	issues := blocks.NewMisplacedRefs(what, next, prev, refKeys)
+	for _, h := range blocks.NewLinkRefs(what, next, prev, refKeys) {
 		if !exists(h.Ref) {
 			issues = append(issues, h.Issue())
 		}

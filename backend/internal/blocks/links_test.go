@@ -157,3 +157,27 @@ func TestLinkRefMissingTarget(t *testing.T) {
 		t.Errorf("stored dangling ref rejected: %v", err)
 	}
 }
+
+func TestMisplacedLinkRef(t *testing.T) {
+	bs := parseBlocks(t, `[
+	 {"id":"v1","type":"video","visible":true,"order":0,"config":{"url":"folio:page/1"}},
+	 {"id":"i1","type":"image","visible":true,"order":1,"config":{"src":"folio:page/1","alt":"A","linkUrl":"folio:page/1"}}
+	]`)
+	exists := func(LinkRef) bool { return true }
+	_, err := Default().ValidateTree(bs, ValidateOptions{Mode: ModeHome, Strict: true, RefExists: exists})
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"sections[0].config.url: " + MisplacedRefMessage, "sections[1].config.src: " + MisplacedRefMessage} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q in: %v", want, err)
+		}
+	}
+	if strings.Contains(err.Error(), "config.linkUrl") {
+		t.Errorf("linkUrl flagged: %v", err)
+	}
+	// The admin (no RefExists) is not checked.
+	if _, err := Default().ValidateTree(bs, ValidateOptions{Mode: ModeHome}); err != nil {
+		t.Errorf("admin: %v", err)
+	}
+}
