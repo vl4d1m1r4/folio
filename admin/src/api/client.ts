@@ -117,6 +117,8 @@ const shopPath = (p: string) => `/admin/shop/${p}`;
 export const api = {
   getLanguages: () => request<Language[]>("/config/languages"),
   getShopConfig: () => request<ShopConfig>("/config/shop"),
+  /** Public site config; its url is the effective one (SITE_URL applied). */
+  getSiteConfig: () => request<{ url?: string }>("/config/site"),
   getRobotsConfig: () =>
     request<{ content: string; is_default: boolean; default: string }>("/config/robots"),
 };

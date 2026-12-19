@@ -351,6 +351,7 @@ export default function SettingsPage() {
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
       qc.invalidateQueries({ queryKey: ["shopConfig"] });
       qc.invalidateQueries({ queryKey: ["robots"] });
+      qc.invalidateQueries({ queryKey: ["siteConfig"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -553,6 +554,12 @@ function isValidCurrency(code: string): boolean {
   return /^[A-Z]{3}$/.test(code);
 }
 
+/** Same rule as the backend: empty, or the placeholder config.yaml seeds. */
+function isPlaceholderSiteUrl(url: string | undefined): boolean {
+  const u = (url ?? "").trim().replace(/\/+$/, "").toLowerCase();
+  return u === "" || u === "https://yourblog.com";
+}
+
 const DEFAULT_SHOP: ShopSettings = {
   catalog_enabled: false,
   currency: "MKD",
@@ -571,6 +578,22 @@ function GeneralTab({
   const [mediaPicker, setMediaPicker] = useState<"favicon" | "logo" | null>(
     null,
   );
+  // While the saved and the edited URL are both still the placeholder, the
+  // public site uses the URL the host sets ($SITE_URL), if there is one.
+  const { data: savedSettings } = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminApi.getSettings,
+  });
+  const { data: publicSite } = useQuery({
+    queryKey: ["siteConfig"],
+    queryFn: api.getSiteConfig,
+  });
+  const hostUrl =
+    isPlaceholderSiteUrl(savedSettings?.site?.url) &&
+    isPlaceholderSiteUrl(site.url) &&
+    !isPlaceholderSiteUrl(publicSite?.url)
+      ? publicSite?.url
+      : undefined;
 
   function field(key: keyof typeof site) {
     return (
@@ -598,6 +621,12 @@ function GeneralTab({
       {field("name")}
       {field("tagline")}
       {field("url")}
+      {hostUrl && (
+        <p className="-mt-3 text-xs text-(--color-muted)">
+          Set by your host: <span className="font-mono">{hostUrl}</span>.
+          Enter your own URL above to override it.
+        </p>
+      )}
       <SiteUrlAgentNote />
       {field("bookingUrl")}
 

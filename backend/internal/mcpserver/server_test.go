@@ -552,14 +552,19 @@ func TestSiteOverview(t *testing.T) {
 	if out.SiteURL != testSite || out.MCPURL != testSite+"/mcp" {
 		t.Errorf("urls = %q %q", out.SiteURL, out.MCPURL)
 	}
-	// SITE_URL alone pins the connection URL but not the site build's URL.
-	if !slices.Contains(out.Notes, siteURLNote) {
-		t.Errorf("notes = %v, want the admin site URL note", out.Notes)
+	// SITE_URL gives the site build its URL too, so no note.
+	if slices.Contains(out.Notes, siteURLNote) {
+		t.Errorf("notes = %v, want no site URL note with SITE_URL set", out.Notes)
+	}
+	t.Setenv("SITE_URL", "")
+	out = decode[overviewOut](t, call(t, e.client(tok), "get_site_overview", map[string]any{}))
+	if !slices.Contains(out.Notes, siteURLNote) || out.SiteURL != "" {
+		t.Errorf("notes = %v, url = %q; want the site URL note and no url with neither set", out.Notes, out.SiteURL)
 	}
 	e.repo.SetSetting(ctx, "site", `{"name":"Blog","url":"https://blog.example"}`)
 	out = decode[overviewOut](t, call(t, e.client(tok), "get_site_overview", map[string]any{}))
-	if slices.Contains(out.Notes, siteURLNote) {
-		t.Errorf("notes = %v, want no site URL note once the admin URL is set", out.Notes)
+	if slices.Contains(out.Notes, siteURLNote) || out.SiteURL != "https://blog.example" {
+		t.Errorf("notes = %v, url = %q; want no note once the admin URL is set", out.Notes, out.SiteURL)
 	}
 }
 

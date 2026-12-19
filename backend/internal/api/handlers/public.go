@@ -40,10 +40,24 @@ func (h *PublicHandler) GetSiteConfig(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to load site config")
 	}
 	if v != "" {
+		// The url is resolved against $SITE_URL on every read and never
+		// written back, so a later domain change follows.
+		var site map[string]json.RawMessage
+		if json.Unmarshal([]byte(v), &site) != nil {
+			return c.JSONBlob(http.StatusOK, []byte(v))
+		}
+		var stored string
+		_ = json.Unmarshal(site["url"], &stored)
+		if eff := effectiveSiteURL(stored); eff != stored {
+			site["url"], _ = json.Marshal(eff)
+			return c.JSON(http.StatusOK, site)
+		}
 		return c.JSONBlob(http.StatusOK, []byte(v))
 	}
 	// Fall back to config.yaml
-	return c.JSON(http.StatusOK, h.cfg.Site)
+	site := h.cfg.Site
+	site.URL = effectiveSiteURL(site.URL)
+	return c.JSON(http.StatusOK, site)
 }
 
 // GetNavConfig returns nav links from DB settings, with page slugs resolved for ?lang=.
