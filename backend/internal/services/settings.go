@@ -419,7 +419,7 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 		return nil, err
 	}
 	tolerated, err := c.registry().ValidateTree(tree, opts)
-	logTolerated(tolerated)
+	logTolerated(key, tolerated)
 	if err != nil {
 		return nil, Invalid(err.Error())
 	}
@@ -520,9 +520,22 @@ func jsonValue(v any) any {
 	return out
 }
 
-func logTolerated(issues []blocks.Issue) {
-	for _, is := range issues {
-		log.Printf("[blocks] tolerated: %s: %s", is.Path, is.Message)
+// toleratedLine summarizes the issues a write kept in the tree or setting
+// where (see blocks.ValidateTree): their count and the first one. "" when
+// there are none.
+func toleratedLine(where string, issues []blocks.Issue) string {
+	if len(issues) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("[blocks] kept %d existing issue(s) in %s; first: %s: %s",
+		len(issues), where, issues[0].Path, issues[0].Message)
+}
+
+// logTolerated logs one line per validated write for the issues it kept,
+// instead of one per issue.
+func logTolerated(where string, issues []blocks.Issue) {
+	if line := toleratedLine(where, issues); line != "" {
+		log.Print(line)
 	}
 }
 
@@ -577,6 +590,8 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 		}
 	}
 	rewrite := false
+	var kept []blocks.Issue
+	defer func() { logTolerated(blockPatternsKey, kept) }()
 	for i, p := range list {
 		path := fmt.Sprintf("%s[%d]", blockPatternsKey, i)
 		var id, name, mode string
@@ -607,7 +622,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 			if pStrict {
 				return nil, Invalid(path + ".mode: " + msg)
 			}
-			logTolerated([]blocks.Issue{{Path: path + ".mode", Message: msg}})
+			kept = append(kept, blocks.Issue{Path: path + ".mode", Message: msg})
 		}
 		rawBlock, ok := p["block"]
 		if !ok || isEmptyJSON(rawBlock) {
@@ -631,7 +646,7 @@ func (c *Core) checkBlockPatterns(ctx context.Context, val, stored json.RawMessa
 		}
 		// ValidateTree names the lone block block[0]; report it as block.
 		tolerated, err := c.registry().ValidateTree(tree, popts)
-		logTolerated(renameRoot(tolerated, path+".block[0]", path+".block"))
+		kept = append(kept, renameRoot(tolerated, path+".block[0]", path+".block")...)
 		if err != nil {
 			var ve *blocks.ValidationError
 			if errors.As(err, &ve) {

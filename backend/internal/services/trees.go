@@ -33,6 +33,15 @@ type Tree struct {
 // IsPage reports whether ref addresses a page tree.
 func (r TreeRef) IsPage() bool { return r.Section == "" }
 
+// label names the tree in log lines: the section key, or "page <id> <lang>
+// sections".
+func (r TreeRef) label() string {
+	if r.IsPage() {
+		return fmt.Sprintf("page %d %s sections", r.PageID, r.Lang)
+	}
+	return r.Section
+}
+
 // check requires exactly one of page_id+lang or section, and a known section.
 func (r TreeRef) check() error {
 	page := r.PageID != 0 || r.Lang != ""
@@ -196,7 +205,7 @@ func (c *Core) baseline(opts blocks.ValidateOptions, prev []blocks.Block) map[st
 // block, or editing next to one, does not fail on what was already stored;
 // new blocks get no such tolerance. For an agent without the code scope the
 // HTML fields the write changed (compared with prevHTML) are normalized.
-func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[string]bool, prevHTML map[string]string, bs []blocks.Block, touched map[string]bool) error {
+func (c *Core) prepareTree(where string, opts blocks.ValidateOptions, baseline map[string]map[string]bool, prevHTML map[string]string, bs []blocks.Block, touched map[string]bool) error {
 	strictIDs := make(map[string]bool, len(touched))
 	for id, t := range touched {
 		if t {
@@ -211,7 +220,7 @@ func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[
 		return err
 	}
 	tolerated, err := c.registry().ValidateTree(bs, opts)
-	logTolerated(tolerated)
+	logTolerated(where, tolerated)
 	if err != nil {
 		return Invalid(err.Error())
 	}
@@ -286,7 +295,7 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 		if next == nil {
 			next = []blocks.Block{}
 		}
-		if err := c.prepareTree(opts, base, prevHTML, next, touched); err != nil {
+		if err := c.prepareTree(ref.label(), opts, base, prevHTML, next, touched); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, next); err != nil {
@@ -348,7 +357,7 @@ func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, 
 				return err
 			}
 		}
-		if err := c.prepareTree(opts, c.baseline(opts, src), blocks.HTMLValues(src), src, map[string]bool{}); err != nil {
+		if err := c.prepareTree(ref.label(), opts, c.baseline(opts, src), blocks.HTMLValues(src), src, map[string]bool{}); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, src); err != nil {

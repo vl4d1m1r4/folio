@@ -213,9 +213,7 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 			return err
 		}
 		tolerated, err := c.registry().ValidateTree(tree, opts)
-		for _, is := range tolerated {
-			log.Printf("[blocks] tolerated: %s: %s", is.Path, is.Message)
-		}
+		logTolerated(root, tolerated)
 		if err != nil {
 			return Invalid(err.Error())
 		}
