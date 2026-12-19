@@ -499,7 +499,7 @@ func TestAccount_SuccessResetsLimit(t *testing.T) {
 
 // admitted sends n requests at once and counts the answers that were not
 // 429, i.e. the attempts that were actually checked (answered wrongStatus).
-// Any other answer than 429, 500 or wrongStatus fails the test.
+// Any other answer than 429 or wrongStatus fails the test.
 func admitted(t *testing.T, n, wrongStatus int, send func() *httptest.ResponseRecorder) int {
 	t.Helper()
 	var wg sync.WaitGroup
@@ -515,10 +515,7 @@ func admitted(t *testing.T, n, wrongStatus int, send func() *httptest.ResponseRe
 			mu.Lock()
 			defer mu.Unlock()
 			switch rec.Code {
-			// 500: the recovery-code lookup can hit SQLITE_BUSY under this
-			// burst (Folio's DB has no busy_timeout); nothing was checked
-			// and the attempt is taken back.
-			case http.StatusTooManyRequests, http.StatusInternalServerError:
+			case http.StatusTooManyRequests:
 			case wrongStatus:
 				got++
 			default:
