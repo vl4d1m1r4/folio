@@ -168,3 +168,28 @@ func TestTouchChangeSet(t *testing.T) {
 		t.Fatalf("not touched: %v", cs.LastWriteAt)
 	}
 }
+
+func TestDeleteChangeSetIfEmpty(t *testing.T) {
+	repo := models.NewRepository(openTestDB(t))
+	ctx := context.Background()
+	for _, id := range []string{"cs_empty", "cs_used"} {
+		if err := repo.CreateChangeSet(ctx, models.ChangeSet{ID: id, Label: id, Owner: "pat:1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repo.RecordEntityBefore(ctx, "cs_used", "setting", "k", []byte(`1`), true); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := repo.DeleteChangeSetIfEmpty(ctx, "cs_empty"); err != nil || !deleted {
+		t.Fatalf("empty set: deleted=%v err=%v", deleted, err)
+	}
+	if cs, _ := repo.GetChangeSet(ctx, "cs_empty"); cs != nil {
+		t.Fatal("empty set still there")
+	}
+	if deleted, err := repo.DeleteChangeSetIfEmpty(ctx, "cs_used"); err != nil || deleted {
+		t.Fatalf("used set: deleted=%v err=%v", deleted, err)
+	}
+	if cs, _ := repo.GetChangeSet(ctx, "cs_used"); cs == nil {
+		t.Fatal("used set was deleted")
+	}
+}

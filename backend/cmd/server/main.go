@@ -17,16 +17,21 @@ import (
 	"github.com/labstack/echo/v4/middleware"
 
 	"folio/internal/agentauth"
+	"folio/internal/agentguide"
 	"folio/internal/api/handlers"
 	"folio/internal/blocks"
 	"folio/internal/builds"
 	"folio/internal/commerce"
 	"folio/internal/config"
 	"folio/internal/db"
+	"folio/internal/mcpserver"
 	jwtMiddleware "folio/internal/middleware"
 	"folio/internal/models"
 	"folio/internal/services"
 )
+
+// version is reported to MCP clients; set it with -ldflags "-X main.version=…".
+var version = "dev"
 
 func getEnv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
@@ -306,10 +311,13 @@ func main() {
 	e.Use(middleware.Recover())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
-		// MCP-Protocol-Version: MCP clients in a browser send it when they
-		// fetch the OAuth metadata.
-		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization, "MCP-Protocol-Version"},
-		AllowMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		// MCP-Protocol-Version, Mcp-Session-Id, Last-Event-ID: MCP clients in
+		// a browser send them to /mcp and when they fetch the OAuth metadata.
+		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization,
+			"MCP-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"},
+		// WWW-Authenticate carries the OAuth resource metadata URL on a 401.
+		ExposeHeaders: []string{"WWW-Authenticate", "Mcp-Session-Id"},
+		AllowMethods:  []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 	}))
 
 	// 8. Health check — required by ONCE for zero-downtime deploys
@@ -476,6 +484,19 @@ func main() {
 	// group. Registration is limited to 10 per minute per IP.
 	oauthSrv := &agentauth.OAuthServer{Repo: repo, Now: time.Now, SiteName: siteName(repo)}
 	oauthSrv.Register(e, admin, jwtMiddleware.RateLimit(10))
+
+	// MCP server for agents (spec §5): bearer tokens only, no SameOrigin
+	// (bearer credentials are not ambient), rate-limited per credential.
+	blockReg := blocks.Default()
+	e.Any("/mcp", echo.WrapHandler(mcpserver.Handler(mcpserver.Deps{
+		Core:            core,
+		Repo:            repo,
+		Blocks:          blockReg,
+		Builds:          builds.Default(),
+		Guide:           agentguide.New(blockReg),
+		CommerceEnabled: commerceCfg.Enabled,
+		Version:         version,
+	})))
 
 	admin.GET("/pages", pagesH.ListPages)
 	admin.POST("/pages", pagesH.CreatePage)

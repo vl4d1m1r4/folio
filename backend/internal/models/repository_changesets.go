@@ -184,6 +184,20 @@ func (r *Repository) CloseChangeSet(ctx context.Context, id string) error {
 	return err
 }
 
+// DeleteChangeSetIfEmpty deletes set id when no entity was recorded in it,
+// so a write that failed or changed nothing leaves no empty set behind. It
+// reports whether the set was deleted.
+func (r *Repository) DeleteChangeSetIfEmpty(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`DELETE FROM change_sets WHERE id = ?
+		 AND NOT EXISTS (SELECT 1 FROM change_set_entities WHERE change_set_id = ?)`, id, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // MarkChangeSetUndone records that set undoID undid set id.
 func (r *Repository) MarkChangeSetUndone(ctx context.Context, id, undoID string) error {
 	_, err := r.q.ExecContext(ctx, `UPDATE change_sets SET undone_by = ? WHERE id = ?`, undoID, id)
