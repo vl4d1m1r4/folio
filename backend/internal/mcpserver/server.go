@@ -168,6 +168,8 @@ func newServer(d Deps, scopes actor.ScopeSet) *mcp.Server {
 	addTreeTools(s, d, scopes)
 	addDesignTools(s, d, scopes)
 	addSettingsTools(s, d, scopes)
+	addCatalogTools(s, d, scopes)
+	addBookingTools(s, d, scopes)
 	return s
 }
 

@@ -69,6 +69,13 @@ func (f *fakeRunner) run(ctx context.Context) ([]byte, error) {
 // adds test-only tools to every server the handler builds.
 func newEnv(t *testing.T, rate float64, burst int, extra func(s *mcp.Server, granted actor.ScopeSet)) *testEnv {
 	t.Helper()
+	return newEnvWith(t, rate, burst, extra, nil)
+}
+
+// newEnvWith is newEnv with the core configuration adjusted by cfg (when
+// non-nil), e.g. to plug in a booking API.
+func newEnvWith(t *testing.T, rate float64, burst int, extra func(s *mcp.Server, granted actor.ScopeSet), cfg func(*services.CoreConfig)) *testEnv {
+	t.Helper()
 	t.Setenv("SITE_URL", testSite)
 	conn, err := db.Open(filepath.Join(t.TempDir(), "folio.db"))
 	if err != nil {
@@ -85,14 +92,18 @@ func newEnv(t *testing.T, rate float64, burst int, extra func(s *mcp.Server, gra
 	t.Cleanup(func() { close(fr.release) })
 	mgr := builds.NewManager(fr.run, 50)
 	reg := blocks.Default()
-	core := services.NewCore(services.CoreConfig{Repo: repo, Blocks: reg, Builds: mgr, UploadDir: t.TempDir(),
+	cc := services.CoreConfig{Repo: repo, Blocks: reg, Builds: mgr, UploadDir: t.TempDir(),
 		MediaOptimize: func(data []byte, dstPath string, _, _ int, _ bool) error { return os.WriteFile(dstPath, data, 0o644) },
 		MediaWebP: func(_ image.Image, dstPath string, _ int) error {
 			return os.WriteFile(dstPath, []byte("RIFF\x00\x00\x00\x00WEBP"), 0o644)
 		},
-	})
+	}
+	if cfg != nil {
+		cfg(&cc)
+	}
+	core := services.NewCore(cc)
 	d := Deps{Core: core, Repo: repo, Blocks: reg, Builds: mgr, Guide: agentguide.New(reg),
-		Version: "test", RatePerSec: rate, Burst: burst}
+		CommerceEnabled: cc.Booking != nil, Version: "test", RatePerSec: rate, Burst: burst}
 	h := newHandler(d, func(scopes actor.ScopeSet) *mcp.Server {
 		s := newServer(d, scopes)
 		if extra != nil {
