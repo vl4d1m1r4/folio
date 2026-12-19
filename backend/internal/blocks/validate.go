@@ -57,6 +57,10 @@ type ValidateOptions struct {
 	// blocks, except values the block already had in its baseline. Set it
 	// for agents without the code scope.
 	NoScript bool
+	// RefExists, when set, rejects in strict blocks a link reference
+	// (folio:page/<id>, …) whose target it reports missing, except values
+	// the block already had in its baseline. Set it for agents.
+	RefExists func(LinkRef) bool
 }
 
 // BlockKey identifies a block in a Baseline: its id and its type, so a
@@ -206,6 +210,16 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 			for _, h := range blockScriptHits(b, p) {
 				if known := v.knownKey(b, h.key()); strict && !known {
 					v.rejected = append(v.rejected, h.Issue)
+				}
+			}
+		}
+		if v.o.RefExists != nil && (strict || v.record != nil) {
+			for _, h := range blockRefHits(b, p) {
+				if v.o.RefExists(h.Ref) {
+					continue
+				}
+				if known := v.knownKey(b, h.key()); strict && !known {
+					v.rejected = append(v.rejected, h.Issue())
 				}
 			}
 		}
@@ -499,6 +513,10 @@ func leafMessage(e *jsonschema.ValidationError) string {
 		return "must be one of " + strings.Join(want, "|")
 	case *kind.Type:
 		return fmt.Sprintf("must be %s, got %s", strings.Join(k.Want, " or "), k.Got)
+	case *kind.Pattern:
+		if k.Want == LinkRefPattern {
+			return LinkRefMessage
+		}
 	}
 	return e.ErrorKind.LocalizedString(printer)
 }

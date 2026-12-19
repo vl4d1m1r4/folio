@@ -63,9 +63,10 @@
         },
         "cta_url": {
           "type": "string",
+          "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$",
           "default": "",
           "x-translatable": true,
-          "description": "Target of the call-to-action link (URL or path such as /en/contact.html). Empty hides the whole CTA button. Translatable so each language can link to its own page. In a home, article or product tree the per-language value lives in translations[lang].cta_url; in a page tree it lives in config.cta_url."
+          "description": "Target of the call-to-action link: a reference, a URL or a path such as /en/contact.html. Prefer a reference for the site's own content: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) links each language to its own translation (the default language's when it has none) and renders no link once the target is deleted; a file links by its /uploads/<filename> URL. Empty hides the whole CTA button; an unresolvable reference renders it as plain text. In section trees (home, header, footer) and article/product layouts, config.cta_url is the value every language shares and translations[lang].cta_url overrides it for one language; in a page tree it lives in config.cta_url."
         },
         "bg_image": {
           "type": "string",

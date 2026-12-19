@@ -320,10 +320,10 @@ func (h *AdminHandler) TriggerRebuild(c echo.Context) error {
 
 // ── Media ─────────────────────────────────────────────────────────────────────
 
-// ListMedia — GET /admin/media
+// ListMedia — GET /admin/media[?q=] (q: part of the original or stored file name)
 func (h *AdminHandler) ListMedia(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.core.ListMedia(adminContext(c), "", limit, offset)
+	items, total, err := h.core.ListMedia(adminContext(c), c.QueryParam("q"), limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to list media")
 	}

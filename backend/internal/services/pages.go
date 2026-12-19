@@ -183,7 +183,7 @@ func checkPageTranslations(ctx context.Context, r *models.Repository, p models.P
 // with stored (all blocks when stored is nil); everyone else is tolerant,
 // and tolerated issues are logged. Issues a block already had in stored are
 // tolerated for everyone, so stored content never blocks a save.
-func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *models.Page, langs []string) error {
+func (c *Core) checkPageSections(ctx context.Context, r *models.Repository, p *models.Page, stored *models.Page, langs []string) error {
 	strict := actor.From(ctx).Strict()
 	p.Translations = slices.Clone(p.Translations)
 	for i := range p.Translations {
@@ -198,7 +198,7 @@ func (c *Core) checkPageSections(ctx context.Context, p *models.Page, stored *mo
 		}
 		fresh := blocks.AssignIDs(tree)
 		opts := blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: root, Langs: langs, Strict: strict,
-			NoScript: noScript(ctx)}
+			NoScript: noScript(ctx), RefExists: refExists(ctx, r)}
 		var prevHTML map[string]string
 		if stored != nil {
 			prev := storedSections(stored, t.LangCode)
@@ -305,7 +305,7 @@ func (c *Core) CreatePage(ctx context.Context, p models.Page) (*models.Page, Wri
 		if err := checkPageTranslations(ctx, w.Repo, p, defaultLang); err != nil {
 			return err
 		}
-		if err := c.checkPageSections(ctx, &p, nil, langs); err != nil {
+		if err := c.checkPageSections(ctx, w.Repo, &p, nil, langs); err != nil {
 			return err
 		}
 		id, err := w.Repo.CreatePage(ctx, p)
@@ -339,7 +339,7 @@ func (c *Core) UpdatePage(ctx context.Context, p models.Page, knownUpdatedAt str
 		if err := checkPageTranslations(ctx, w.Repo, p, defaultLang); err != nil {
 			return err
 		}
-		if err := c.checkPageSections(ctx, &p, existing, langs); err != nil {
+		if err := c.checkPageSections(ctx, w.Repo, &p, existing, langs); err != nil {
 			return err
 		}
 		if err := w.Track(pageRef(p.ID)); err != nil {

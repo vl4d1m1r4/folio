@@ -180,10 +180,12 @@ func (c *Core) GetTree(ctx context.Context, ref TreeRef) (Tree, error) {
 func (c *Core) treeOptions(ctx context.Context, r *models.Repository, ref TreeRef) blocks.ValidateOptions {
 	strict, langs := actor.From(ctx).Strict(), languageCodes(ctx, r)
 	if ref.IsPage() {
-		return blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict, NoScript: noScript(ctx)}
+		return blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict, NoScript: noScript(ctx),
+			RefExists: refExists(ctx, r)}
 	}
 	o := sectionOptions(ref.Section, langs, strict, nil, nil)
 	o.NoScript = noScript(ctx)
+	o.RefExists = refExists(ctx, r)
 	return o
 }
 

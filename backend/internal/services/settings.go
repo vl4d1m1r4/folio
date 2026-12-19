@@ -268,7 +268,7 @@ func (c *Core) PutSettings(ctx context.Context, raw map[string]json.RawMessage, 
 			if err != nil {
 				return err
 			}
-			if values[k], err = c.checkBlockSetting(ctx, k, raw[k], stored, langs); err != nil {
+			if values[k], err = c.checkBlockSetting(ctx, w.Repo, k, raw[k], stored, langs); err != nil {
 				return err
 			}
 		}
@@ -386,9 +386,9 @@ func languageCodes(ctx context.Context, r *models.Repository) []string {
 // blocks without an id a new one; other keys pass unchanged. Agents are
 // strict on what they add or change compared with stored; everyone else is
 // tolerant.
-func (c *Core) checkBlockSetting(ctx context.Context, key string, val, stored json.RawMessage, langs []string) (json.RawMessage, error) {
+func (c *Core) checkBlockSetting(ctx context.Context, r *models.Repository, key string, val, stored json.RawMessage, langs []string) (json.RawMessage, error) {
 	if _, ok := SectionModes[key]; ok {
-		return c.checkSections(ctx, key, val, stored, langs)
+		return c.checkSections(ctx, r, key, val, stored, langs)
 	}
 	if key == blockPatternsKey {
 		return c.checkBlockPatterns(ctx, val, stored, langs)
@@ -396,7 +396,7 @@ func (c *Core) checkBlockSetting(ctx context.Context, key string, val, stored js
 	return val, nil
 }
 
-func (c *Core) checkSections(ctx context.Context, key string, val, stored json.RawMessage, langs []string) (json.RawMessage, error) {
+func (c *Core) checkSections(ctx context.Context, r *models.Repository, key string, val, stored json.RawMessage, langs []string) (json.RawMessage, error) {
 	if isEmptyJSON(val) {
 		return val, nil
 	}
@@ -412,6 +412,7 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 	}
 	opts := sectionOptions(key, langs, strict, nil, nil)
 	opts.NoScript = noScript(ctx)
+	opts.RefExists = refExists(ctx, r)
 	if strict {
 		opts.StrictIDs = changedBlocks(tree, prev)
 	}
@@ -790,7 +791,7 @@ func (c *Core) putSetting(ctx context.Context, key string, next func(stored json
 // value to store (blocks may have been given ids).
 func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key string, val, stored json.RawMessage) (json.RawMessage, error) {
 	if _, ok := SectionModes[key]; ok || key == blockPatternsKey {
-		return c.checkBlockSetting(ctx, key, val, stored, languageCodes(ctx, r))
+		return c.checkBlockSetting(ctx, r, key, val, stored, languageCodes(ctx, r))
 	}
 	if err := c.registry().ValidateSetting(key, val); err != nil {
 		var ve *blocks.ValidationError
@@ -806,6 +807,16 @@ func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key strin
 			_ = decodeJSON(stored, &prev)
 		}
 		if err := scriptError(blocks.NewScriptHits(key, next, prev)); err != nil {
+			return nil, err
+		}
+	}
+	if key == "nav_links" || key == "footer_links" {
+		var next, prev any
+		_ = decodeJSON(val, &next)
+		if stored != nil {
+			_ = decodeJSON(stored, &prev)
+		}
+		if err := checkLinkRefs(ctx, r, key, next, prev); err != nil {
 			return nil, err
 		}
 	}

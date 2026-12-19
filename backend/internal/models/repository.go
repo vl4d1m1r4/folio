@@ -949,20 +949,20 @@ func (r *Repository) FindMediaBySource(ctx context.Context, key string) (*MediaF
 	return &mf, nil
 }
 
-// SearchMediaFiles lists the media whose original name contains query
+// SearchMediaFiles lists the media whose original or stored file name contains query
 // (case-insensitive for ASCII), newest first, with the total match count.
 func (r *Repository) SearchMediaFiles(ctx context.Context, query string, limit, offset int) ([]MediaFile, int, error) {
 	pattern := "%" + likeEscaper.Replace(query) + "%"
 	var total int
 	if err := r.q.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM media_files WHERE original_name LIKE ? ESCAPE '\'`, pattern).Scan(&total); err != nil {
+		`SELECT COUNT(*) FROM media_files WHERE original_name LIKE ? ESCAPE '\' OR filename LIKE ? ESCAPE '\'`, pattern, pattern).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := r.q.QueryContext(ctx, `
 		SELECT `+mediaCols+`
-		FROM media_files WHERE original_name LIKE ? ESCAPE '\'
+		FROM media_files WHERE original_name LIKE ? ESCAPE '\' OR filename LIKE ? ESCAPE '\'
 		ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
-		pattern, limit, offset,
+		pattern, pattern, limit, offset,
 	)
 	if err != nil {
 		return nil, 0, err
@@ -1467,4 +1467,19 @@ func (r *Repository) MarkCommerceEventEmailSent(ctx context.Context, eventID, ki
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO commerce_event_emails (event_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING`, eventID, kind)
 	return err
+}
+
+// LinkTargetExists reports whether the page, article or product (kind) with
+// id exists, published or not. Used to check link references.
+func (r *Repository) LinkTargetExists(ctx context.Context, kind string, id int64) (bool, error) {
+	table := map[string]string{"page": "pages", "article": "articles", "product": "products"}[kind]
+	if table == "" {
+		return false, nil
+	}
+	var one int
+	err := r.q.QueryRowContext(ctx, `SELECT 1 FROM `+table+` WHERE id = ?`, id).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }
