@@ -85,9 +85,12 @@
           "description": "How the image fills its box (CSS object-fit). With a fixed height, cover crops and contain letterboxes."
         },
         "aspectRatio": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "default": "auto",
-          "description": "CSS aspect-ratio of the image box, e.g. \"16 / 9\", \"4 / 3\", \"1 / 1\". \"auto\" (the default) or \"\" keeps the image's own proportions."
+          "description": "CSS aspect-ratio of the image box, e.g. \"16 / 9\", \"4 / 3\", \"1 / 1\". \"auto\" (the default), \"\" or null keeps the image's own proportions."
         },
         "borderRadius": {
           "type": "number",

@@ -122,3 +122,37 @@ func TestLayoutBlocksTolerantKeepsUnknownKeys(t *testing.T) {
 		t.Fatal("want a type error for gallery columns")
 	}
 }
+
+// storedShapesTree holds value shapes found in real stored trees (written by
+// imports and older tools) and shapes the admin can store (a typed negative
+// padding), all of which the renderer and the admin canvas handle.
+const storedShapesTree = `[
+ {"id":"c","type":"container","visible":true,"order":0,"config":{
+   "backgroundImage":"/uploads/a.webp","backgroundPosition":"center 60%",
+   "paddingTop":-1,"paddingBottom":"[-5px]","gapX":-2},
+  "children":[
+   {"id":"t","type":"text","visible":true,"order":0,"config":{"content":"Hi","lineHeight":"1.35"}},
+   {"id":"i","type":"image","visible":true,"order":1,"config":{"src":"/uploads/a.webp","aspectRatio":null}}
+  ]},
+ {"id":"at","type":"article-title","visible":true,"order":1,"config":{"lineHeight":"1.3"}}
+]`
+
+func TestStoredValueShapesValidate(t *testing.T) {
+	r := Default()
+	opts := ValidateOptions{Mode: ModeHome, Strict: true}
+	if _, err := r.ValidateTree(parseBlocks(t, storedShapesTree), ValidateOptions{Mode: ModeArticle, Strict: true}); err != nil {
+		t.Fatalf("stored shapes rejected: %v", err)
+	}
+	for from, to := range map[string]string{
+		`"lineHeight":"1.35"`:               `"lineHeight":"tall"`,
+		`"backgroundPosition":"center 60%"`: `"backgroundPosition":"center;color:red"`,
+		`"paddingBottom":"[-5px]"`:          `"paddingBottom":"[5em]"`,
+		`"aspectRatio":null`:                `"aspectRatio":4`,
+	} {
+		tree := strings.Replace(storedShapesTree, from, to, 1)
+		tree = strings.Replace(tree, `{"id":"at","type":"article-title","visible":true,"order":1,"config":{"lineHeight":"1.3"}}`, `{"id":"x","type":"text","visible":true,"order":1,"config":{}}`, 1)
+		if _, err := r.ValidateTree(parseBlocks(t, tree), opts); err == nil {
+			t.Errorf("%s accepted", to)
+		}
+	}
+}

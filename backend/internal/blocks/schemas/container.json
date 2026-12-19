@@ -204,19 +204,27 @@
           "description": "How the background image is sized (100% 100% = stretch). Only used with backgroundImage."
         },
         "backgroundPosition": {
-          "enum": [
-            "center",
-            "top",
-            "bottom",
-            "left",
-            "right",
-            "top left",
-            "top right",
-            "bottom left",
-            "bottom right"
+          "anyOf": [
+            {
+              "enum": [
+                "center",
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "top left",
+                "top right",
+                "bottom left",
+                "bottom right"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9.%\\s-]+$"
+            }
           ],
           "default": "center",
-          "description": "Where the background image is anchored. Only used with backgroundImage."
+          "description": "Where the background image is anchored: one of the listed keywords, or any CSS background-position made of keywords, lengths and percentages (e.g. \"center 60%\"). Only used with backgroundImage."
         },
         "backgroundOverlay": {
           "type": [
@@ -250,15 +258,15 @@
     "spacingNonNeg": {
       "oneOf": [
         {
-          "type": "number",
-          "minimum": 0
+          "type": "number"
         },
         {
           "type": "string",
-          "pattern": "^\\[\\d+(\\.\\d+)?px\\]$"
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
         }
       ],
-      "default": 0
+      "default": 0,
+      "description": "Spacing as a Tailwind step (number, 1 = 4px) or an exact \"[Npx]\" value. Use 0 or more; a negative value (which the admin can store) is accepted and has no effect."
     }
   }
 }

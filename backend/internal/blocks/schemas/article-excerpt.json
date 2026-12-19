@@ -95,10 +95,12 @@
         "lineHeight": {
           "type": [
             "number",
+            "string",
             "null"
           ],
+          "pattern": "^\\d*\\.?\\d+$",
           "default": null,
-          "description": "Unitless line-height multiplier, e.g. 1.5. null = the CSS default."
+          "description": "Unitless line-height multiplier, e.g. 1.5 (a numeric string such as \"1.35\" is also accepted). null = the CSS default."
         },
         "textTransform": {
           "enum": [
