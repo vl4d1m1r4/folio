@@ -166,10 +166,34 @@ func (c *Core) GetTree(ctx context.Context, ref TreeRef) (Tree, error) {
 	return newTree(ref, bs), nil
 }
 
+// treeOptions are the validation options of the tree ref addresses, before
+// StrictIDs and Baseline.
+func (c *Core) treeOptions(ctx context.Context, r *models.Repository, ref TreeRef) blocks.ValidateOptions {
+	strict, langs := actor.From(ctx).Strict(), languageCodes(ctx, r)
+	if ref.IsPage() {
+		return blocks.ValidateOptions{Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict}
+	}
+	return sectionOptions(ref.Section, langs, strict, nil, nil)
+}
+
+// baseline returns the soft issues each block of prev (the tree before the
+// write) already has, for an agent; nil otherwise. Take it before the op
+// runs, since an op may modify prev in place.
+func (c *Core) baseline(opts blocks.ValidateOptions, prev []blocks.Block) map[string]map[string]bool {
+	if !opts.Strict || len(prev) == 0 {
+		return nil
+	}
+	return c.registry().SoftIssues(prev, opts)
+}
+
 // prepareTree gives blocks without an id a new one and validates the tree.
 // For an agent, the blocks in touched and the new ones are checked strictly;
-// the rest, and every block for the admin, tolerantly.
-func (c *Core) prepareTree(ctx context.Context, r *models.Repository, ref TreeRef, bs []blocks.Block, touched map[string]bool) error {
+// the rest, and every block for the admin, tolerantly. A touched block with
+// an entry in baseline (it existed before the write) is only rejected for
+// soft issues it did not already have, so moving or patching a legacy block
+// does not fail on its pre-existing unknown keys; new blocks are fully
+// strict.
+func (c *Core) prepareTree(opts blocks.ValidateOptions, baseline map[string]map[string]bool, bs []blocks.Block, touched map[string]bool) error {
 	strictIDs := make(map[string]bool, len(touched))
 	for id, t := range touched {
 		if t {
@@ -179,14 +203,8 @@ func (c *Core) prepareTree(ctx context.Context, r *models.Repository, ref TreeRe
 	for _, id := range blocks.AssignIDs(bs) {
 		strictIDs[id] = true
 	}
-	strict := actor.From(ctx).Strict()
-	langs := languageCodes(ctx, r)
-	if !ref.IsPage() {
-		return c.validateSections(ref.Section, bs, langs, strict, strictIDs)
-	}
-	tolerated, err := c.registry().ValidateTree(bs, blocks.ValidateOptions{
-		Mode: blocks.ModePage, RootPath: "sections", Langs: langs, Strict: strict, StrictIDs: strictIDs,
-	})
+	opts.StrictIDs, opts.Baseline = strictIDs, baseline
+	tolerated, err := c.registry().ValidateTree(bs, opts)
 	logTolerated(tolerated)
 	if err != nil {
 		return Invalid(err.Error())
@@ -252,6 +270,8 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 		if err := w.Track(ref.entity()); err != nil {
 			return err
 		}
+		opts := c.treeOptions(ctx, w.Repo, ref)
+		base := c.baseline(opts, cur)
 		next, touched, err := op(cur)
 		if err != nil {
 			return opError(err)
@@ -259,7 +279,7 @@ func (c *Core) EditTree(ctx context.Context, ref TreeRef, op func(bs []blocks.Bl
 		if next == nil {
 			next = []blocks.Block{}
 		}
-		if err := c.prepareTree(ctx, w.Repo, ref, next, touched); err != nil {
+		if err := c.prepareTree(opts, base, next, touched); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, next); err != nil {
@@ -313,7 +333,7 @@ func (c *Core) CopyPageTree(ctx context.Context, pageID int64, from, to string, 
 		if len(cur) > 0 && !overwrite {
 			return Conflict(fmt.Sprintf("page %d already has %d blocks in %s; pass overwrite=true to replace them", pageID, len(cur), to))
 		}
-		if err := c.prepareTree(ctx, w.Repo, ref, src, map[string]bool{}); err != nil {
+		if err := c.prepareTree(c.treeOptions(ctx, w.Repo, ref), nil, src, map[string]bool{}); err != nil {
 			return err
 		}
 		if err := storeTree(ctx, w.Repo, ref, page, src); err != nil {

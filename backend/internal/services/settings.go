@@ -411,7 +411,7 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 		}
 		strictIDs = changedBlocks(tree, prev)
 	}
-	if err := c.validateSections(key, tree, langs, strict, strictIDs); err != nil {
+	if err := c.validateSections(key, tree, langs, strict, strictIDs, nil); err != nil {
 		return nil, err
 	}
 	if len(fresh) == 0 {
@@ -421,21 +421,27 @@ func (c *Core) checkSections(ctx context.Context, key string, val, stored json.R
 }
 
 // validateSections checks a section tree; with strict, only the blocks in
-// strictIDs are checked strictly (all of them when strictIDs is nil).
-func (c *Core) validateSections(key string, tree []blocks.Block, langs []string, strict bool, strictIDs map[string]bool) error {
-	tolerated, err := c.registry().ValidateTree(tree, blocks.ValidateOptions{
+// strictIDs are checked strictly (all of them when strictIDs is nil), and
+// only for soft issues not in their baseline (see blocks.ValidateOptions).
+func (c *Core) validateSections(key string, tree []blocks.Block, langs []string, strict bool, strictIDs map[string]bool, baseline map[string]map[string]bool) error {
+	tolerated, err := c.registry().ValidateTree(tree, sectionOptions(key, langs, strict, strictIDs, baseline))
+	logTolerated(tolerated)
+	if err != nil {
+		return Invalid(err.Error())
+	}
+	return nil
+}
+
+func sectionOptions(key string, langs []string, strict bool, strictIDs map[string]bool, baseline map[string]map[string]bool) blocks.ValidateOptions {
+	return blocks.ValidateOptions{
 		Mode:         SectionModes[key],
 		ExcludeTypes: sectionExcludeTypes[key],
 		RootPath:     key,
 		Langs:        langs,
 		Strict:       strict,
 		StrictIDs:    strictIDs,
-	})
-	logTolerated(tolerated)
-	if err != nil {
-		return Invalid(err.Error())
+		Baseline:     baseline,
 	}
-	return nil
 }
 
 func logTolerated(issues []blocks.Issue) {

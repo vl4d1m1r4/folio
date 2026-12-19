@@ -53,6 +53,15 @@ func TestTreeEditStrictOnlyOnTouchedBlocks(t *testing.T) {
 		t.Fatalf("legacy block lost its key: %+v", tree.Blocks)
 	}
 
+	// Patching the legacy block itself only fails on keys it didn't have.
+	if _, _, err := c.EditTree(agentCtx(""), ref, updateOp("legacy", map[string]any{"content": "New"})); err != nil {
+		t.Fatalf("patch a known field of the legacy block: %v", err)
+	}
+	_, _, err = c.EditTree(agentCtx(""), ref, updateOp("legacy", map[string]any{"otherKey": 2}))
+	if se := wantStatus(t, err, 422); !strings.Contains(se.Error(), "home_sections[0].config.otherKey") || strings.Contains(se.Error(), "legacyKey") {
+		t.Fatalf("error %q", se.Error())
+	}
+
 	_, _, err = c.EditTree(agentCtx(""), ref, updateOp("target", map[string]any{"bogus": true}))
 	se := wantStatus(t, err, 422)
 	if !strings.Contains(se.Error(), "home_sections[1].config.bogus") {

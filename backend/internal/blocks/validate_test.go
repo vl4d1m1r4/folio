@@ -266,3 +266,31 @@ func TestValidationErrorText(t *testing.T) {
 		t.Fatalf("Error() = %q", e.Error())
 	}
 }
+
+func TestValidateBaselineToleratesOnlyOldSoftIssues(t *testing.T) {
+	r := Default()
+	prev := []Block{{ID: "a", Type: "text", Visible: true, Config: map[string]any{"tag": "p", "legacyKey": 1}}}
+	opts := ValidateOptions{Mode: ModeHome, Strict: true, StrictIDs: map[string]bool{"a": true}}
+	base := r.SoftIssues(prev, opts)
+	if !base["a"][".config.legacyKey\x00unknown key"] {
+		t.Fatalf("baseline = %v", base)
+	}
+	opts.Baseline = base
+
+	// Moved (new path) with the same old issue: tolerated.
+	moved := []Block{{ID: "b", Type: "text", Visible: true, Config: map[string]any{"tag": "p"}}, prev[0]}
+	if _, err := r.ValidateTree(moved, opts); err != nil {
+		t.Fatalf("old issue rejected: %v", err)
+	}
+	// A new unknown key is rejected, the old one is not reported.
+	next := []Block{{ID: "a", Type: "text", Visible: true, Config: map[string]any{"tag": "p", "legacyKey": 1, "newKey": 2}}}
+	_, err := r.ValidateTree(next, opts)
+	if err == nil || !strings.Contains(err.Error(), "sections[0].config.newKey: unknown key") || strings.Contains(err.Error(), "legacyKey") {
+		t.Fatalf("err = %v", err)
+	}
+	// Without a baseline entry (a new block) the old key is strict too.
+	opts.Baseline = nil
+	if _, err := r.ValidateTree(prev, opts); err == nil {
+		t.Fatal("new block with an unknown key accepted")
+	}
+}

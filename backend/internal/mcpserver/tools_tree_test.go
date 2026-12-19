@@ -204,3 +204,62 @@ func TestReplaceTreeAndCopyPageTree(t *testing.T) {
 		t.Fatalf("second copy: %s", resultText(res))
 	}
 }
+
+// legacySections: "legacy" holds an unknown config key, as admin-made trees
+// can; "grid" takes only article cards.
+const legacyHomeSections = `[{"id":"legacy","type":"text","visible":true,"order":0,"config":{"tag":"p","content":"Old","legacyKey":1}},
+	{"id":"target","type":"text","visible":true,"order":1,"config":{"tag":"p","content":"Hi"}},
+	{"id":"grid","type":"article-grid","visible":true,"order":2,"config":{}}]`
+
+func TestMoveBlockLegacyAndPlacement(t *testing.T) {
+	e := newEnv(t, 0, 0, nil)
+	if err := e.repo.SetSetting(context.Background(), "home_sections", legacyHomeSections); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := e.pat("design")
+	cs := e.client(tok)
+
+	// A legacy block can be reordered: its old unknown key is tolerated.
+	decode[treeWrite](t, call(t, cs, "move_block", map[string]any{"tree": homeTree, "block_id": "legacy", "index": 1}))
+
+	// A placement the parent does not allow is refused.
+	res := call(t, cs, "move_block", map[string]any{"tree": homeTree, "block_id": "target", "parent_id": "grid"})
+	if text := resultText(res); !res.IsError || !strings.Contains(text, `not allowed inside "article-grid"`) {
+		t.Fatalf("move into article-grid: %s", text)
+	}
+	// So is a parent that takes no children, legacy or not.
+	res = call(t, cs, "move_block", map[string]any{"tree": homeTree, "block_id": "target", "parent_id": "legacy"})
+	if text := resultText(res); !res.IsError || !strings.Contains(text, "does not take children") {
+		t.Fatalf("move into a text block: %s", text)
+	}
+	res = call(t, cs, "insert_block", map[string]any{"tree": homeTree, "parent_id": "legacy", "block": textBlock("x")})
+	if text := resultText(res); !res.IsError || !strings.Contains(text, "does not take children") {
+		t.Fatalf("insert into a text block: %s", text)
+	}
+}
+
+func TestUpdateLegacyBlock(t *testing.T) {
+	e := newEnv(t, 0, 0, nil)
+	if err := e.repo.SetSetting(context.Background(), "home_sections", legacyHomeSections); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := e.pat("design")
+	cs := e.client(tok)
+
+	upd := decode[treeWrite](t, call(t, cs, "update_block", map[string]any{"tree": homeTree, "block_id": "legacy",
+		"config_patch": map[string]any{"content": "New"}}))
+	if cfg, _ := upd.Block["config"].(map[string]any); cfg["content"] != "New" || cfg["legacyKey"] == nil {
+		t.Fatalf("update_block = %+v", upd.Block)
+	}
+	res := call(t, cs, "update_block", map[string]any{"tree": homeTree, "block_id": "legacy",
+		"config_patch": map[string]any{"otherKey": 2}})
+	if text := resultText(res); !res.IsError || !strings.Contains(text, "config.otherKey: unknown key") || strings.Contains(text, "legacyKey") {
+		t.Fatalf("adding an unknown key: %s", text)
+	}
+	// Hard errors are rejected on a legacy block too.
+	res = call(t, cs, "update_block", map[string]any{"tree": homeTree, "block_id": "legacy",
+		"config_patch": map[string]any{"tag": "h9"}})
+	if !res.IsError || !strings.Contains(resultText(res), "must be one of") {
+		t.Fatalf("bad enum: %s", resultText(res))
+	}
+}

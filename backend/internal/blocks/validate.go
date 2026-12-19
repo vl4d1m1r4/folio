@@ -47,6 +47,11 @@ type ValidateOptions struct {
 	// StrictIDs limits Strict to these block ids. nil with Strict checks
 	// every block strictly; an empty non-nil map checks none strictly.
 	StrictIDs map[string]bool
+	// Baseline holds, per block id, the soft issues the block already had
+	// before this write (from SoftIssues). A strict block is rejected only
+	// for soft issues not in its baseline; the others are tolerated. A block
+	// without an entry (a new one) is fully strict.
+	Baseline map[string]map[string]bool
 }
 
 // ValidateTree checks a tree against the schemas.
@@ -60,6 +65,22 @@ type ValidateOptions struct {
 // duplicate ids.
 func (r *Registry) ValidateTree(blocks []Block, o ValidateOptions) (tolerated []Issue, err error) {
 	v := &treeValidator{r: r, o: o, ids: map[string]int{}, seen: map[string]bool{}}
+	return v.run(blocks)
+}
+
+// SoftIssues returns, per block id, the soft issues (the ones only strict
+// blocks are rejected for) each block of the tree has, checked with o
+// without strictness. Pass it as ValidateOptions.Baseline when validating
+// an edited version of the tree.
+func (r *Registry) SoftIssues(blocks []Block, o ValidateOptions) map[string]map[string]bool {
+	o.Strict, o.StrictIDs, o.Baseline = false, nil, nil
+	v := &treeValidator{r: r, o: o, ids: map[string]int{}, seen: map[string]bool{}, record: map[string]map[string]bool{}}
+	_, _ = v.run(blocks)
+	return v.record
+}
+
+func (v *treeValidator) run(blocks []Block) (tolerated []Issue, err error) {
+	o := v.o
 	countIDs(blocks, v.ids)
 	root := o.RootPath
 	if root == "" {
@@ -79,6 +100,8 @@ type treeValidator struct {
 	seen      map[string]bool
 	rejected  []Issue
 	tolerated []Issue
+	// record, when set, collects every soft issue per block id.
+	record map[string]map[string]bool
 }
 
 func (v *treeValidator) isStrict(b *Block) bool {
@@ -87,12 +110,29 @@ func (v *treeValidator) isStrict(b *Block) bool {
 
 func (v *treeValidator) hard(is ...Issue) { v.rejected = append(v.rejected, is...) }
 
-func (v *treeValidator) soft(strict bool, is ...Issue) {
-	if strict {
-		v.rejected = append(v.rejected, is...)
-	} else {
-		v.tolerated = append(v.tolerated, is...)
+// soft records issues of block b (at path p): rejected when b is strict and
+// the issue is not in b's baseline, tolerated otherwise.
+func (v *treeValidator) soft(b *Block, p string, strict bool, is ...Issue) {
+	for _, i := range is {
+		key := baselineKey(p, i)
+		if v.record != nil && b.ID != "" {
+			if v.record[b.ID] == nil {
+				v.record[b.ID] = map[string]bool{}
+			}
+			v.record[b.ID][key] = true
+		}
+		if strict && !v.o.Baseline[b.ID][key] {
+			v.rejected = append(v.rejected, i)
+		} else {
+			v.tolerated = append(v.tolerated, i)
+		}
 	}
+}
+
+// baselineKey identifies an issue of the block at p independently of where
+// the block sits in the tree.
+func baselineKey(p string, i Issue) string {
+	return strings.TrimPrefix(i.Path, p) + "\x00" + i.Message
 }
 
 func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
@@ -103,7 +143,7 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 
 		if b.ID != "" && v.ids[b.ID] > 1 {
 			if v.seen[b.ID] {
-				v.soft(strict, Issue{p + ".id", fmt.Sprintf("duplicate id %q", b.ID)})
+				v.soft(b, p, strict, Issue{p + ".id", fmt.Sprintf("duplicate id %q", b.ID)})
 			}
 			v.seen[b.ID] = true
 		}
@@ -124,17 +164,17 @@ func (v *treeValidator) walk(list []Block, path string, parent *typeEntry) {
 
 func (v *treeValidator) checkPlacement(b *Block, e *typeEntry, p string, parent *typeEntry, strict bool) {
 	if v.o.Mode != "" && !slices.Contains(e.info.Modes, v.o.Mode) {
-		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not available in %s trees", b.Type, v.o.Mode)})
+		v.soft(b, p, strict, Issue{p + ".type", fmt.Sprintf("%q is not available in %s trees", b.Type, v.o.Mode)})
 	}
 	if slices.Contains(v.o.ExcludeTypes, b.Type) {
-		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed here", b.Type)})
+		v.soft(b, p, strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed here", b.Type)})
 	}
 	if parent != nil && parent.info.Children.Allowed && !parent.info.Children.accepts(b.Type) {
-		v.soft(strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed inside %q (allowed: %s)",
+		v.soft(b, p, strict, Issue{p + ".type", fmt.Sprintf("%q is not allowed inside %q (allowed: %s)",
 			b.Type, parent.info.Type, strings.Join(parent.info.Children.Types, ", "))})
 	}
 	if len(b.Children) > 0 && !e.info.Children.Allowed {
-		v.soft(strict, Issue{p + ".children", fmt.Sprintf("%q does not take children", b.Type)})
+		v.soft(b, p, strict, Issue{p + ".children", fmt.Sprintf("%q does not take children", b.Type)})
 	}
 }
 
@@ -158,7 +198,7 @@ func (v *treeValidator) checkSchema(b *Block, e *typeEntry, p string, strict boo
 			unknown = append(unknown, is)
 		}
 	}
-	v.soft(strict, unknown...)
+	v.soft(b, p, strict, unknown...)
 }
 
 func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, strict bool) {
@@ -166,7 +206,7 @@ func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, stri
 		return
 	}
 	if v.o.Mode == ModePage {
-		v.soft(strict, Issue{p + ".translations", "page blocks keep their text in config"})
+		v.soft(b, p, strict, Issue{p + ".translations", "page blocks keep their text in config"})
 	}
 	langs := make([]string, 0, len(b.Translations))
 	for lang := range b.Translations {
@@ -176,7 +216,7 @@ func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, stri
 	for _, lang := range langs {
 		lp := p + ".translations." + lang
 		if len(v.o.Langs) > 0 && !slices.Contains(v.o.Langs, lang) {
-			v.soft(strict, Issue{lp, fmt.Sprintf("unknown language %q (site languages: %s)", lang, strings.Join(v.o.Langs, ", "))})
+			v.soft(b, p, strict, Issue{lp, fmt.Sprintf("unknown language %q (site languages: %s)", lang, strings.Join(v.o.Langs, ", "))})
 		}
 		fields := b.Translations[lang]
 		keys := make([]string, 0, len(fields))
@@ -192,7 +232,7 @@ func (v *treeValidator) checkTranslations(b *Block, e *typeEntry, p string, stri
 				if len(e.info.Translatable) > 0 {
 					msg += " (translatable: " + strings.Join(e.info.Translatable, ", ") + ")"
 				}
-				v.soft(strict, Issue{fp, msg})
+				v.soft(b, p, strict, Issue{fp, msg})
 				continue
 			}
 			inst, err := toInstance(fields[k])

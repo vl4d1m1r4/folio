@@ -35,7 +35,7 @@ func addTreeTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	addToolAny(s, scopes, treeScopes, &mcp.Tool{
 		Name: "update_block",
 		Description: "Change one block with JSON merge patches (a null value deletes a key): config_patch for its config, translations_patch (section trees only) for its per-language text, e.g. {\"mk\": {\"content\": \"…\"}}. " +
-			"The changed block is validated strictly. Pass change_set_id from begin_change." + treeHelp,
+			"The change is validated strictly; unknown keys the block already had are left alone. Pass change_set_id from begin_change." + treeHelp,
 	}, func(ctx context.Context, in updateBlockIn) (treeWriteOut, error) { return updateBlock(ctx, d, in) })
 
 	addToolAny(s, scopes, treeScopes, &mcp.Tool{
@@ -50,7 +50,7 @@ func addTreeTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 
 	addToolAny(s, scopes, treeScopes, &mcp.Tool{
 		Name: "replace_tree",
-		Description: "Replace a whole tree with blocks, for building a page or section at once. Every block is validated strictly; blocks without an id get one. " +
+		Description: "Replace a whole tree with blocks, for building a page or section at once. Every block is validated strictly (a block kept from the current tree only for issues it did not already have); blocks without an id get one. " +
 			"Prefer insert_block/update_block for small edits. Pass change_set_id from begin_change." + treeHelp,
 	}, func(ctx context.Context, in replaceTreeIn) (treeWriteOut, error) { return replaceTree(ctx, d, in) })
 
@@ -233,6 +233,10 @@ func insertBlock(ctx context.Context, d Deps, in insertBlockIn) (treeWriteOut, e
 	touched := map[string]bool{}
 	subtreeIDs(b, touched)
 	parent := optString(in.ParentID)
+	if parent != "" {
+		// The parent's "takes no children" issue is reported on the parent.
+		touched[parent] = true
+	}
 	return editTree(ctx, d, in.ChangeArg, "insert_block", in.Tree, func(bs []blocks.Block) ([]blocks.Block, map[string]bool, error) {
 		out, err := blocks.Insert(bs, parent, optIndex(in.Index), b)
 		return out, touched, err
@@ -276,11 +280,16 @@ type moveBlockIn struct {
 func moveBlock(ctx context.Context, d Deps, in moveBlockIn) (treeWriteOut, error) {
 	id := strings.TrimSpace(in.BlockID)
 	parent := optString(in.ParentID)
-	// The moved block counts as changed, so its placement under the new
-	// parent is checked strictly.
+	// The moved block and its new parent count as changed, so a placement
+	// the parent does not allow is refused. Soft issues they already had
+	// before the move (e.g. a legacy unknown key) stay tolerated.
+	touched := map[string]bool{id: true}
+	if parent != "" {
+		touched[parent] = true
+	}
 	return editTree(ctx, d, in.ChangeArg, "move_block", in.Tree, func(bs []blocks.Block) ([]blocks.Block, map[string]bool, error) {
 		out, err := blocks.Move(bs, id, parent, optIndex(in.Index))
-		return out, map[string]bool{id: true}, err
+		return out, touched, err
 	}, findIn(&id))
 }
 
