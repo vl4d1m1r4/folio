@@ -4,6 +4,11 @@
         reverse_proxy backend:8080
     }
 
+    # ── Shop: cart, checkout and orders (the backend proxies to commerce) ───
+    handle /shop/* {
+        reverse_proxy backend:8080
+    }
+
     # ── Uploads: served directly from the shared volume (no backend hop) ──────
     handle /uploads/* {
         root * /srv

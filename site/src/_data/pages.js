@@ -4,6 +4,8 @@
  *   pages.byLang  — { [langCode]: PublicPage[] }
  *   pages.items   — Array<{ lang, page }> for page.njk pagination
  */
+import { dropReserved, isReservedPageSlug } from "../../lib/reservedSlugs.js";
+
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
 
 export default async function () {
@@ -19,9 +21,6 @@ export default async function () {
   const byLang = {};
   const items = [];
 
-  // Reserved slugs that would conflict with built-in Eleventy templates.
-  const RESERVED_SLUGS = new Set(["", "index"]);
-
   for (const lang of languages) {
     let pages = [];
     try {
@@ -30,9 +29,12 @@ export default async function () {
     } catch {
       console.warn(`[folio] Could not fetch pages for lang ${lang.code}`);
     }
-    // Filter out pages whose slug would collide with index.njk or other reserved paths.
-    pages = pages.filter(
-      (p) => !RESERVED_SLUGS.has((p.slug ?? "").toLowerCase()),
+    // Drop pages whose slug would collide with the home page or a built-in
+    // page: two templates writing one file fail the whole build.
+    pages = dropReserved(pages, isReservedPageSlug, (p) =>
+      console.warn(
+        `[folio] Skipping page "${p.slug}" (${lang.code}): its slug is reserved for a built-in page`,
+      ),
     );
     byLang[lang.code] = pages;
     for (const page of pages) {
@@ -49,9 +51,7 @@ export default async function () {
     if (lang.code === defaultLang.code) continue;
     const existingIds = new Set((byLang[lang.code] ?? []).map((p) => p.id));
     const fallbacks = defaultPages.filter(
-      (p) =>
-        !existingIds.has(p.id) &&
-        !RESERVED_SLUGS.has((p.slug ?? "").toLowerCase()),
+      (p) => !existingIds.has(p.id),
     );
     if (fallbacks.length === 0) continue;
     console.log(

@@ -2,15 +2,19 @@ import { useRef, useEffect, useCallback, useState } from "react";
 import type { BlockType, CustomCode } from "../../../api/types";
 import {
   buildSrcdoc,
-  escapeStyleContent,
+  canvasCustomCss,
   renderBlocksHtml,
   type RenderBlock,
   type NavSnapshot,
   type ArticleCtx,
+  type ProductCtx,
 } from "./iframeRenderer";
 import { RichTextEditor } from "../RichTextEditor";
 import { translatedField } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
+
+/** Padding around the page in the editing area, in px. */
+const CANVAS_PADDING = 32;
 import {
   PALETTE_DROP_EVENT,
   PALETTE_MOVE_EVENT,
@@ -23,18 +27,30 @@ interface CanvasProps {
   blocks: RenderBlock[];
   selectedBlockId: string | null;
   activeLang: string;
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   themeVars: Record<string, string>;
   viewportMode: ViewportMode;
+  /** Desktop preview width; default the full width. */
+  canvasWidth?: string;
   onSelect: (id: string | null) => void;
   onReorder: (fromId: string, toId: string, before: boolean) => void;
   onContentChange: (id: string, html: string) => void;
-  onPaletteDrop: (type: BlockType, targetId: string | null) => void;
+  onPaletteDrop: (
+    type: BlockType,
+    targetId: string | null,
+    patternId?: string,
+  ) => void;
   paletteDragType: BlockType | null;
   onDelete: () => void;
+  onDuplicate: () => void;
   onMoveToContainer: (fromId: string, containerId: string) => void;
   onMoveToRoot: (fromId: string) => void;
   articleCtx?: ArticleCtx;
+  productCtx?: ProductCtx;
+  /** Shop currency for mock product prices (product grids / standalone cards). */
+  shopCurrency?: string;
+  /** Product category names by id (product-grid source badge). */
+  categoryNames?: Record<number, string>;
   navSnapshot?: NavSnapshot;
   animating?: boolean;
   /** Settings → Custom Code: CSS + JS applied in the preview (site_html never is). */
@@ -48,21 +64,28 @@ export function Canvas({
   mode,
   themeVars,
   viewportMode,
+  canvasWidth,
   onSelect,
   onReorder,
   onContentChange,
   onPaletteDrop,
   paletteDragType,
   onDelete,
+  onDuplicate,
   onMoveToContainer,
   onMoveToRoot,
   articleCtx,
+  productCtx,
+  shopCurrency,
+  categoryNames,
   navSnapshot = {},
   animating = false,
   customCode,
 }: CanvasProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const areaRef = useRef<HTMLDivElement>(null);
+  // The pattern being dropped while the iframe answers the hit test.
+  const pendingPatternRef = useRef<string | undefined>(undefined);
   const initialSrcdocRef = useRef<string | null>(null);
   const skipUpdateRef = useRef(false);
   const latestHtmlRef = useRef<string>("");
@@ -144,6 +167,9 @@ export function Canvas({
       navSnapshot,
       articleCtx,
       customCode,
+      productCtx,
+      shopCurrency,
+      categoryNames,
     );
   }
 
@@ -159,6 +185,9 @@ export function Canvas({
       navSnapshot,
       articleCtx,
       customCode,
+      productCtx,
+      shopCurrency,
+      categoryNames,
     );
     setSrcdocVersion((v) => v + 1);
   }, [customJs]);
@@ -166,7 +195,7 @@ export function Canvas({
   // Custom CSS changed: swap the style tag in place.
   useEffect(() => {
     iframeRef.current?.contentWindow?.postMessage(
-      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      { type: "updateCustomCss", css: canvasCustomCss(customCss) },
       "*",
     );
   }, [customCss]);
@@ -179,6 +208,9 @@ export function Canvas({
       mode,
       navSnapshot,
       articleCtx,
+      productCtx,
+      shopCurrency,
+      categoryNames,
     );
     // Always keep the latest HTML: a srcdoc reload (custom JS change) replays
     // it in handleLoad, even after an inline edit skipped the push below.
@@ -190,7 +222,7 @@ export function Canvas({
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
     iframe.contentWindow.postMessage({ type: "updateBlocks", html }, "*");
-  }, [blocks, activeLang, mode, navSnapshot, articleCtx]);
+  }, [blocks, activeLang, mode, navSnapshot, articleCtx, productCtx, shopCurrency, categoryNames]);
 
   // Mirror selectedBlockId into iframe
   useEffect(() => {
@@ -234,7 +266,13 @@ export function Canvas({
       const msg = e.data;
       if (!msg?.type) return;
       if (msg.type === "hitTestResult") {
-        onPaletteDrop(msg.dropType as BlockType, (msg.id as string) ?? null);
+        const patternId = pendingPatternRef.current;
+        pendingPatternRef.current = undefined;
+        onPaletteDrop(
+          msg.dropType as BlockType,
+          (msg.id as string) ?? null,
+          patternId,
+        );
         return;
       }
       if (msg.type === "select") onSelect(msg.id ?? null);
@@ -246,6 +284,7 @@ export function Canvas({
         onContentChange(msg.id, msg.html);
       }
       if (msg.type === "deleteSelected") onDelete();
+      if (msg.type === "duplicateSelected") onDuplicate();
       if (msg.type === "moveToContainer")
         onMoveToContainer(msg.fromId, msg.containerId);
       if (msg.type === "moveToRoot") onMoveToRoot(msg.fromId);
@@ -279,6 +318,7 @@ export function Canvas({
     onReorder,
     onContentChange,
     onDelete,
+    onDuplicate,
     onMoveToContainer,
     onMoveToRoot,
     onPaletteDrop,
@@ -297,17 +337,40 @@ export function Canvas({
     );
   }, [themeVars]);
 
+  // What vh means inside the canvas: the visible height of the editing area
+  // (less its padding), the screen the page is previewed on. The iframe itself
+  // is as tall as its content, so its own vh would grow with every block.
+  const viewportHeight = useCallback(() => {
+    const area = areaRef.current;
+    return area ? Math.max(area.clientHeight - 2 * CANVAS_PADDING, 320) : 900;
+  }, []);
+  const sentViewportRef = useRef(0);
+  const sendViewport = useCallback((force = false) => {
+    const h = viewportHeight();
+    if (!force && h === sentViewportRef.current) return;
+    sentViewportRef.current = h;
+    iframeRef.current?.contentWindow?.postMessage({ type: "viewport", height: h }, "*");
+  }, [viewportHeight]);
+  useEffect(() => {
+    const area = areaRef.current;
+    if (!area || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => sendViewport());
+    ro.observe(area);
+    return () => ro.disconnect();
+  }, [sendViewport]);
+
   // After iframe loads, flush the latest blocks (may have arrived before the
   // iframe's message listener was ready) and send current selection state.
   const handleLoad = useCallback(() => {
     const iframe = iframeRef.current;
     if (!iframe?.contentWindow) return;
+    sendViewport(true);
     iframe.contentWindow.postMessage(
       { type: "updateTheme", css: canvasThemeCss(themeVars) },
       "*",
     );
     iframe.contentWindow.postMessage(
-      { type: "updateCustomCss", css: escapeStyleContent(customCss) },
+      { type: "updateCustomCss", css: canvasCustomCss(customCss) },
       "*",
     );
     iframe.contentWindow.postMessage(
@@ -318,7 +381,7 @@ export function Canvas({
       { type: "select", id: selectedBlockId },
       "*",
     );
-  }, [selectedBlockId, themeVars, customCss]);
+  }, [selectedBlockId, themeVars, customCss, sendViewport]);
 
   // Palette drags (pointer-driven, see LeftSidebar's PaletteItem): highlight
   // the canvas while the pointer is over it, and on release ask the sandboxed
@@ -335,14 +398,16 @@ export function Canvas({
       setIsDragOver(inside(areaRef.current, x, y));
     }
     function onDrop(e: Event) {
-      const { type, x, y } = (e as CustomEvent<PalettePointDetail>).detail;
+      const { type, x, y, patternId } = (e as CustomEvent<PalettePointDetail>)
+        .detail;
       setIsDragOver(false);
       const iframe = iframeRef.current;
       if (!inside(areaRef.current, x, y)) return;
       if (!iframe?.contentWindow || !inside(iframe, x, y)) {
-        onPaletteDrop(type, null);
+        onPaletteDrop(type, null, patternId);
         return;
       }
+      pendingPatternRef.current = patternId;
       const rect = iframe.getBoundingClientRect();
       iframe.contentWindow.postMessage(
         { type: "hitTest", x: x - rect.left, y: y - rect.top, dropType: type },
@@ -362,7 +427,7 @@ export function Canvas({
       ? "768px"
       : viewportMode === "mobile"
         ? "390px"
-        : "100%";
+        : (canvasWidth ?? "100%");
 
   function closeRichEdit() {
     if (!richEdit) return;
@@ -381,7 +446,7 @@ export function Canvas({
     <div
       ref={areaRef}
       className="flex-1 overflow-auto relative bg-(--color-bg-surface) bg-[radial-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[20px_20px]">
-      <div className="flex justify-center p-8 min-h-full">
+      <div className="flex justify-center min-h-full" style={{ padding: CANVAS_PADDING }}>
         <div
           className="shadow-xl min-h-full relative transition-all duration-200"
           style={{

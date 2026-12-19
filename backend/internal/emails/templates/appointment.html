@@ -1,0 +1,6 @@
+{{/* A booking line's appointment, drawn under its line in the order
+emails' items table. Data: emails.appointmentRow. */ -}}
+{{define "appointment" -}}
+<tr><td colspan="3" style="padding-top:0;color:#555">{{.Label}}: {{.Date}}, {{.Time}} ({{.Zone}})
+{{- if .Duration}}, {{.Duration}}{{end}}{{if .With}}, {{.With}}{{end}}</td></tr>
+{{- end}}

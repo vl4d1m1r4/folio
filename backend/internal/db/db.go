@@ -26,7 +26,12 @@ func Open(path string) (*sql.DB, error) {
 	if strings.Contains(path, "?") {
 		sep = "&"
 	}
-	db, err := sql.Open("sqlite", path+sep+"_pragma=foreign_keys(1)")
+	// busy_timeout: a write that finds the database locked waits up to 5 s
+	// instead of failing with SQLITE_BUSY at once. _txlock=immediate: a
+	// transaction takes the write lock at BEGIN, because SQLite won't wait
+	// when a deferred transaction that has already read tries to write.
+	// Both are per connection, so they go in the DSN for every pooled one.
+	db, err := sql.Open("sqlite", path+sep+"_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("db: open %q: %w", path, err)
 	}

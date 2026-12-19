@@ -20,6 +20,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/server ./cmd/serv
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/create-admin ./cmd/create-admin/main.go
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/backfill-media ./cmd/backfill-media
 
+# Commerce service (cart, checkout, orders): its own Go module.
+WORKDIR /src/commerce
+COPY commerce/go.mod commerce/go.sum ./
+RUN go mod download
+COPY commerce/ .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/commerce ./cmd/commerce
+
 # ── Stage 3: Runtime — Node (for Eleventy rebuilds) + Go binary ───────────────
 FROM node:20-alpine
 
@@ -37,6 +44,7 @@ WORKDIR /app
 COPY --from=go-builder /app/server ./server
 COPY --from=go-builder /app/create-admin ./create-admin
 COPY --from=go-builder /app/backfill-media ./backfill-media
+COPY --from=go-builder /app/commerce ./commerce
 
 # Config & theme (read by the Go binary at startup)
 COPY config.yaml ./config.yaml
@@ -53,6 +61,7 @@ RUN chmod +x ./entrypoint.sh
 #   /storage/blog.db        — SQLite database
 #   /storage/uploads/       — user-uploaded media
 #   /storage/site-dist/     — Eleventy-generated static site (rebuilt on demand)
+#   /storage/commerce.db    — commerce database (only with COMMERCE_ENABLED=true)
 RUN mkdir -p /storage/uploads /storage/site-dist
 
 ENV DB_PATH=/storage/blog.db
@@ -63,6 +72,7 @@ ENV ADMIN_DIST=/app/admin/dist
 ENV SITE_DIST=/storage/site-dist
 ENV BACKEND_URL=http://localhost:8080
 ENV SITE_BUILD_SCRIPT=/app/site/build.sh
+ENV COMMERCE_DB_PATH=/storage/commerce.db
 
 VOLUME /storage
 EXPOSE 8080

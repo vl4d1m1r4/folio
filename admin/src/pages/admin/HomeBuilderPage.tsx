@@ -96,6 +96,8 @@ export default function HomeBuilderPage() {
       saved={saved}
       serverError={serverError}
       onCopyBlocksFrom={languages.length > 1 ? handleCopyBlocksFrom : undefined}
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

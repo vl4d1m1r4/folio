@@ -1,0 +1,14 @@
+{#
+  product-duration.njk — the session length of a bookable _productCtx (the
+  booking_duration ui string, "{minutes} min"), delegating to text.njk.
+  Renders nothing for a product without booking. In the search card template
+  the minutes are the __fduration__ token, wrapped in data-s="duration".
+  Mirrored by productTextHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
+#}
+{%- set _dur = (_productCtx.booking.duration_min | durationText(i18n[lang].booking_duration)) if _productCtx and _productCtx.booking else "" -%}
+{%- if _dur -%}
+{%- if _cardTemplate %}<div data-s="duration" style="display:contents">{% endif -%}
+{%- set b = b | merge({config: b.config | merge({content: _dur | escape, tag: b.config.tag if b.config.tag else "p"})}) -%}
+{%- include "partials/blocks/text.njk" -%}
+{%- if _cardTemplate %}</div>{% endif -%}
+{%- endif -%}

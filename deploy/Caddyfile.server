@@ -7,6 +7,9 @@
 #   SITE_BUILD_SCRIPT=/opt/folio/site/build.sh
 #   SITE_DIST=/opt/folio/site/dist
 #   BACKEND_URL=http://localhost:8082
+#
+# This bare-server deploy doesn't run the shop service (cart, checkout,
+# orders); that is supported in the Docker image only.
 
 # Redirect www → apex
 www.folio.mk {

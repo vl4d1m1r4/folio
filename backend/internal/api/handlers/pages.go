@@ -96,6 +96,9 @@ func (h *PagesHandler) CreatePage(c echo.Context) error {
 		if t.Slug == "" {
 			continue // non-default, no slug — skip conflict check
 		}
+		if msg := reservedPageSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
+		}
 		conflict, err := h.repo.PageSlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, "failed to check slug")
@@ -149,6 +152,9 @@ func (h *PagesHandler) UpdatePage(c echo.Context) error {
 		}
 		if t.Slug == "" {
 			continue // non-default, no slug — skip conflict check
+		}
+		if msg := reservedPageSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
 		}
 		conflict, err := h.repo.PageSlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
 		if err != nil {

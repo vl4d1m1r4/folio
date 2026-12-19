@@ -9,7 +9,7 @@ import {
 
 interface Props {
   block: HomeBlock | PageBlock;
-  mode: "home" | "page" | "article";
+  mode: "home" | "page" | "article" | "product";
   activeLang: string;
   onConfigChange: (key: string, value: unknown) => void;
   onTransChange: (key: string, value: string) => void;

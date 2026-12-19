@@ -1,0 +1,15 @@
+{#
+  search.njk — a product search box. search.js shows the best matches in a
+  dropdown as the visitor types; Enter (or the form without JavaScript) opens
+  /{lang}/search/?q=…. Renders nothing while the catalog is off.
+  Config: size (sm|md|lg: the box's width), elementId, customClass.
+  Mirrored by searchHtml in admin/src/components/admin/wysiwyg/iframeRenderer.ts.
+#}
+{%- if shop.catalog -%}
+{%- set _sc = b.config or {} -%}
+{%- set _scs = _sc.size if (_sc.size === "sm" or _sc.size === "lg") else "md" -%}
+<form role="search" action="/{{ lang }}/search/" method="get"{% if _sc.elementId %} id="{{ _sc.elementId | escape }}"{% endif %} class="folio-search folio-search-{{ _scs }}{% if _sc.customClass %} {{ _sc.customClass | escape }}{% endif %}" data-search-box>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <input type="search" name="q" placeholder="{{ i18n[lang].search_placeholder }}" aria-label="{{ i18n[lang].search_title }}" autocomplete="off" />
+</form>
+{%- endif -%}

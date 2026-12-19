@@ -69,6 +69,11 @@
       duration = 0;
       autoAdvanceMs = 0;
     }
+    // In the admin canvas the slides stay put while they are being edited:
+    // the arrows, the dots and selecting a block move between them.
+    if (document.documentElement.hasAttribute("data-folio-canvas")) {
+      autoAdvanceMs = 0;
+    }
 
     var activeIndex = 0;
     var transitioning = false;

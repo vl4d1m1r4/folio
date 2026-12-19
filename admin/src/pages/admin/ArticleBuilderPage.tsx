@@ -186,6 +186,8 @@ export default function ArticleBuilderPage() {
       saved={saved}
       serverError={serverError}
       articleCtx={articleCtx}
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

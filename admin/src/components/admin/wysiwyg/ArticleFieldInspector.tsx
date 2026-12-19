@@ -72,14 +72,17 @@ export function ArticleFieldInspector({
 
 // ── Article image: aspect ratio + object fit + border radius (no src picker) ──
 
-function ArticleImageSettings({
+export function ArticleImageSettings({
   binding,
   config: c,
   onConfigChange,
+  defaultRatio = "16/9",
 }: {
   binding: string;
   config: Record<string, unknown>;
   onConfigChange: (key: string, value: unknown) => void;
+  /** Ratio the site template falls back to when none is stored */
+  defaultRatio?: string;
 }) {
   const sel =
     "w-full px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)";
@@ -108,7 +111,7 @@ function ArticleImageSettings({
         <div className="py-3">
           <p className={sLabel}>Aspect Ratio</p>
           <select
-            value={(c.aspectRatio as string) ?? "16/9"}
+            value={(c.aspectRatio as string) || defaultRatio}
             onChange={(e) => onConfigChange("aspectRatio", e.target.value)}
             className={sel}
           >
@@ -155,7 +158,7 @@ function ArticleImageSettings({
 
 // ── Excerpt extras: line clamp ────────────────────────────────────────────────
 
-function ExcerptExtras({
+export function ExcerptExtras({
   config: c,
   onConfigChange,
 }: {

@@ -1,0 +1,21 @@
+---
+pagination:
+  data: config.languages
+  size: 1
+  alias: lang
+  addAllPagesToCollections: true
+---
+{% extends "layouts/base.njk" %}
+
+{% set langCode = lang.code %}
+{% set dir = lang.dir %}
+{% set lang = langCode %}
+
+{% block title %}{{ i18n[lang].products_title }} · {{ site.name }}{% endblock %}
+{% block description %}{{ i18n[lang].products_intro }}{% endblock %}
+
+{% block content %}
+{% set _heading = i18n[lang].products_title %}
+{% set _products = products.byLang[lang] %}
+{% include "partials/product-grid.njk" %}
+{% endblock %}

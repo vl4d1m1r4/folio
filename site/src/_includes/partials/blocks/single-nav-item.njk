@@ -3,6 +3,8 @@
 {%- set linkKey = cfg.link_key or "" -%}
 {%- set renderAs = cfg.render_as or "link" -%}
 {%- set linkColor = cfg.link_color or "var(--color-accent)" -%}
+{%- set _idA = (' id="' + (cfg.elementId | escape) + '"') if cfg.elementId else "" -%}
+{%- set _clsV = (cfg.customClass | escape) if cfg.customClass else "" -%}
 {%- set links = footer.byLang[lang] if source === "footer" else nav.byLang[lang] -%}
 {%- set found = null -%}
 {% for l in links %}
@@ -17,11 +19,14 @@
     {% endfor %}
   {% endif %}
 {% endfor %}
-{% if found %}
+{% if found and found.type === "group" %}
+  {% set glabel = found.labels[lang] if (found.labels and found.labels[lang]) else found.label %}
+  <span{{ _idA | safe }}{% if _clsV %} class="{{ _clsV }}"{% endif %} style="color:{{ linkColor }};">{{ glabel }}</span>
+{% elif found %}
   {% set href = ("/"+lang+found.url) if (found.type === "builtin" or found.type === "page") else found.url %}
   {% set isExternal = found.type === "external" %}
   {% if renderAs === "button" %}
-    <span style="display:inline-block;">
+    <span{{ _idA | safe }}{% if _clsV %} class="{{ _clsV }}"{% endif %} style="display:inline-block;">
       <a href="{{ href }}"{% if isExternal %} target="_blank" rel="noopener noreferrer"{% endif %}
          class="inline-block px-4 py-2 text-sm rounded font-medium"
          style="background:{{ linkColor }};color:#fff;text-decoration:none;">
@@ -29,7 +34,7 @@
       </a>
     </span>
   {% else %}
-    <a href="{{ href }}"{% if isExternal %} target="_blank" rel="noopener noreferrer"{% endif %}
+    <a{{ _idA | safe }}{% if _clsV %} class="{{ _clsV }}"{% endif %} href="{{ href }}"{% if isExternal %} target="_blank" rel="noopener noreferrer"{% endif %}
        style="color:{{ linkColor }};text-decoration:none;">
       {{ found.labels[lang] if (found.labels and found.labels[lang]) else found.label }}
     </a>

@@ -1,0 +1,9 @@
+{#
+  product-title.njk — sets content to _productCtx.title (as a link) then delegates to text.njk.
+  Default tag h3; set config.tag to "h1" on the product page.
+#}
+{%- if _productCtx -%}
+{%- set _titleContent %}<a href="/{{ lang }}/products/{{ _productCtx.slug }}.html" style="color:inherit;text-decoration:none;">{{ _productCtx.title }}</a>{%- endset -%}
+{%- set b = b | merge({config: b.config | merge({content: _titleContent, tag: b.config.tag if b.config.tag else "h3"})}) -%}
+{%- include "partials/blocks/text.njk" -%}
+{%- endif -%}

@@ -29,7 +29,12 @@ type AdminHandler struct {
 	optimize imageOptimizer
 	// webp encodes generated thumbnails (cwebp in production).
 	webp media.WebPEncoder
+	// quota refuses uploads past the storage limit; nil means unlimited.
+	quota *storageQuota
 }
+
+// SetStorageQuota enables the storage limit for media uploads.
+func (h *AdminHandler) SetStorageQuota(q *storageQuota) { h.quota = q }
 
 // NewAdminHandler creates a new AdminHandler.
 func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir string) *AdminHandler {
@@ -48,11 +53,17 @@ func NewAdminHandler(repo *models.Repository, cfg *config.Config, uploadDir stri
 // $SITE_DIST.tmp.* when it starts, so two concurrent runs break each other.
 var rebuildMu sync.Mutex
 
-func triggerSiteRebuild() <-chan error {
-	script := os.Getenv("SITE_BUILD_SCRIPT")
-	if script == "" {
-		script = filepath.Join("..", "site", "build.sh")
+// siteBuildScript is the path of site/build.sh: $SITE_BUILD_SCRIPT, or
+// ../site/build.sh relative to backend/ in dev.
+func siteBuildScript() string {
+	if script := os.Getenv("SITE_BUILD_SCRIPT"); script != "" {
+		return script
 	}
+	return filepath.Join("..", "site", "build.sh")
+}
+
+func triggerSiteRebuild() <-chan error {
+	script := siteBuildScript()
 	ch := make(chan error, 1)
 	go func() {
 		rebuildMu.Lock()
@@ -136,6 +147,9 @@ func (h *AdminHandler) CreateArticle(c echo.Context) error {
 			return respondError(c, http.StatusUnprocessableEntity,
 				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
 		}
+		if msg := reservedItemSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
+		}
 		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
 		if err != nil {
 			return respondError(c, http.StatusInternalServerError, "failed to check slug uniqueness")
@@ -197,6 +211,9 @@ func (h *AdminHandler) UpdateArticle(c echo.Context) error {
 		if t.Slug == "" || t.Title == "" {
 			return respondError(c, http.StatusUnprocessableEntity,
 				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
+		}
+		if msg := reservedItemSlugError(t.Slug); msg != "" {
+			return respondError(c, http.StatusUnprocessableEntity, msg)
 		}
 		conflict, err := h.repo.SlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
 		if err != nil {
@@ -361,6 +378,23 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusRequestEntityTooLarge, "file exceeds 20 MB limit")
 	}
 
+	reserve := &quotaReservation{}
+
+	if h.quota != nil {
+		// The reservation is held until the handler returns: a failed
+		// upload releases it, a successful one Invalidates first so the
+		// re-measure takes over from it.
+		res, ok, err := h.quota.Reserve(file.Size)
+		defer res.Release()
+		reserve = res
+		if err != nil {
+			// Never block an upload on a measuring failure.
+			log.Printf("[media] storage quota check failed, allowing upload: %v", err)
+		} else if !ok {
+			return respondError(c, http.StatusRequestEntityTooLarge, "Storage limit reached. Delete media or buy more storage.")
+		}
+	}
+
 	src, err := file.Open()
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to open upload")
@@ -385,6 +419,9 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 	if err != nil {
 		log.Printf("[media] variants for %q: %v", stored.Filename, err)
 	}
+	// Count what was written beyond the reserved input size (a larger
+	// re-encode, the thumbnail and OG variants) until the re-measure.
+	reserve.Add(stored.Size - file.Size + fileSizes(h.uploadDir, variants.ThumbFilename, variants.OGFilename))
 
 	mf := models.MediaFile{
 		Filename:      stored.Filename,
@@ -402,7 +439,25 @@ func (h *AdminHandler) UploadMedia(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to record media")
 	}
 	mf.ID = id
+	if h.quota != nil {
+		h.quota.Invalidate()
+	}
 	return c.JSON(http.StatusCreated, mf)
+}
+
+// fileSizes sums the sizes of the named files in dir, skipping empty names
+// and files that can't be read.
+func fileSizes(dir string, names ...string) int64 {
+	var total int64
+	for _, n := range names {
+		if n == "" {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, filepath.Base(n))); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
 }
 
 // DeleteMedia — DELETE /admin/media/:id
@@ -424,6 +479,9 @@ func (h *AdminHandler) DeleteMedia(c echo.Context) error {
 		return respondError(c, http.StatusInternalServerError, "failed to delete media")
 	}
 	media.RemoveFiles(h.uploadDir, mf.Filename, mf.ThumbFilename, mf.OGFilename)
+	if h.quota != nil {
+		h.quota.Invalidate()
+	}
 	return c.NoContent(http.StatusNoContent)
 }
 

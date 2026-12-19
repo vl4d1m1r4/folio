@@ -1,15 +1,21 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { adminApi } from "../../api/client";
+import {
+  WarningNotice,
+  useShopConfig,
+} from "../../components/admin/shopShared";
+import { adminApi, api } from "../../api/client";
 import { MediaPickerModal } from "../../components/admin/MediaPickerModal";
 import { applyThemeToDocument } from "../../utils/theme";
 import { normalizeCustomCode } from "../../utils/customCode";
+import { VAT_OPTIONS } from "../../utils/price";
 import type {
   AllSettings,
   CustomCode,
   Language,
   NavLink,
+  ShopSettings,
   SocialLink,
   ThemeSettings,
 } from "../../api/types";
@@ -295,6 +301,7 @@ const COLOR_LABELS: Record<string, string> = {
 // ── Tab bar ───────────────────────────────────────────────────────────────────
 const TABS = [
   "General",
+  "Shop",
   "Navigation",
   "Footer & Social",
   "Theme",
@@ -302,6 +309,7 @@ const TABS = [
   "Translations",
   "Email",
   "Custom Code",
+  "Search Engines",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -309,6 +317,8 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<Tab>("General");
   const [saved, setSaved] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Settings saved, but the shop resync failed.
+  const [commerceWarning, setCommerceWarning] = useState<string | null>(null);
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ["admin", "settings"],
@@ -332,11 +342,15 @@ export default function SettingsPage() {
 
   const saveMutation = useMutation({
     mutationFn: adminApi.saveSettings,
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res?.commerce_warning) setCommerceWarning(res.commerce_warning);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
       qc.invalidateQueries({ queryKey: ["languages"] });
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
+      qc.invalidateQueries({ queryKey: ["shopConfig"] });
+      qc.invalidateQueries({ queryKey: ["robots"] });
+      qc.invalidateQueries({ queryKey: ["siteConfig"] });
       adminApi.triggerRebuild().catch(() => {});
     },
     onError: (e: Error) => setServerError(e.message),
@@ -360,8 +374,14 @@ export default function SettingsPage() {
   const [uiStrings, setUiStrings] = useState<
     Record<string, Record<string, string>>
   >(settings?.ui_strings ?? {});
+  const [shop, setShop] = useState<ShopSettings>(
+    settings?.shop ?? DEFAULT_SHOP,
+  );
   const [customCode, setCustomCode] = useState<CustomCode>(
     normalizeCustomCode(settings?.custom_code),
+  );
+  const [robotsTxt, setRobotsTxt] = useState<string>(
+    settings?.robots_txt ?? "",
   );
 
   // Sync once loaded
@@ -374,8 +394,10 @@ export default function SettingsPage() {
     if (settings.theme) setTheme(settings.theme);
     if (settings.languages) setLangs(settings.languages);
     if (settings.ui_strings) setUiStrings(settings.ui_strings);
+    if (settings.shop) setShop(settings.shop);
     if (settings.custom_code)
       setCustomCode(normalizeCustomCode(settings.custom_code));
+    setRobotsTxt(settings.robots_txt ?? "");
   }, [settings]);
 
   // Apply theme CSS variables and load Google Fonts as soon as theme is available,
@@ -385,8 +407,15 @@ export default function SettingsPage() {
     applyThemeToDocument(theme);
   }, [theme]);
 
+  const currencyValid = isValidCurrency(shop.currency);
+
   function handleSave() {
     setServerError(null);
+    setCommerceWarning(null);
+    if (!currencyValid) {
+      setServerError("Currency must be a 3-letter ISO code (Shop tab).");
+      return;
+    }
     saveMutation.mutate({
       site: site ?? undefined,
       theme: theme ?? undefined,
@@ -396,6 +425,8 @@ export default function SettingsPage() {
       languages: langs,
       ui_strings: uiStrings,
       custom_code: customCode,
+      robots_txt: robotsTxt,
+      shop,
       settings_updated_at: settings?.settings_updated_at,
     } as Partial<AllSettings>);
   }
@@ -404,7 +435,7 @@ export default function SettingsPage() {
     return <div className="p-6 text-(--color-muted)">Loading…</div>;
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Settings</h1>
         <div className="flex items-center gap-3">
@@ -413,7 +444,12 @@ export default function SettingsPage() {
           )}
           <button
             onClick={handleSave}
-            disabled={saveMutation.isPending}
+            disabled={saveMutation.isPending || !currencyValid}
+            title={
+              currencyValid
+                ? undefined
+                : "Currency must be a 3-letter ISO code (Shop tab)"
+            }
             className="px-4 py-2 text-sm text-white rounded disabled:opacity-50"
             style={{ background: "var(--color-accent)" }}
           >
@@ -425,6 +461,15 @@ export default function SettingsPage() {
       {serverError && (
         <div className="mb-4 p-3 rounded border border-(--color-destructive) text-(--color-destructive) text-sm">
           {serverError}
+        </div>
+      )}
+
+      {commerceWarning && (
+        <div className="mb-4">
+          <WarningNotice
+            message={commerceWarning}
+            onDismiss={() => setCommerceWarning(null)}
+          />
         </div>
       )}
 
@@ -448,6 +493,7 @@ export default function SettingsPage() {
       {activeTab === "General" && site && (
         <GeneralTab site={site} onChange={setSite} />
       )}
+      {activeTab === "Shop" && <ShopTab shop={shop} onChange={setShop} />}
       {activeTab === "Navigation" && (
         <LinksTab
           label="Navigation links"
@@ -493,11 +539,31 @@ export default function SettingsPage() {
       {activeTab === "Custom Code" && (
         <CustomCodeTab value={customCode} onChange={setCustomCode} />
       )}
+      {activeTab === "Search Engines" && (
+        <SearchEnginesTab value={robotsTxt} onChange={setRobotsTxt} />
+      )}
     </div>
   );
 }
 
 // ── General tab ───────────────────────────────────────────────────────────────
+
+/** Same rule as the backend: an uppercase 3-letter ISO 4217 code. */
+function isValidCurrency(code: string): boolean {
+  return /^[A-Z]{3}$/.test(code);
+}
+
+/** Same rule as the backend: empty, or the placeholder config.yaml seeds. */
+function isPlaceholderSiteUrl(url: string | undefined): boolean {
+  const u = (url ?? "").trim().replace(/\/+$/, "").toLowerCase();
+  return u === "" || u === "https://yourblog.com";
+}
+
+const DEFAULT_SHOP: ShopSettings = {
+  catalog_enabled: false,
+  currency: "MKD",
+  default_vat_rate_bp: 1800,
+};
 
 function GeneralTab({
   site,
@@ -511,6 +577,22 @@ function GeneralTab({
   const [mediaPicker, setMediaPicker] = useState<"favicon" | "logo" | null>(
     null,
   );
+  // While the saved and the edited URL are both still the placeholder, the
+  // public site uses the URL the host sets ($SITE_URL), if there is one.
+  const { data: savedSettings } = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminApi.getSettings,
+  });
+  const { data: publicSite } = useQuery({
+    queryKey: ["siteConfig"],
+    queryFn: api.getSiteConfig,
+  });
+  const hostUrl =
+    isPlaceholderSiteUrl(savedSettings?.site?.url) &&
+    isPlaceholderSiteUrl(site.url) &&
+    !isPlaceholderSiteUrl(publicSite?.url)
+      ? publicSite?.url
+      : undefined;
 
   function field(key: keyof typeof site) {
     return (
@@ -538,6 +620,12 @@ function GeneralTab({
       {field("name")}
       {field("tagline")}
       {field("url")}
+      {hostUrl && (
+        <p className="-mt-3 text-xs text-(--color-muted)">
+          Set by your host: <span className="font-mono">{hostUrl}</span>.
+          Enter your own URL above to override it.
+        </p>
+      )}
       {field("bookingUrl")}
 
       <div>
@@ -647,6 +735,128 @@ function GeneralTab({
   );
 }
 
+// ── Shop tab ──────────────────────────────────────────────────────────────────
+
+function ShopTab({
+  shop,
+  onChange,
+}: {
+  shop: ShopSettings;
+  onChange: (s: ShopSettings) => void;
+}) {
+  // The shop service is a deployment setting (COMMERCE_ENABLED), not a
+  // switch here; without it, "Sell online" can't be turned on.
+  const { data: shopConfig } = useShopConfig();
+  const commerce = !!shopConfig?.commerce;
+  const sellingAvailable = commerce && shop.catalog_enabled;
+  const inputClass =
+    "w-full px-3 py-2 border rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)";
+
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-(--color-muted)">
+        Show products on your site and, with Sell online, let visitors order
+        them. Changes take effect after saving and rebuilding.
+      </p>
+
+      <div className="space-y-4">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={shop.catalog_enabled}
+            onChange={(e) =>
+              onChange({ ...shop, catalog_enabled: e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          <span>
+            <span className="block text-sm font-medium">
+              Enable product catalog
+            </span>
+            <span className="block text-xs text-(--color-muted)">
+              Adds product pages and the Products and Product Layout pages
+              here.
+            </span>
+          </span>
+        </label>
+
+        <label
+          className={`flex items-start gap-3 ${
+            sellingAvailable ? "cursor-pointer" : "opacity-60"
+          }`}
+        >
+          <input
+            type="checkbox"
+            checked={sellingAvailable && !!shop.selling_enabled}
+            disabled={!sellingAvailable}
+            onChange={(e) =>
+              onChange({ ...shop, selling_enabled: e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 rounded border-(--color-border) accent-(--color-accent)"
+          />
+          <span>
+            <span className="block text-sm font-medium">Sell online</span>
+            <span className="block text-xs text-(--color-muted)">
+              {!commerce
+                ? "Needs the shop service, which this server doesn't run (COMMERCE_ENABLED)."
+                : !shop.catalog_enabled
+                  ? "Needs the product catalog."
+                  : "Adds Add to cart, the cart, checkout and order pages, and the Orders and Shop settings pages here. Turned off, existing orders stay in Orders."}
+            </span>
+          </span>
+        </label>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 max-w-xl">
+        <div>
+          <label className="block text-sm font-medium mb-1">Currency</label>
+          <input
+            type="text"
+            maxLength={3}
+            value={shop.currency}
+            onChange={(e) =>
+              onChange({
+                ...shop,
+                currency: e.target.value.toUpperCase().replace(/[^A-Z]/g, ""),
+              })
+            }
+            placeholder="MKD"
+            aria-invalid={!isValidCurrency(shop.currency)}
+            className={`${inputClass} font-mono ${
+              isValidCurrency(shop.currency)
+                ? "border-(--color-border)"
+                : "border-(--color-destructive)"
+            }`}
+          />
+          {!isValidCurrency(shop.currency) && (
+            <p className="mt-1 text-xs text-(--color-destructive)">
+              Enter a 3-letter ISO code, e.g. MKD or EUR.
+            </p>
+          )}
+        </div>
+        <div>
+          <label className="block text-sm font-medium mb-1">
+            Default VAT rate
+          </label>
+          <select
+            value={shop.default_vat_rate_bp}
+            onChange={(e) =>
+              onChange({ ...shop, default_vat_rate_bp: Number(e.target.value) })
+            }
+            className={`${inputClass} border-(--color-border)`}
+          >
+            {VAT_OPTIONS.map((o) => (
+              <option key={o.bp} value={o.bp}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Link list editor (used for nav + footer) ──────────────────────────────────
 
 const BUILTIN_OPTIONS = [
@@ -654,6 +864,13 @@ const BUILTIN_OPTIONS = [
   { label: "Articles", url: "/articles/" },
   { label: "Contact", url: "/contact/" },
   { label: "Unsubscribe", url: "/unsubscribe/" },
+];
+
+/** The shop's pages; offered while the catalog is on. */
+const CATALOG_OPTIONS = [
+  { label: "Products", url: "/products/" },
+  { label: "Search", url: "/search/" },
+  { label: "On sale", url: "/search/?sale=1" },
 ];
 
 function LinkTargetFields({
@@ -669,6 +886,16 @@ function LinkTargetFields({
   defaultLang: string;
   sizeClass: string;
 }) {
+  const { data: settings } = useQuery({
+    queryKey: ["admin", "settings"],
+    queryFn: adminApi.getSettings,
+  });
+  // Keep the shop's pages listed for a link that already points at one.
+  const builtinOptions =
+    settings?.shop?.catalog_enabled ||
+    CATALOG_OPTIONS.some((o) => o.url === link.url)
+      ? [...BUILTIN_OPTIONS, ...CATALOG_OPTIONS]
+      : BUILTIN_OPTIONS;
   return (
     <>
       <select
@@ -679,6 +906,8 @@ function LinkTargetFields({
             onUpdate({ type, url: "/", label: "Home", page_id: undefined });
           else if (type === "page")
             onUpdate({ type, page_id: pages[0]?.id, url: "", label: "" });
+          else if (type === "group")
+            onUpdate({ type, url: "", page_id: undefined });
           else
             onUpdate({ type, url: "https://", label: "", page_id: undefined });
         }}
@@ -687,18 +916,19 @@ function LinkTargetFields({
         <option value="builtin">Built-in page</option>
         <option value="page">Custom page</option>
         <option value="external">External URL</option>
+        <option value="group">Group (label only)</option>
       </select>
 
       {link.type === "builtin" && (
         <select
           value={link.url}
           onChange={(e) => {
-            const opt = BUILTIN_OPTIONS.find((o) => o.url === e.target.value);
+            const opt = builtinOptions.find((o) => o.url === e.target.value);
             onUpdate({ url: e.target.value, label: opt?.label ?? link.label });
           }}
           className={`${sizeClass} px-2 py-1.5 border border-(--color-border) rounded text-sm bg-(--color-bg)`}
         >
-          {BUILTIN_OPTIONS.map((o) => (
+          {builtinOptions.map((o) => (
             <option key={o.url} value={o.url}>
               {o.label}
             </option>
@@ -1684,6 +1914,10 @@ const UI_STRING_GROUPS: {
   keys: { key: string; label: string }[];
 }[] = [
   {
+    label: "Navigation",
+    keys: [{ key: "nav_menu", label: "Sub-navigation menu button (phones)" }],
+  },
+  {
     label: "Contact page",
     keys: [
       { key: "contact_title", label: "Page title" },
@@ -1724,6 +1958,221 @@ const UI_STRING_GROUPS: {
     ],
   },
   {
+    label: "Products",
+    keys: [
+      { key: "products_title", label: "Page title" },
+      { key: "products_intro", label: "Intro text" },
+      { key: "products_all_filter", label: '"All" filter button' },
+      { key: "products_no_products", label: "No products published" },
+      { key: "product_price_from", label: '"From" price prefix' },
+      { key: "product_back", label: "Back to Products (link)" },
+      { key: "products_view_all", label: 'Product grid: "View all" link' },
+      { key: "products_none_found", label: "Product grid: no products" },
+    ],
+  },
+  {
+    label: "Product search",
+    keys: [
+      { key: "search_title", label: "Page title, box label" },
+      { key: "search_placeholder", label: "Search box placeholder" },
+      { key: "search_see_all", label: "Dropdown: see all results" },
+      { key: "search_no_results", label: "No results" },
+      { key: "search_count", label: "Result count ({count} = number)" },
+      { key: "search_loading", label: "Loading" },
+      { key: "search_all_categories", label: "Category filter: all" },
+      { key: "search_sale_filter", label: "On sale filter" },
+      { key: "search_sale_title", label: "Page title when listing products on sale" },
+      { key: "search_more", label: "Show more results (button)" },
+      { key: "search_no_js", label: "Without JavaScript" },
+      { key: "search_error", label: "Index failed to load" },
+    ],
+  },
+  {
+    label: "Order emails",
+    keys: [
+      {
+        key: "email_order_confirmed_subject",
+        label: "Confirmation: subject ({number} = order number)",
+      },
+      { key: "email_order_confirmed_intro", label: "Confirmation: intro" },
+      {
+        key: "email_owner_new_order_subject",
+        label: "Owner notification: subject",
+      },
+      { key: "email_order_shipped_subject", label: "Shipped: subject" },
+      { key: "email_order_shipped_intro", label: "Shipped: intro" },
+      { key: "email_order_cancelled_subject", label: "Cancelled: subject" },
+      { key: "email_order_cancelled_intro", label: "Cancelled: intro" },
+      { key: "email_items", label: "Items heading" },
+      { key: "email_shipping", label: "Shipping row" },
+      { key: "email_total", label: "Total row" },
+      { key: "email_vat_included", label: "VAT included row" },
+      { key: "email_shipping_address", label: "Shipping address heading" },
+      { key: "email_payment_cod", label: "Cash on delivery note" },
+      { key: "email_payment_bank_transfer", label: "Bank transfer note" },
+      {
+        key: "email_order_received_subject",
+        label: "Bank transfer order received: subject ({number})",
+      },
+      {
+        key: "email_order_received_intro",
+        label: "Bank transfer order received: intro ({pay_by} = pay-by time)",
+      },
+      { key: "email_booking_confirmed_subject", label: "Booking paid and confirmed: subject ({number})" },
+      { key: "email_order_unpaid_subject", label: "Cancelled for non-payment: subject ({number})" },
+      { key: "email_order_unpaid_intro", label: "Cancelled for non-payment: intro" },
+      {
+        key: "email_owner_payment_review_subject",
+        label: "Owner: late payment on a cancelled order, subject ({number})",
+      },
+      { key: "email_appointment", label: "Appointment row label" },
+      { key: "email_appointment_with", label: "Appointment with person ({name})" },
+      { key: "email_appointment_moved_subject", label: "Appointment moved: subject" },
+      { key: "email_appointment_cancelled_subject", label: "Appointment cancelled: subject" },
+    ],
+  },
+  {
+    label: "Contact and test emails",
+    keys: [
+      {
+        key: "email_contact_subject",
+        label: "Contact message: subject ({name} = sender)",
+      },
+      { key: "email_contact_name", label: "Contact message: Name" },
+      { key: "email_contact_email", label: "Contact message: Email" },
+      { key: "email_contact_company", label: "Contact message: Company" },
+      { key: "email_contact_phone", label: "Contact message: Phone" },
+      { key: "email_contact_message", label: "Contact message: Message" },
+      { key: "email_test_subject", label: "Test email: subject ({site} = site name)" },
+      { key: "email_test_intro", label: "Test email: text" },
+      { key: "email_test_success", label: "Test email: success line" },
+    ],
+  },
+  {
+    label: "Cart",
+    keys: [
+      { key: "cart_title", label: "Cart title (drawer, icon label)" },
+      { key: "cart_empty", label: "Empty cart" },
+      { key: "cart_add", label: "Add to cart (button)" },
+      { key: "cart_added", label: "Added to cart (message)" },
+      { key: "cart_view", label: "View cart (link)" },
+      { key: "cart_checkout", label: "Checkout (button)" },
+      { key: "cart_subtotal", label: "Subtotal" },
+      { key: "cart_remove", label: "Remove (line)" },
+      { key: "cart_qty", label: "Quantity" },
+      { key: "cart_close", label: "Close (drawer)" },
+      { key: "cart_decrease", label: "Decrease quantity (− button)" },
+      { key: "cart_increase", label: "Increase quantity (+ button)" },
+      { key: "cart_changed", label: "Prices or availability changed" },
+      { key: "cart_unavailable", label: "Line no longer available" },
+      { key: "product_sold_out", label: "Sold out" },
+      { key: "product_choose_options", label: "Choose all options" },
+      {
+        key: "shop_error_insufficient_stock",
+        label: "Error: not enough stock",
+      },
+      { key: "shop_error_unavailable", label: "Error: item unavailable" },
+      {
+        key: "shop_error_invalid_quantity",
+        label: "Error: invalid quantity",
+      },
+      { key: "shop_error_generic", label: "Error: anything else" },
+      { key: "shop_error_invalid_field", label: "Error: invalid field" },
+      { key: "shop_error_cart_empty", label: "Error: cart empty" },
+      { key: "shop_error_no_shipping", label: "Error: no shipping to country" },
+      { key: "shop_error_shop_closed", label: "Error: shop closed" },
+      {
+        key: "shop_error_method_unavailable",
+        label: "Error: payment method unavailable",
+      },
+      {
+        key: "shop_error_cart_changed",
+        label: "Error: cart changed at checkout",
+      },
+    ],
+  },
+  {
+    label: "Booking",
+    keys: [
+      { key: "booking_instruction", label: "Booking instruction" },
+      { key: "booking_person", label: "Person label" },
+      { key: "booking_person_placeholder", label: "Person placeholder" },
+      { key: "booking_date", label: "Date label" },
+      { key: "booking_time", label: "Time label" },
+      { key: "booking_time_zone", label: "Time zone label" },
+      { key: "booking_morning", label: "Morning group" },
+      { key: "booking_afternoon", label: "Afternoon group" },
+      { key: "booking_evening", label: "Evening group" },
+      { key: "booking_price", label: "Price label" },
+      { key: "booking_book", label: "Book (button)" },
+      { key: "booking_prev_month", label: "Previous month (button)" },
+      { key: "booking_next_month", label: "Next month (button)" },
+      { key: "booking_no_times", label: "No free times" },
+      { key: "booking_no_days", label: "No free days" },
+      { key: "booking_loading", label: "Loading" },
+      { key: "booking_slot_taken", label: "Slot taken" },
+      { key: "booking_hold_expires", label: "Reservation expiry ({time})" },
+      { key: "booking_hold_expired", label: "Reservation expired" },
+      { key: "booking_error", label: "Booking error" },
+      { key: "booking_duration", label: "Duration ({minutes})" },
+      { key: "booking_with", label: "With person ({name})" },
+    ],
+  },
+  {
+    label: "Checkout",
+    keys: [
+      { key: "checkout_title", label: "Page title" },
+      { key: "checkout_contact", label: "Contact heading" },
+      { key: "checkout_name", label: "Full name" },
+      { key: "checkout_email", label: "Email" },
+      { key: "checkout_phone", label: "Phone" },
+      { key: "checkout_address", label: "Address heading" },
+      { key: "checkout_line1", label: "Address line" },
+      { key: "checkout_line2", label: "Address line 2" },
+      { key: "checkout_city", label: "City" },
+      { key: "checkout_postal", label: "Postal code" },
+      { key: "checkout_country", label: "Country" },
+      { key: "checkout_note", label: "Order note" },
+      { key: "checkout_shipping", label: "Shipping row" },
+      { key: "checkout_free", label: "Free shipping" },
+      { key: "checkout_vat_included", label: "VAT included note" },
+      { key: "checkout_total", label: "Total row" },
+      { key: "checkout_payment", label: "Payment heading" },
+      { key: "checkout_cod", label: "Cash on delivery option" },
+      { key: "checkout_bank_transfer", label: "Bank transfer option" },
+      {
+        key: "checkout_bank_transfer_instructions",
+        label: "Bank transfer instructions (account details; also in the order received email)",
+      },
+      { key: "checkout_pay_card", label: "Card option" },
+      { key: "checkout_place_order", label: "Place order (button)" },
+    ],
+  },
+  {
+    label: "Order page",
+    keys: [
+      { key: "order_title", label: "Order page title" },
+      {
+        key: "order_thanks",
+        label: "Thank-you message ({number} = order number)",
+      },
+      { key: "order_not_found", label: "Order not found" },
+      { key: "order_awaiting_payment", label: "Awaiting payment (unpaid card order)" },
+      { key: "order_pay_now", label: "Pay now (button)" },
+      { key: "order_payment_failed", label: "Card payment failed" },
+      { key: "order_payment_pending", label: "Card payment being confirmed" },
+      { key: "order_pay_by", label: "Pay-by time of an unpaid bank transfer ({time}: date, time and zone)" },
+      {
+        key: "order_status_awaiting_fulfillment",
+        label: "Status: awaiting fulfillment",
+      },
+      { key: "order_status_shipped", label: "Status: shipped" },
+      { key: "order_status_completed", label: "Status: completed" },
+      { key: "order_status_cancelled", label: "Status: cancelled" },
+      { key: "order_status_refunded", label: "Status: refunded" },
+    ],
+  },
+  {
     label: "Article page",
     keys: [
       { key: "article_home", label: "Breadcrumb: Home" },
@@ -1761,14 +2210,23 @@ function TranslationsTab({
     });
   }
 
-  // English defaults for placeholder hints
-  const enDefaults = strings["en"] ?? {};
+  // Each placeholder shows what the site uses for a blank field: the default
+  // language's text, then English (as in site/src/_data/i18n.js). English
+  // itself never falls back, so it shows its own text.
+  function fallback(key: string): string {
+    const en = strings["en"]?.[key] ?? "";
+    if (currentLang === "en" || currentLang === defaultLang) return en;
+    return strings[defaultLang]?.[key] || en;
+  }
+  const defaultLabel =
+    langs.find((l) => l.code === defaultLang)?.label ?? defaultLang;
 
   return (
     <div className="space-y-6">
       <p className="text-sm text-(--color-muted)">
         Translate the built-in page labels, buttons, and messages for each
-        language. Leave a field blank to fall back to English.
+        language. A blank field uses the default language ({defaultLabel})
+        text, shown greyed out, and English when that is blank too.
       </p>
 
       {/* Language tabs */}
@@ -1808,7 +2266,7 @@ function TranslationsTab({
                 <input
                   type="text"
                   value={strings[currentLang]?.[key] ?? ""}
-                  placeholder={enDefaults[key] ?? ""}
+                  placeholder={fallback(key)}
                   onChange={(e) => set(key, e.target.value)}
                   className="col-span-2 px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) focus:outline-none focus:ring-2 focus:ring-(--color-accent)"
                 />
@@ -2044,6 +2502,82 @@ function CustomCodeTab({
           runs in the editor.
         </p>
         <p className={warn}>{CUSTOM_CODE_WARNING}</p>
+      </div>
+    </div>
+  );
+}
+
+// ── Search Engines tab ────────────────────────────────────────────────────────
+
+/** `value` is the stored override; "" means "use the built-in default". */
+function SearchEnginesTab({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const { data: robots } = useQuery({
+    queryKey: ["robots"],
+    queryFn: api.getRobotsConfig,
+  });
+  const defaultText = robots?.default;
+  // Displayed text, kept locally so clearing the box stays empty. null until
+  // the default has loaded.
+  const [text, setText] = useState<string | null>(null);
+
+  // The stored value: "" means "use the built-in default".
+  function normalize(t: string): string {
+    return t.trim() === "" || t === defaultText ? "" : t;
+  }
+
+  // Initialise once the default is known, and re-initialise when the parent
+  // value changes from outside (e.g. re-sync after save).
+  useEffect(() => {
+    if (defaultText === undefined) return;
+    if (text === null || normalize(text) !== value) {
+      setText(value || defaultText);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, defaultText]);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-(--color-muted)">
+        Search engines like Google and Bing may index the site; AI crawlers and
+        SEO scrapers are asked to stay out. A Sitemap line is added
+        automatically. Changes take effect after saving and rebuilding.
+      </p>
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <label htmlFor="robots-txt" className="block text-sm font-medium">
+            robots.txt
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              if (defaultText === undefined) return;
+              setText(defaultText);
+              onChange("");
+            }}
+            disabled={text === null || text === defaultText}
+            className="text-sm text-(--color-accent) disabled:opacity-50"
+          >
+            Reset to default
+          </button>
+        </div>
+        <textarea
+          id="robots-txt"
+          rows={20}
+          spellCheck={false}
+          disabled={text === null}
+          value={text ?? ""}
+          onChange={(e) => {
+            setText(e.target.value);
+            onChange(normalize(e.target.value));
+          }}
+          className="w-full px-3 py-2 border border-(--color-border) rounded text-sm bg-(--color-bg) font-mono focus:outline-none focus:ring-2 focus:ring-(--color-accent) resize-y"
+        />
       </div>
     </div>
   );

@@ -1,0 +1,39 @@
+{#
+  product-gallery.njk — CSS-only gallery of all _productCtx.images (no JavaScript).
+  Main images sit in a horizontal scroll-snap strip with ids pg-<blockid>-<n>; the optional
+  thumbnails are anchor links to those ids.
+  Config: height (px, default 480), thumbs (default true), rounded (none|sm|md|lg|xl|2xl|full, default xl),
+  elementId, customClass, customStyle.
+#}
+{%- if _productCtx and not _productCtx.__tpl and _productCtx.images and _productCtx.images.length -%}
+{%- set cc = b.config -%}
+{%- set _gh = cc.height if cc.height else 480 -%}
+{%- set _gThumbs = cc.thumbs !== false -%}
+{%- set _gRoundedMap = {"none": "rounded-none", "sm": "rounded-sm", "md": "rounded-md", "lg": "rounded-lg", "xl": "rounded-xl", "2xl": "rounded-2xl", "full": "rounded-full"} -%}
+{%- set _gRounded = _gRoundedMap[cc.rounded if cc.rounded else "xl"] or "rounded-xl" -%}
+{%- set _gid = "pg-" + (b.id if b.id else "x") -%}
+<div {% if cc.elementId %}id="{{ cc.elementId }}" {% endif %}class="w-full{% if cc.customClass %} {{ cc.customClass | escape }}{% endif %}"{% if cc.customStyle %} style="{{ cc.customStyle }}"{% endif %}>
+  <div class="flex overflow-x-auto snap-x snap-mandatory {{ _gRounded }}" style="height:{{ _gh }}px;">
+    {%- for _img in _productCtx.images -%}
+      {%- set _m = _img | mediaImage -%}
+      {%- if _m %}
+    <div id="{{ _gid }}-{{ loop.index }}" class="flex-none w-full h-full snap-start">
+      <img src="{{ _m.src }}"{% if _m.width %} width="{{ _m.width }}" height="{{ _m.height }}"{% endif %} alt="{{ _productCtx.title }}" class="w-full h-full object-cover block"{% if loop.first %} fetchpriority="high"{% else %} loading="lazy" decoding="async"{% endif %} />
+    </div>
+      {%- endif -%}
+    {%- endfor %}
+  </div>
+  {%- if _gThumbs and _productCtx.images.length > 1 %}
+  <div class="flex flex-wrap gap-2 mt-3">
+    {%- for _img in _productCtx.images -%}
+      {%- set _m = _img | mediaImage -%}
+      {%- if _m %}
+    <a href="#{{ _gid }}-{{ loop.index }}" class="block w-16 h-16 overflow-hidden rounded-lg" style="border:1px solid var(--color-border);">
+      <img src="{{ _m.thumb }}" alt="{{ _productCtx.title }}" class="w-full h-full object-cover block" loading="lazy" decoding="async" />
+    </a>
+      {%- endif -%}
+    {%- endfor %}
+  </div>
+  {%- endif %}
+</div>
+{%- endif -%}

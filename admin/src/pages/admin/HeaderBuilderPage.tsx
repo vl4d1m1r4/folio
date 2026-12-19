@@ -95,6 +95,8 @@ export default function HeaderBuilderPage() {
       serverError={serverError}
       navSnapshot={navSnapshot}
       onLoadDefaultTemplate={() => setBlocks(buildNavPreset(activeLang))}
+      catalogEnabled={!!settings?.shop?.catalog_enabled}
+      shopCurrency={settings?.shop?.currency || "MKD"}
     />
   );
 }

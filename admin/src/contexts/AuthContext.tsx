@@ -5,6 +5,7 @@ import {
   useEffect,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../api/client";
 
 /** "checking" until GET /auth/me answers on load. */
@@ -13,14 +14,17 @@ export type AuthStatus = "checking" | "in" | "out";
 interface AuthContextValue {
   status: AuthStatus;
   isAuthenticated: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  /** "mfa" means the password was right and a 2FA code is still needed. */
+  login: (username: string, password: string) => Promise<"ok" | "mfa">;
+  completeTwoFactor: (code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   status: "checking",
   isAuthenticated: false,
-  login: async () => {},
+  login: async () => "ok",
+  completeTwoFactor: async () => {},
   logout: async () => {},
 });
 
@@ -29,6 +33,14 @@ const LEGACY_TOKEN_KEY = "blog_admin_token";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("checking");
+  const queryClient = useQueryClient();
+
+  // A 401 on an admin query leaves it pending forever (client.ts), and the
+  // QueryClient outlives a sign-out. Drop all admin data when signed out so
+  // the next login starts clean instead of waiting on those queries.
+  useEffect(() => {
+    if (status === "out") queryClient.removeQueries({ queryKey: ["admin"] });
+  }, [status, queryClient]);
 
   // The session cookie is HttpOnly, so ask the server whether it is valid.
   useEffect(() => {
@@ -43,8 +55,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  async function login(username: string, password: string) {
-    await adminApi.login(username, password);
+  async function login(
+    username: string,
+    password: string,
+  ): Promise<"ok" | "mfa"> {
+    const res = await adminApi.login(username, password);
+    if (res.mfa_required) return "mfa";
+    setStatus("in");
+    return "ok";
+  }
+
+  async function completeTwoFactor(code: string) {
+    await adminApi.loginTwoFactor(code);
     setStatus("in");
   }
 
@@ -68,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ status, isAuthenticated: status === "in", login, logout }}
+      value={{ status, isAuthenticated: status === "in", login, completeTwoFactor, logout }}
     >
       {children}
     </AuthContext.Provider>

@@ -1,0 +1,23 @@
+---
+pagination:
+  data: product_categories.pages
+  size: 1
+  alias: item
+  addAllPagesToCollections: true
+permalink: "/{{ item.lang.code }}/products/category/{{ item.category.slug }}/index.html"
+---
+{% extends "layouts/base.njk" %}
+
+{% set lang = item.lang.code %}
+{% set dir = item.lang.dir %}
+{% set category = item.category %}
+
+{% block title %}{{ category.name }} · {{ i18n[lang].products_title }} · {{ site.name }}{% endblock %}
+{% block description %}{{ i18n[lang].products_intro }}{% endblock %}
+
+{% block content %}
+{% set _heading = category.name %}
+{% set _products = item.products %}
+{% set _activeCategory = category %}
+{% include "partials/product-grid.njk" %}
+{% endblock %}

@@ -3,7 +3,9 @@ package db_test
 import (
 	"context"
 	"path/filepath"
+	"sync"
 	"testing"
+	"time"
 
 	"folio/internal/db"
 )
@@ -47,5 +49,67 @@ func TestOpen_ForeignKeysOnEveryConnection(t *testing.T) {
 	}
 	if orphans != 0 {
 		t.Errorf("ON DELETE CASCADE did not run: %d orphaned translation(s) left", orphans)
+	}
+}
+
+// Concurrent writers must wait for the write lock instead of failing with
+// SQLITE_BUSY: plain writes rely on busy_timeout, and read-then-write
+// transactions also need BEGIN IMMEDIATE, because SQLite answers a deferred
+// transaction's lock upgrade with SQLITE_BUSY at once, without waiting.
+func TestOpen_ConcurrentWritersWaitForTheLock(t *testing.T) {
+	database, err := db.Open(filepath.Join(t.TempDir(), "busy.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	ctx := context.Background()
+	if _, err := database.ExecContext(ctx, `CREATE TABLE busy_probe (n INTEGER)`); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	const workers = 30
+	errs := make(chan error, 2*workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(2)
+		go func(i int) { // read, then write, in one transaction
+			defer wg.Done()
+			tx, err := database.BeginTx(ctx, nil)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer tx.Rollback()
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM busy_probe`).Scan(&n); err != nil {
+				errs <- err
+				return
+			}
+			time.Sleep(2 * time.Millisecond)
+			if _, err := tx.ExecContext(ctx, `INSERT INTO busy_probe (n) VALUES (?)`, n); err != nil {
+				errs <- err
+				return
+			}
+			errs <- tx.Commit()
+		}(i)
+		go func(i int) { // a plain write
+			defer wg.Done()
+			_, err := database.ExecContext(ctx, `INSERT INTO busy_probe (n) VALUES (?)`, -i)
+			errs <- err
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	failed := 0
+	for err := range errs {
+		if err != nil {
+			failed++
+			if failed == 1 {
+				t.Errorf("concurrent write failed: %v", err)
+			}
+		}
+	}
+	if failed > 0 {
+		t.Errorf("%d of %d concurrent writes failed", failed, 2*workers)
 	}
 }

@@ -1,0 +1,13 @@
+{#- One product drawn with the Product Card design (product_card data): the
+    design's root blocks, in a cell of the listing grid, with _productCtx as
+    the product. Callers set _productCtx (and _cardTemplate for the search
+    page's template) and restore them afterwards. -#}
+{%- set _pcdSavedHero = _productHero -%}
+{%- set _productHero = false -%}
+<div class="folio-product-cell flex flex-col">
+{%- for _pcdBlock in _cardDesign -%}
+  {%- set b = _pcdBlock -%}
+  {%- include "partials/blocks/" + _pcdBlock.type + ".njk" ignore missing -%}
+{%- endfor -%}
+</div>
+{%- set _productHero = _pcdSavedHero -%}

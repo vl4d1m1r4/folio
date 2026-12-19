@@ -62,13 +62,16 @@ func timePtrToStr(t *time.Time) any {
 
 // ── AdminUser ─────────────────────────────────────────────────────────────────
 
-func (r *Repository) GetAdminByUsername(ctx context.Context, username string) (*AdminUser, error) {
+const adminUserColumns = `id, username, password_hash, created_at, totp_secret, totp_enabled, totp_last_step, sessions_valid_after`
+
+func (r *Repository) getAdmin(ctx context.Context, where string, arg any) (*AdminUser, error) {
 	u := new(AdminUser)
 	var createdAt string
+	var enabled int
+	var valid sql.NullString
 	err := r.db.QueryRowContext(ctx,
-		`SELECT id, username, password_hash, created_at FROM admin_users WHERE username = ?`,
-		username,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &createdAt)
+		`SELECT `+adminUserColumns+` FROM admin_users WHERE `+where+` = ?`, arg,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &createdAt, &u.TOTPSecret, &enabled, &u.TOTPLastStep, &valid)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -76,7 +79,150 @@ func (r *Repository) GetAdminByUsername(ctx context.Context, username string) (*
 		return nil, err
 	}
 	u.CreatedAt = parseDateTime(createdAt)
+	u.TOTPEnabled = enabled != 0
+	u.SessionsValidAfter = parseDateTimePtr(valid)
 	return u, nil
+}
+
+func (r *Repository) GetAdminByUsername(ctx context.Context, username string) (*AdminUser, error) {
+	return r.getAdmin(ctx, "username", username)
+}
+
+// GetAdminByID returns nil, nil when no such admin exists.
+func (r *Repository) GetAdminByID(ctx context.Context, id int64) (*AdminUser, error) {
+	return r.getAdmin(ctx, "id", id)
+}
+
+func cutoffStr(t time.Time) string {
+	return t.UTC().Truncate(time.Second).Format(sqliteDatetimeLayout)
+}
+
+// AdminSessionCutoff reports whether the user exists and the instant before
+// which issued sessions are no longer valid (nil when never set).
+func (r *Repository) AdminSessionCutoff(ctx context.Context, username string) (bool, *time.Time, error) {
+	var valid sql.NullString
+	err := r.db.QueryRowContext(ctx,
+		`SELECT sessions_valid_after FROM admin_users WHERE username = ?`, username).Scan(&valid)
+	if err == sql.ErrNoRows {
+		return false, nil, nil
+	}
+	if err != nil {
+		return false, nil, err
+	}
+	return true, parseDateTimePtr(valid), nil
+}
+
+func (r *Repository) UpdateAdminPassword(ctx context.Context, id int64, hash string, cutoff time.Time) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE admin_users SET password_hash = ?, sessions_valid_after = ? WHERE id = ?`,
+		hash, cutoffStr(cutoff), id)
+	return err
+}
+
+// SetAdminTOTPPending stores a not-yet-confirmed secret; 2FA stays disabled.
+func (r *Repository) SetAdminTOTPPending(ctx context.Context, id int64, secret string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE admin_users SET totp_secret = ?, totp_enabled = 0, totp_last_step = 0 WHERE id = ?`, secret, id)
+	return err
+}
+
+func insertRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64, hashes []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_recovery_codes WHERE user_id = ?`, id); err != nil {
+		return err
+	}
+	for _, h := range hashes {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO admin_recovery_codes (user_id, code_hash) VALUES (?, ?)`, id, h); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EnableAdminTOTP confirms the pending secret in one transaction: turns 2FA
+// on, burns the setup code's step, sets the session cutoff and replaces the
+// recovery codes. False (nothing written) when 2FA is already on or the
+// pending secret is no longer the given one.
+func (r *Repository) EnableAdminTOTP(ctx context.Context, id int64, secret string, step int64, codeHashes []string, cutoff time.Time) (bool, error) {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE admin_users SET totp_enabled = 1, totp_last_step = ?, sessions_valid_after = ?
+		 WHERE id = ? AND totp_enabled = 0 AND totp_secret = ? AND totp_secret != ''`,
+		step, cutoffStr(cutoff), id, secret)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, err
+	}
+	if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}
+
+func (r *Repository) DisableAdminTOTP(ctx context.Context, id int64, cutoff time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE admin_users SET totp_secret = '', totp_enabled = 0, totp_last_step = 0, sessions_valid_after = ? WHERE id = ?`,
+		cutoffStr(cutoff), id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_recovery_codes WHERE user_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *Repository) ReplaceRecoveryCodes(ctx context.Context, id int64, codeHashes []string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// AdvanceTOTPStep atomically records step; false means it was already used or older.
+func (r *Repository) AdvanceTOTPStep(ctx context.Context, id int64, step int64) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE admin_users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?`, step, id, step)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// UseRecoveryCode consumes an unused code; false when unknown or already used.
+func (r *Repository) UseRecoveryCode(ctx context.Context, id int64, codeHash string) (bool, error) {
+	res, err := r.db.ExecContext(ctx,
+		`UPDATE admin_recovery_codes SET used_at = ? WHERE id = (
+			SELECT id FROM admin_recovery_codes WHERE user_id = ? AND code_hash = ? AND used_at IS NULL LIMIT 1)`,
+		time.Now().UTC().Format(sqliteDatetimeLayout), id, codeHash)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+func (r *Repository) CountRecoveryCodes(ctx context.Context, id int64) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM admin_recovery_codes WHERE user_id = ? AND used_at IS NULL`, id).Scan(&n)
+	return n, err
 }
 
 // ── Articles ──────────────────────────────────────────────────────────────────
@@ -741,11 +887,15 @@ func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// blockPatternsKey holds the editor's saved block patterns. They are editor
+// data, saved mid-edit, so they must not make a builder's save stale.
+const blockPatternsKey = "block_patterns"
+
 // GetSettingsMaxUpdatedAt returns MAX(updated_at) across all site_settings rows
-// as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
+// (except block_patterns) as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
 func (r *Repository) GetSettingsMaxUpdatedAt(ctx context.Context) (string, error) {
 	var ns sql.NullString
-	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns)
+	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns)
 	if err != nil {
 		return "", err
 	}
@@ -764,7 +914,7 @@ func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpd
 
 	if knownUpdatedAt != "" {
 		var ns sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings`).Scan(&ns); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns); err != nil {
 			return err
 		}
 		if ns.String != knownUpdatedAt {
@@ -1068,4 +1218,47 @@ func (r *Repository) PageSlugConflictExists(ctx context.Context, slug, langCode 
 		slug, langCode, excludePageID,
 	).Scan(&count)
 	return count > 0, err
+}
+
+// ── Commerce events ───────────────────────────────────────────────────────────
+
+// CommerceEventSeen reports whether a commerce event was fully handled.
+func (r *Repository) CommerceEventSeen(ctx context.Context, id string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commerce_events WHERE id = ?`, id).Scan(&n)
+	return n > 0, err
+}
+
+// RecordCommerceEvent marks a commerce event as handled and drops its
+// per-email records, in one transaction.
+func (r *Repository) RecordCommerceEvent(ctx context.Context, id, typ string, at time.Time) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO commerce_events (id, type, received_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		id, typ, at.UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM commerce_event_emails WHERE event_id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// CommerceEventEmailSent reports whether the email kind was sent for the event.
+func (r *Repository) CommerceEventEmailSent(ctx context.Context, eventID, kind string) (bool, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM commerce_event_emails WHERE event_id = ? AND kind = ?`, eventID, kind).Scan(&n)
+	return n > 0, err
+}
+
+// MarkCommerceEventEmailSent records that the email kind was sent for the event.
+func (r *Repository) MarkCommerceEventEmailSent(ctx context.Context, eventID, kind string) error {
+	_, err := r.db.ExecContext(ctx,
+		`INSERT INTO commerce_event_emails (event_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING`, eventID, kind)
+	return err
 }

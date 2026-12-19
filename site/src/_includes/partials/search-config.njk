@@ -1,0 +1,11 @@
+{#
+  search-config.njk — the browser search config and search.js. Included by
+  base.njk while the catalog is on. ?v= makes browsers fetch the index again
+  after each build.
+#}
+<script type="application/json" id="folio-search">{{ {
+  index: "/" + lang + "/search.json?v=" + buildId,
+  page: "/" + lang + "/search/",
+  strings: i18n[lang] | searchStrings
+} | jsonScript | safe }}</script>
+<script type="module" src="{{ "/site-assets/search.js" | assetUrl }}"></script>
