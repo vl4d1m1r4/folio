@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -12,6 +13,8 @@ import (
 	"folio/internal/actor"
 	"folio/internal/agentauth"
 	"folio/internal/builds"
+	"folio/internal/commerce"
+	"folio/internal/commerce/commercetest"
 	"folio/internal/middleware"
 	"folio/internal/models"
 	"folio/internal/services"
@@ -21,11 +24,22 @@ import (
 // core whose builds do nothing.
 func newAgentChangesEnv(t *testing.T) (*echo.Echo, *models.Repository, *services.Core, string) {
 	t.Helper()
+	return newAgentChangesEnvWith(t, nil)
+}
+
+// newAgentChangesEnvWith is newAgentChangesEnv with the core's booking
+// client set (nil: commerce off).
+func newAgentChangesEnvWith(t *testing.T, booking *commerce.Client) (*echo.Echo, *models.Repository, *services.Core, string) {
+	t.Helper()
 	e, repo := newAuthTestEnv(t)
-	core := services.NewCore(services.CoreConfig{
+	cfg := services.CoreConfig{
 		Repo:   repo,
 		Builds: builds.NewManager(func(context.Context) ([]byte, error) { return nil, nil }, 5),
-	})
+	}
+	if booking != nil {
+		cfg.Booking = booking
+	}
+	core := services.NewCore(cfg)
 	h := NewAgentsHandler(repo)
 	h.SetCore(core)
 	admin := e.Group("/api/v1/admin", middleware.JWTMiddleware(testJWTSecret, repo.AdminSessionCutoff))
@@ -224,5 +238,85 @@ func TestRetentionSettingBounds(t *testing.T) {
 	}
 	if v, _ := repo.GetSetting(context.Background(), "agent_retention_days"); v != "30" {
 		t.Fatalf("stored = %q", v)
+	}
+}
+
+func TestUndoPartial502Body(t *testing.T) {
+	f := commercetest.New(t, "agents-test-secret")
+	e, repo, core, session := newAgentChangesEnvWith(t, f.Client())
+	ctx := context.Background()
+	cal, err := f.Client().CreateCalendar(ctx, "Ana", "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := core.CreatePage(adminCtxForTest(), testPage("about", "Original"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateChangeSet(ctx, models.ChangeSet{ID: "cs_0000000000000003", Label: "Hours and title", Owner: "pat:1"}); err != nil {
+		t.Fatal(err)
+	}
+	agent := actor.With(ctx, actor.Actor{Kind: actor.Agent, Owner: "pat:1",
+		Scopes: 1<<len(actor.AllScopes) - 1, ChangeSetID: "cs_0000000000000003"})
+	if _, _, _, err := core.SetRules(agent, cal.ID, json.RawMessage(`[{"kind":"weekly","weekday":1,"from_time":"09:00","to_time":"17:00"}]`)); err != nil {
+		t.Fatal(err)
+	}
+	retitle(t, core, agent, p.ID, "Agent title")
+	f.Fail(http.MethodPut, commercetest.RouteRules, http.StatusInternalServerError, `{"error":"boom"}`)
+
+	rec := doReq(e, http.MethodPost, "/api/v1/admin/agents/change-sets/cs_0000000000000003/undo", "", withCookie(session))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("undo: %d %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Error       string   `json:"error"`
+		Code        string   `json:"code"`
+		Restored    []string `json:"restored"`
+		NotRestored []string `json:"not_restored"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	page := "page:" + strconv.FormatInt(p.ID, 10)
+	rules := "calendar_rules:" + strconv.FormatInt(cal.ID, 10)
+	if body.Error == "" || body.Code != services.UndoPartialCode ||
+		!slices.Equal(body.Restored, []string{page}) || !slices.Equal(body.NotRestored, []string{rules}) {
+		t.Fatalf("502 body = %s, want restored [%s], not_restored [%s]", rec.Body, page, rules)
+	}
+	got, _ := repo.GetPageByID(ctx, p.ID)
+	if got.Translations[0].Title != "Original" {
+		t.Fatalf("title = %q, want Original (the Folio side committed)", got.Translations[0].Title)
+	}
+}
+
+func TestChangeSetsGrantOwnerLabel(t *testing.T) {
+	e, repo, _, session := newAgentChangesEnv(t)
+	ctx := context.Background()
+	admin, _ := repo.GetAdminByUsername(ctx, "admin")
+	if err := repo.CreateOAuthClient(ctx, models.OAuthClient{ClientID: "client-1", ClientName: "Claude Desktop",
+		RedirectURIs: []string{"https://claude.ai/cb"}}); err != nil {
+		t.Fatal(err)
+	}
+	gid, err := repo.CreateGrant(ctx, models.AgentGrant{ClientID: "client-1", UserID: admin.ID, Scopes: "content", Resource: "https://x.example/mcp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := "grant:" + strconv.FormatInt(gid, 10)
+	if err := repo.CreateChangeSet(ctx, models.ChangeSet{ID: "cs_0000000000000004", Label: "From the app", Owner: owner}); err != nil {
+		t.Fatal(err)
+	}
+	// A revoked grant keeps its label; an unknown owner shows as is.
+	if _, err := repo.RevokeGrant(ctx, gid); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateChangeSet(ctx, models.ChangeSet{ID: "cs_0000000000000005", Label: "Gone", Owner: "pat:999"}); err != nil {
+		t.Fatal(err)
+	}
+	labels := map[string]string{}
+	for _, it := range listSets(t, e, session).Items {
+		labels[it.ID] = it.OwnerLabel
+	}
+	if labels["cs_0000000000000004"] != "Claude Desktop" || labels["cs_0000000000000005"] != "pat:999" {
+		t.Fatalf("owner labels = %v", labels)
 	}
 }

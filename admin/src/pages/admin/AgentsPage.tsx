@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import {
   AGENT_CHANGE_SETS_KEY,
@@ -133,10 +133,33 @@ function ConnectCard({ token }: { token?: string }) {
             </p>
           </div>
           <div>
-            <p className={labelCls}>Cursor / VS Code (mcp.json)</p>
+            <p className={labelCls}>Claude Code, shared with your team (.mcp.json in the project)</p>
+            <Snippet
+              text={JSON.stringify(
+                { mcpServers: { folio: { type: "http", url: conn.mcp_url, headers: { Authorization: "Bearer ${FOLIO_TOKEN}" } } } },
+                null,
+                2,
+              )}
+            />
+            <p className="text-xs text-(--color-muted) mt-1">
+              Safe to commit: each developer sets <code>FOLIO_TOKEN</code> in their environment to their own token.
+            </p>
+          </div>
+          <div>
+            <p className={labelCls}>Cursor (~/.cursor/mcp.json)</p>
             <Snippet
               text={JSON.stringify(
                 { mcpServers: { folio: { url: conn.mcp_url, headers: { Authorization: `Bearer ${tok}` } } } },
+                null,
+                2,
+              )}
+            />
+          </div>
+          <div>
+            <p className={labelCls}>VS Code (.vscode/mcp.json)</p>
+            <Snippet
+              text={JSON.stringify(
+                { servers: { folio: { type: "http", url: conn.mcp_url, headers: { Authorization: `Bearer ${tok}` } } } },
                 null,
                 2,
               )}
@@ -454,6 +477,7 @@ function ActivityCard() {
   const { data, error, isLoading } = useQuery({
     queryKey: [...AGENT_CHANGE_SETS_KEY, page],
     queryFn: () => agentsApi.listChangeSets(page),
+    placeholderData: keepPreviousData,
   });
   const [outcomes, setOutcomes] = useState<Record<string, UndoOutcome>>({});
 
@@ -577,6 +601,7 @@ function UndoOutcomeView({ outcome }: { outcome: UndoOutcome }) {
       return (
         <div role="alert" className="text-sm text-(--color-destructive) space-y-1">
           <p>The undo stopped part-way: the shop service failed.</p>
+          <p className="text-xs text-(--color-muted)">{outcome.message}</p>
           {outcome.restored.length > 0 && (<><p>Restored:</p><RefList refs={outcome.restored} /></>)}
           <p>Not restored:</p>
           <RefList refs={outcome.notRestored} />
