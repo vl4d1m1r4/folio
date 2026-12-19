@@ -30,11 +30,21 @@ could act as the logged-in owner. Unless your connection holds the `code`
 scope, a write that adds any of the following is refused with a 422 that names
 the field and says "script-capable markup needs the code scope":
 
-- `<script>`, `<object>`, `<embed>`, `<base>` or `<meta http-equiv>` elements;
-- any `on…` event attribute (`onclick`, `onerror`, `onload`, …) and `srcdoc`;
+- `<script>`, `<object>`, `<embed>`, `<base>`, `<form>` or `<meta http-equiv>`
+  elements;
+- `<style>`, `<title>`, `<textarea>`, `<noscript>`, `<template>`, `<xmp>`,
+  `<noembed>`, `<noframes>` and `<plaintext>` (also inside SVG: label an icon
+  with `aria-label` instead of an SVG `<title>`; style it with `customClass` and
+  the custom CSS);
+- any `on…` event attribute (`onclick`, `onerror`, `onload`, …), `srcdoc` and
+  `formaction`;
 - `javascript:`, `vbscript:` or `data:text/html` URLs, in markup or in a
   link, URL or image field;
-- an `<iframe>` whose `src` isn't an `http://` or `https://` URL;
+- an `<iframe>` whose `src` isn't an `http://` or `https://` URL, or that has
+  anything between `<iframe …>` and `</iframe>`;
+- a tag left unclosed at the end of the value (`<img src="…"` without `>`);
+- quotes, backslashes, `;`, `<`, `>`, `` ` ``, "javascript" or "expression" in a
+  color field (`link_color`, `color`, …);
 - `"`, `<` or `>` in `elementId`, `customClass` or `customStyle`, and
   `expression(` or `javascript:` in `customStyle` (use single quotes in CSS,
   e.g. `font-family: 'Inter'`).

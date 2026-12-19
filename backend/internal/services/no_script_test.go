@@ -137,3 +137,34 @@ func TestAgentWithoutCodeCannotStoreScriptInArticlesOrProducts(t *testing.T) {
 		t.Fatalf("code agent product: %v", err)
 	}
 }
+
+// Re-review bypasses, through the agent tree path: all refused without the
+// code scope, all accepted with it.
+func TestAgentScriptBypassesRefused(t *testing.T) {
+	c, repo := newTestCore(t)
+	id, err := repo.CreatePage(context.Background(), pageWith("about", `[]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := TreeRef{PageID: id, Lang: "en"}
+	for _, content := range []string{
+		`<style><a title="</style><img src=x onerror=alert(1)>"></a>`,
+		`<NoScript><p title="</noscript><img src=x onerror=alert(1)>"></NoScript>`,
+		`<iframe src="https://x.example"><a title="</iframe><img src=x onerror=alert(1)>"></a></iframe>`,
+		`<img src=x onerror="alert(1)"`,
+		`<form method="post" action="/api/v1/admin/agents/tokens"><button>Go</button></form>`,
+		`<button formaction="/api/v1/admin/agents/tokens">Go</button>`,
+	} {
+		_, _, err := c.EditTree(agentCtx(""), page, insertOp(newText(content)))
+		wantScriptError(t, err, "config.content")
+		if _, _, err := c.EditTree(codeAgentCtx(), page, insertOp(newText(content))); err != nil {
+			t.Errorf("code agent %q: %v", content, err)
+		}
+	}
+	sub := blocks.Block{Type: "subnav-links", Visible: true, Config: map[string]any{"link_color": `red';alert(1);'`}}
+	_, _, err = c.EditTree(agentCtx(""), page, insertOp(sub))
+	wantStatus(t, err, 422)
+	if _, _, err := c.EditTree(agentCtx(""), page, insertOp(newText(`<iframe src="https://maps.example/embed" loading="lazy"></iframe>`))); err != nil {
+		t.Fatalf("empty https iframe: %v", err)
+	}
+}

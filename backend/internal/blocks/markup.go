@@ -1,14 +1,17 @@
 package blocks
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // Script-capable markup. Several fields reach the public site unescaped
@@ -184,47 +187,128 @@ func scriptScheme(s string) string {
 	return ""
 }
 
-var blockedElements = map[string]bool{"script": true, "object": true, "embed": true, "base": true}
+// blockedElements can run script, change where the page's URLs point, or
+// post to the admin API (a same-origin <form> passes the SameOrigin check).
+// The raw-text and template elements are refused too: browsers and parsers
+// disagree on where their text ends, which hides markup from any checker.
+var blockedElements = map[string]bool{
+	"script": true, "object": true, "embed": true, "base": true, "form": true,
+	"style": true, "xmp": true, "plaintext": true, "noembed": true, "noframes": true,
+	"noscript": true, "template": true, "title": true, "textarea": true,
+}
 
-// markupReason tokenizes s as HTML and names the first construct in it that
-// can run script, or returns "". Text inside raw-text elements (<title>,
-// <style>, <textarea>…) is tokenized as markup too, because inside inline
-// SVG those elements hold real tags.
+// unclosedTag matches a "<" that starts a tag, comment or declaration.
+var unclosedTag = regexp.MustCompile(`<[A-Za-z/!?]`)
+
+// markupReason names the first construct in s that can run script, or
+// returns "". s is checked three ways, and each must be clean: as a token
+// stream in which every element's text is markup (inside inline SVG,
+// <title> and <style> hold real tags), as the tree a browser builds from it
+// in a <body>, and for a tag left open at the end (the page's next tag would
+// complete it).
 func markupReason(s string) string {
+	if r := tokenReason(s); r != "" {
+		return r
+	}
+	if r := treeReason(s); r != "" {
+		return r
+	}
+	if locs := unclosedTag.FindAllStringIndex(s, -1); len(locs) > 0 {
+		if !strings.Contains(s[locs[len(locs)-1][0]:], ">") {
+			return "a tag left open at the end"
+		}
+	}
+	return ""
+}
+
+func tokenReason(s string) string {
 	z := html.NewTokenizer(strings.NewReader(s))
+	inIframe := false
 	for {
-		switch z.Next() {
+		tt := z.Next()
+		switch tt {
 		case html.ErrorToken:
+			if len(bytes.TrimSpace(z.Raw())) > 0 {
+				return "a tag left open at the end"
+			}
 			return ""
 		case html.StartTagToken, html.SelfClosingTagToken:
 			t := z.Token()
 			z.NextIsNotRawText()
-			name := strings.ToLower(t.Data)
-			if blockedElements[name] {
-				return fmt.Sprintf("a <%s> element", name)
+			if inIframe {
+				return "content inside an <iframe>"
 			}
-			for _, a := range t.Attr {
-				k := strings.ToLower(a.Key)
-				switch {
-				case strings.HasPrefix(k, "on"):
-					return fmt.Sprintf("an %s attribute on <%s>", k, name)
-				case k == "srcdoc":
-					return fmt.Sprintf("a srcdoc attribute on <%s>", name)
-				case name == "meta" && k == "http-equiv":
-					return "a <meta http-equiv> element"
-				case name == "iframe" && k == "src" && !isHTTPURL(a.Val):
-					return "an <iframe> whose src is not an http(s) URL"
-				}
-				if scheme := scriptScheme(a.Val); scheme != "" {
-					return fmt.Sprintf("a %s URL in the %s attribute of <%s>", scheme, k, name)
-				}
-				// SVG animation can set href to a script URL (values/to/from).
-				if n := normalizeURL(a.Val); strings.Contains(n, "javascript:") || strings.Contains(n, "vbscript:") {
-					return fmt.Sprintf("a script URL in the %s attribute of <%s>", k, name)
-				}
+			if r := elementReason(t.Data, t.Attr); r != "" {
+				return r
+			}
+			inIframe = tt == html.StartTagToken && strings.EqualFold(t.Data, "iframe")
+		case html.EndTagToken:
+			inIframe = false
+		case html.TextToken, html.CommentToken:
+			if inIframe && strings.TrimSpace(string(z.Raw())) != "" {
+				return "content inside an <iframe>"
 			}
 		}
 	}
+}
+
+func treeReason(s string) string {
+	nodes, err := html.ParseFragment(strings.NewReader(s), &html.Node{Type: html.ElementNode, Data: "body", DataAtom: atom.Body})
+	if err != nil {
+		return "markup that can't be parsed"
+	}
+	var walk func(n *html.Node) string
+	walk = func(n *html.Node) string {
+		if n.Type == html.ElementNode {
+			if r := elementReason(n.Data, n.Attr); r != "" {
+				return r
+			}
+			if strings.EqualFold(n.Data, "iframe") && n.FirstChild != nil {
+				return "content inside an <iframe>"
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			if r := walk(c); r != "" {
+				return r
+			}
+		}
+		return ""
+	}
+	for _, n := range nodes {
+		if r := walk(n); r != "" {
+			return r
+		}
+	}
+	return ""
+}
+
+// elementReason checks one element and its attributes.
+func elementReason(tag string, attrs []html.Attribute) string {
+	name := strings.ToLower(tag)
+	if blockedElements[name] {
+		return fmt.Sprintf("a <%s> element", name)
+	}
+	for _, a := range attrs {
+		k := strings.ToLower(a.Key)
+		switch {
+		case strings.HasPrefix(k, "on"):
+			return fmt.Sprintf("an %s attribute on <%s>", k, name)
+		case k == "srcdoc" || k == "formaction":
+			return fmt.Sprintf("a %s attribute on <%s>", k, name)
+		case name == "meta" && k == "http-equiv":
+			return "a <meta http-equiv> element"
+		case name == "iframe" && k == "src" && !isHTTPURL(a.Val):
+			return "an <iframe> whose src is not an http(s) URL"
+		}
+		if scheme := scriptScheme(a.Val); scheme != "" {
+			return fmt.Sprintf("a %s URL in the %s attribute of <%s>", scheme, k, name)
+		}
+		// SVG animation can set href to a script URL (values/to/from).
+		if n := normalizeURL(a.Val); strings.Contains(n, "javascript:") || strings.Contains(n, "vbscript:") {
+			return fmt.Sprintf("a script URL in the %s attribute of <%s>", k, name)
+		}
+	}
+	return ""
 }
 
 func isHTTPURL(s string) bool {
