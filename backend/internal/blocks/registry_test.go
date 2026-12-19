@@ -160,6 +160,14 @@ func TestEmbeddedSettingSchemas(t *testing.T) {
 			t.Errorf("%s: %v", f, err)
 		}
 	}
+	// What the admin's Theme tab can store: an uploaded font, a typed and
+	// quoted fallback stack, extra colour keys.
+	admin := `{"preset":"custom","colors":{"accent":"#1a56db","accent-hover":"#1747c4","nav-from":"#000000"},
+		"fonts":{"body":"Open Sans","heading":"Playfair Display","fallback":"'Segoe UI', \"Helvetica Neue\", Arial, sans-serif","body_url":"/uploads/0b9c.woff2","heading_url":"/uploads/0b9d.woff2"},
+		"radius":{"button":"0.5rem","card":"12px","input":"6px"},"_comment":"x"}`
+	if err := r.ValidateSetting("theme", []byte(admin)); err != nil {
+		t.Errorf("admin theme: %v", err)
+	}
 	seeded := map[string]string{
 		"site":         `{"name":"My Blog","tagline":"Thoughts, ideas, and more.","url":"https://yourblog.com","bookingUrl":"","contactEmail":"","tags":null,"social":{}}`,
 		"nav_links":    `[{"type":"builtin","label":"Home","url":"/","order":0},{"type":"builtin","label":"Articles","url":"/articles/","order":1}]`,

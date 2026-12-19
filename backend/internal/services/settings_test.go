@@ -421,3 +421,32 @@ func newCountingBuilds(runs *int) *builds.Manager {
 		return nil, nil
 	}, 10)
 }
+
+func TestPatchThemeQuotedFallbackStack(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	stored := `{"preset":"custom","colors":{"accent":"#1a56db"},
+		"fonts":{"body":"Inter","heading":"Playfair Display","fallback":"\"Helvetica Neue\", Arial, sans-serif","body_url":"/uploads/abc.woff2"},
+		"radius":{"button":"8px","card":"12px","input":"6px"}}`
+	repo.SetSetting(ctx, "theme", stored)
+	got, _, err := c.PatchSetting(agentCtx(""), "theme", json.RawMessage(`{"colors":{"accent":"#000000"}}`))
+	if err != nil {
+		t.Fatalf("unrelated patch: %v", err)
+	}
+	if !strings.Contains(string(got), `"fallback":"\"Helvetica Neue\", Arial, sans-serif"`) {
+		t.Fatalf("theme %s", got)
+	}
+	for _, patch := range []string{
+		`{"fonts":{"fallback":"Arial; } body { display: none"}}`,
+		`{"fonts":{"fallback":"Arial\\</style>"}}`,
+		`{"fonts":{"fallback":"Arial,\nserif"}}`,
+		`{"fonts":{"body":"Inter'); } x {"}}`,
+		`{"fonts":{"heading":"\"Inter\""}}`,
+		`{"colors":{"bad key":"#000"}}`,
+		`{"radius":{"x;y":"1px"}}`,
+		`{"spacing":{"a b":"1px"}}`,
+	} {
+		_, _, err := c.PatchSetting(agentCtx(""), "theme", json.RawMessage(patch))
+		wantStatus(t, err, 422)
+	}
+}
