@@ -490,8 +490,9 @@ func main() {
 		}
 	}
 
-	// Rebuild the site when scheduled (future-dated) articles come due.
-	go handlers.StartPublishScheduler(repo)
+	// Rebuild the site when scheduled (future-dated) articles come due, and
+	// close idle agent change sets and purge expired ones.
+	go handlers.StartPublishScheduler(repo, core.CloseIdleChangeSets, core.PurgeChangeSets)
 
 	// 11. Start
 	e.Logger.Fatal(e.Start(":" + port))

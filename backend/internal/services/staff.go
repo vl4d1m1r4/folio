@@ -84,7 +84,8 @@ func (c *Core) registerStaff() {
 					Sort: s.Sort, Translations: s.Translations,
 				}); err != nil {
 					if errors.Is(err, models.ErrDuplicate) {
-						return "", fmt.Errorf("staff %d: calendar %d has another staff profile now", id, s.CalendarID)
+						return "", &ConflictError{Entities: []changes.Ref{staffRef(id)},
+							Reasons: []string{fmt.Sprintf("staff %d: calendar %d has another staff profile now", id, s.CalendarID)}}
 					}
 					return "", err
 				}

@@ -84,12 +84,22 @@ func (c *Core) registerMedia() {
 			}
 			// Drop files left queued by an earlier undo that rolled back.
 			c.mediaRemovals.Delete(key)
-			if exists {
-				return "", fmt.Errorf("media %d: only uploads can be undone", id)
-			}
 			mf, err := r.GetMediaFile(ctx, id)
-			if err != nil || mf == nil {
+			if err != nil {
 				return "", err
+			}
+			if exists {
+				// Only uploads are undone. Undoing an undo that kept the
+				// upload has nothing to do; one that deleted it can't bring
+				// the files back.
+				if mf != nil {
+					return "", nil
+				}
+				return "", &ConflictError{Entities: []changes.Ref{{Type: changes.Media, Key: key}},
+					Reasons: []string{fmt.Sprintf("media %d was deleted and can't be restored", id)}}
+			}
+			if mf == nil {
+				return "", nil
 			}
 			files := []string{mf.Filename, mf.ThumbFilename, mf.OGFilename}
 			for _, f := range files {
