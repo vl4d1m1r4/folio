@@ -286,25 +286,28 @@ func (c *Core) UploadMediaFromURL(ctx context.Context, rawURL, filename string) 
 	return c.uploadMedia(ctx, bytes.NewReader(data), int64(len(data)), filename, storeName, key)
 }
 
-// agentImageTypes maps the content types agents may upload to the
+// agentMediaTypes maps the content types agents may upload to the
 // extension the stored file gets. Files under /uploads are served from the
 // admin's origin with a type taken from the extension, so an agent-stored
-// HTML or SVG file (or a polyglot named like one) would be a stored-XSS path
-// to the admin session.
-var agentImageTypes = map[string]string{
+// HTML file (or a polyglot named like one) would be a stored-XSS path to
+// the admin session. SVG and PDF are allowed because /uploads is served
+// with a CSP sandbox (PDFs open in the browser's viewer, outside the page
+// origin); see registerUploads in cmd/server.
+var agentMediaTypes = map[string]string{
 	"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+	mimeSVG: ".svg", mimePDF: ".pdf",
 }
 
-// checkAgentImage accepts raster images only, judged by sniffing the
+// checkAgentImage accepts raster images, SVG and PDF only, judged by the
 // content, never by the file name or a remote Content-Type header. It
 // returns the name to store the file under: its extension comes from the
-// sniffed type alone, never from the agent's name or the URL path.
+// detected type alone, never from the agent's name or the URL path.
 func checkAgentImage(data []byte) (string, error) {
-	ct := detectContentType(data)
-	ext, ok := agentImageTypes[ct]
+	ct := detectMediaType(data)
+	ext, ok := agentMediaTypes[ct]
 	if !ok {
 		return "", &Error{Status: http.StatusUnsupportedMediaType, Code: "unsupported_media",
-			Message: "only JPEG, PNG, WebP and GIF images can be uploaded (the content is " + ct + "); render SVG and other formats to PNG first"}
+			Message: "only JPEG, PNG, WebP, GIF, SVG and PDF files can be uploaded (the content is " + ct + "); convert other formats to one of these first"}
 	}
 	return "upload" + ext, nil
 }
@@ -351,8 +354,8 @@ func (c *Core) UploadMediaBase64(ctx context.Context, b64, filename string) (*mo
 // MaxUploadSize is the largest media file accepted, in bytes.
 const MaxUploadSize = maxUploadSize
 
-// UploadMediaBytes stores an agent's raw image bytes (raster only, judged by
-// content) under the source key "sha256:<hex of the bytes>", so the same
+// UploadMediaBytes stores an agent's raw bytes (raster images, SVG or PDF,
+// judged by content) under the source key "sha256:<hex of the bytes>", so the same
 // bytes uploaded again, here or as base64, return the first upload.
 func (c *Core) UploadMediaBytes(ctx context.Context, data []byte, filename string) (*models.MediaFile, bool, WriteResult, error) {
 	if len(data) == 0 {

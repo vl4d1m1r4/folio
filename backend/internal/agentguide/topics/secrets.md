@@ -35,13 +35,15 @@ replies by writing to the visitor's address shown in the message.
 
 ## Files you can't upload
 
-Agents can upload JPEG, PNG, WebP and GIF pictures only (`get_guide("media")`).
+Agents can upload JPEG, PNG, WebP, GIF and SVG pictures and PDF files only
+(`get_guide("media")`).
 
 - A font file: the developer uploads it in the admin's Settings, under the
   theme's Fonts, or you load the font from a font service with an `@import`
   (`get_guide("styling")`).
-- A PDF or another download: the admin's file pickers offer pictures only, so
-  host the file elsewhere and link to it, or ask the developer.
+- Another download (a ZIP, a Word or Excel file): host it elsewhere and link
+  to it, or ask the developer to upload it in the admin's Media page and give
+  you its url. A PDF you can upload yourself.
 - A video: host it on YouTube or Vimeo and use a Video block.
 
 ## What to tell the developer

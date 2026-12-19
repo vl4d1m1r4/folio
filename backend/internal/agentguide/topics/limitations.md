@@ -94,8 +94,8 @@ a way the owner can't maintain.
 
 ## Media
 
-- **Agents can upload pictures only** (JPEG, PNG, WebP, GIF), no SVG, PDF,
-  font or video files, and no tool deletes an upload
+- **Agents can upload pictures and PDFs only** (JPEG, PNG, WebP, GIF, SVG,
+  PDF), no HTML, ZIP, font or video files, and no tool deletes an upload
   (`get_guide("media")`, `get_guide("secrets")`).
 
 ## Shop and booking

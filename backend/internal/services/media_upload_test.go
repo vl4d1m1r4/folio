@@ -173,3 +173,33 @@ func TestOptimizeImageWithCWebP(t *testing.T) {
 		t.Fatalf("optimized image permissions = %o, want 644", info.Mode().Perm())
 	}
 }
+
+// Admin uploads get SVG and PDF types from their content: SVG passing the
+// agent SVG check is image/svg+xml (.svg), a PDF by magic application/pdf
+// (.pdf), whatever the name.
+func TestStoreMediaUploadDetectsSVGAndPDF(t *testing.T) {
+	uploadDir := t.TempDir()
+	noOptimizer := func(_ []byte, _ string, _, _ int, _ bool) error {
+		t.Fatal("optimizer called")
+		return nil
+	}
+	cases := []struct {
+		data, name, wantExt, wantMime string
+	}{
+		{`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, "logo.svg", ".svg", "image/svg+xml"},
+		{`<!-- c --><svg viewBox="0 0 1 1"></svg>`, "logo.txt", ".svg", "image/svg+xml"},
+		{"%PDF-1.4\n%%EOF\n", "menu.PDF", ".pdf", "application/pdf"},
+		{"%PDF-1.4\n%%EOF\n", "menu", ".pdf", "application/pdf"},
+		// Not SVG: today's behaviour (name's extension, sniffed type).
+		{`<html><svg/></html>`, "page.svg", ".svg", "text/html; charset=utf-8"},
+	}
+	for _, tc := range cases {
+		stored, err := storeMediaUpload(bytes.NewBufferString(tc.data), tc.name, uploadDir, noOptimizer)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if filepath.Ext(stored.Filename) != tc.wantExt || stored.MimeType != tc.wantMime {
+			t.Fatalf("%s stored as %s (%s), want %s (%s)", tc.name, stored.Filename, stored.MimeType, tc.wantExt, tc.wantMime)
+		}
+	}
+}

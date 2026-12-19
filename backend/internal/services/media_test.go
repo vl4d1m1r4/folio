@@ -352,13 +352,14 @@ func fileExists(dir, name string) bool {
 	return err == nil
 }
 
-func TestAgentUploadsAcceptRasterImagesOnly(t *testing.T) {
+func TestAgentUploadsRefuseOtherTypes(t *testing.T) {
 	c, repo, _, _ := newMediaTestCore(t)
 	ctx := agentCtx("")
 
-	svg := `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
-	_, _, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte(svg)), "logo.png")
-	if se := wantStatus(t, err, http.StatusUnsupportedMediaType); !strings.Contains(se.Message, "only JPEG, PNG, WebP and GIF") {
+	// HTML, even with an <svg> root inside it, is refused.
+	page := `<!DOCTYPE html><html><body><svg xmlns="http://www.w3.org/2000/svg"></svg><script>alert(1)</script></body></html>`
+	_, _, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte(page)), "logo.svg")
+	if se := wantStatus(t, err, http.StatusUnsupportedMediaType); !strings.Contains(se.Message, "JPEG, PNG, WebP, GIF, SVG and PDF") {
 		t.Fatalf("message = %q", se.Message)
 	}
 
@@ -370,7 +371,13 @@ func TestAgentUploadsAcceptRasterImagesOnly(t *testing.T) {
 	defer html.Close()
 	_, _, _, err = c.UploadMediaFromURL(ctx, html.URL+"/photo.png", "")
 	wantStatus(t, err, http.StatusUnsupportedMediaType)
-	_, _, _, err = c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n")), "doc.pdf")
+	// "%PDF-" anywhere but at byte 0 is not a PDF.
+	for _, fake := range []string{" %PDF-1.4\n", "\xef\xbb\xbf%PDF-1.4\n", "x%PDF-1.4\n"} {
+		_, _, _, err = c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte(fake)), "doc.pdf")
+		wantStatus(t, err, http.StatusUnsupportedMediaType)
+	}
+	// A ZIP is refused.
+	_, _, _, err = c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString([]byte("PK\x03\x04\x14\x00\x00\x00")), "a.zip")
 	wantStatus(t, err, http.StatusUnsupportedMediaType)
 	if n := mediaCount(t, repo); n != 0 {
 		t.Fatalf("rows = %d after rejected uploads, want 0", n)
@@ -531,10 +538,10 @@ func TestUploadMediaBytes(t *testing.T) {
 	if n := mediaCount(t, repo); n != 1 {
 		t.Fatalf("rows = %d, want 1", n)
 	}
-	if _, _, _, err := c.UploadMediaBytes(ctx, []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), "x.svg"); err == nil {
-		t.Fatal("SVG accepted")
+	if _, _, _, err := c.UploadMediaBytes(ctx, []byte(`<html><svg xmlns="http://www.w3.org/2000/svg"></svg></html>`), "x.svg"); err == nil {
+		t.Fatal("HTML accepted")
 	} else if se, ok := AsError(err); !ok || se.Status != http.StatusUnsupportedMediaType {
-		t.Fatalf("SVG error = %v", err)
+		t.Fatalf("HTML error = %v", err)
 	}
 	if _, _, _, err := c.UploadMediaBytes(ctx, nil, "x.png"); err == nil {
 		t.Fatal("empty data accepted")
@@ -543,5 +550,76 @@ func TestUploadMediaBytes(t *testing.T) {
 		t.Fatal("oversized data accepted")
 	} else if se, ok := AsError(err); !ok || se.Status != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized error = %v", err)
+	}
+}
+
+func TestAgentUploadsAcceptPDFAndSVG(t *testing.T) {
+	c, repo, _, dir := newMediaTestCore(t)
+	ctx := agentCtx("")
+
+	pdf := []byte("%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")
+	mf, existed, _, err := c.UploadMediaBytes(ctx, pdf, "brochure.html")
+	if err != nil || existed {
+		t.Fatalf("PDF: %v, existed=%v", err, existed)
+	}
+	if filepath.Ext(mf.Filename) != ".pdf" || mf.MimeType != "application/pdf" || !fileExists(dir, mf.Filename) {
+		t.Fatalf("PDF stored as %s (%s)", mf.Filename, mf.MimeType)
+	}
+	if mf.Width != 0 || mf.ThumbFilename != "" || mf.OGFilename != "" {
+		t.Fatalf("PDF got variants: %+v", mf)
+	}
+	// The same PDF again, as base64, is the same upload.
+	again, existed, _, err := c.UploadMediaBase64(ctx, base64.StdEncoding.EncodeToString(pdf), "again.pdf")
+	if err != nil || !existed || again.ID != mf.ID {
+		t.Fatalf("PDF dedupe: %+v, existed=%v, %v", again, existed, err)
+	}
+
+	svgs := map[string]string{
+		"plain":      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>`,
+		"no-ns":      `<svg viewBox="0 0 1 1"></svg>`,
+		"decl":       `<?xml version="1.0" encoding="UTF-8"?>` + "\n" + `<svg xmlns="http://www.w3.org/2000/svg"/>`,
+		"bom":        "\xef\xbb\xbf" + `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`,
+		"comment":    `<!-- Generator: Illustrator --> <svg xmlns="http://www.w3.org/2000/svg"/>`,
+		"doctype":    `<?xml version="1.0" standalone="no"?>` + "\n" + `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">` + "\n<!-- c -->\n" + `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"/>`,
+		"prefixed":   `<s:svg xmlns:s="http://www.w3.org/2000/svg"/>`,
+		"script":     `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+		"whitespace": "\n\t  <svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+	}
+	for name, src := range svgs {
+		mf, _, _, err := c.UploadMediaBytes(ctx, []byte(src), name+".png")
+		if err != nil {
+			t.Fatalf("SVG %s: %v", name, err)
+		}
+		if filepath.Ext(mf.Filename) != ".svg" || mf.MimeType != "image/svg+xml" || !fileExists(dir, mf.Filename) {
+			t.Fatalf("SVG %s stored as %s (%s)", name, mf.Filename, mf.MimeType)
+		}
+		if mf.ThumbFilename != "" || mf.OGFilename != "" {
+			t.Fatalf("SVG %s got variants: %+v", name, mf)
+		}
+	}
+
+	// From a URL too, whatever the path's extension.
+	srv, _ := imageServer(t, []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>`))
+	if mf, _, _, err := c.UploadMediaFromURL(ctx, srv.URL+"/logo.html", ""); err != nil || filepath.Ext(mf.Filename) != ".svg" {
+		t.Fatalf("SVG from URL: %+v, %v", mf, err)
+	}
+
+	for _, bad := range []string{
+		`<html><svg xmlns="http://www.w3.org/2000/svg"/></html>`,
+		`<svg xmlns="http://www.w3.org/1999/xhtml"/>`,
+		`<x:svg xmlns:x="urn:other"/>`,
+		`<!DOCTYPE html><svg/>`,
+		`hello <svg/>`,
+		`<?xml version="1.0"?><notsvg/>`,
+		`<svg`,
+	} {
+		if _, _, _, err := c.UploadMediaBytes(ctx, []byte(bad), "x.svg"); err == nil {
+			t.Fatalf("%q accepted", bad)
+		} else {
+			wantStatus(t, err, http.StatusUnsupportedMediaType)
+		}
+	}
+	if n := mediaCount(t, repo); n != 1+len(svgs)+1 {
+		t.Fatalf("rows = %d", n)
 	}
 }

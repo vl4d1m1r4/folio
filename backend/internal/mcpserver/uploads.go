@@ -143,10 +143,10 @@ func addUploadTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	}
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name: "request_upload",
-		Description: "Get a one-time link to upload a file from the local disk (a logo or photo in the project folder): " +
+		Description: "Get a one-time link to upload a file from the local disk (a logo, photo or PDF in the project folder): " +
 			"run the returned curl command from your shell, with <path> replaced by the file's path, so the bytes never pass through you. " +
 			"The link works once and expires in 10 minutes; request a new one per file. " +
-			"The curl response is the same JSON as upload_media's (media.url, existed, change_set_id, alt), with the same rules: JPEG, PNG, WebP or GIF only, repeats return the first upload. " +
+			"The curl response is the same JSON as upload_media's (media.url, existed, change_set_id, alt), with the same rules: JPEG, PNG, WebP, GIF, SVG or PDF only, judged by content; repeats return the first upload. " +
 			"upload_url is built from the site's public address: if it is absent, or you reach Folio on another origin (localhost, a tunnel), prefix upload_path with the origin (scheme, host and port) of the Folio MCP URL you are connected to instead. " +
 			"A connection may hold 20 unused links; further requests are refused until some are used or expire. " +
 			"For a public image use upload_media with url instead. Pass change_set_id from begin_change.",

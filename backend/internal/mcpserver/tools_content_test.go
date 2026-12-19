@@ -137,6 +137,21 @@ func TestUploadMediaToolIdempotent(t *testing.T) {
 		}
 	}
 
+	// SVG and PDF are accepted, with the extension of their content; HTML
+	// (even around an <svg>) is refused.
+	svg := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>`))
+	pdf := base64.StdEncoding.EncodeToString([]byte("%PDF-1.4\n%%EOF\n"))
+	for b64, ext := range map[string]string{svg: ".svg", pdf: ".pdf"} {
+		up := decode[uploadResult](t, call(t, cs, "upload_media", map[string]any{"base64": b64, "filename": "file.png"}))
+		if !strings.HasSuffix(up.Media.URL, ext) {
+			t.Fatalf("upload %s = %+v", ext, up)
+		}
+	}
+	html := base64.StdEncoding.EncodeToString([]byte(`<html><svg xmlns="http://www.w3.org/2000/svg"></svg></html>`))
+	if res := call(t, cs, "upload_media", map[string]any{"base64": html, "filename": "x.svg"}); !res.IsError || !strings.Contains(resultText(res), "SVG and PDF") {
+		t.Fatalf("HTML upload: %s", resultText(res))
+	}
+
 	list := decode[struct {
 		Total int `json:"total"`
 	}](t, call(t, cs, "list_media", map[string]any{"query": "dot"}))

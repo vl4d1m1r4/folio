@@ -1,4 +1,4 @@
-# Media: pictures, logos and favicons
+# Media: pictures, logos, favicons and PDFs
 
 Call `list_media({"query": "team"})` before you upload: it searches the
 original file names, so you can reuse what the site already has. Then pick the
@@ -30,16 +30,20 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
 
 ## What happens to an upload
 
-- **Accepted**: JPEG, PNG, WebP and GIF, judged by the file's content, not its
-  name. **SVG, PDF and everything else are refused**: render an SVG to PNG
-  first, or put it inline in a Text block (`get_guide("raw-html")`).
+- **Accepted**: JPEG, PNG, WebP, GIF, SVG and PDF, judged by the file's
+  content, not its name; the stored file's extension comes from the content
+  too. An SVG must be an XML file whose root element is `<svg>`; a PDF must
+  start with `%PDF-`. **Everything else is refused** (HTML, ZIP, fonts,
+  video).
 - **Limit**: 20 MB per file (and 100 megapixels for JPEG and PNG).
 - **JPEG and PNG are downscaled** to at most 1920 px on the longest side and
   re-encoded as WebP (by `cwebp`; a server without it keeps the original).
   **WebP and GIF are stored as they are**, so downscale those yourself before
   you upload them.
+- **SVG and PDF are stored as they are**, unchanged.
 - JPEG, PNG and WebP uploads also get a thumbnail up to 600 px wide and a 1200 px
-  social-sharing (Open Graph) image; GIFs don't.
+  social-sharing (Open Graph) image; GIFs, SVGs and PDFs don't, so use a
+  raster picture for an article cover or a product image that is shared.
 - **Repeats return the first upload.** The same `url` (without its `#…`), or
   the same bytes (in `base64` or through `request_upload()`), gives back the stored upload with
   `"existed": true`, so re-running your build creates no copies. Keep your own
@@ -50,9 +54,12 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
 
 ## Logos and favicons
 
-- Render a vector logo to PNG at the size it is shown, at double resolution
-  (e.g. 480 × 128 for a 240 × 64 header logo), and upload that. For a crisp,
-  styleable logo, inline the SVG in a Text block instead.
+- An SVG is fine for a logo or an icon: upload it and use its url in an
+  Image block or as `site.logo`. It is shown as a picture, so CSS on the page
+  can't restyle its inside and its scripts never run; for a styleable logo,
+  inline the SVG in a Text block instead (`get_guide("raw-html")`). A raster
+  logo works too: upload a PNG at double the size it is shown (e.g. 480 × 128
+  for a 240 × 64 header logo).
 - Render the favicon to a square PNG, at least 64 × 64, from a design that stays
   readable small. Look at it at 16, 32 and 64 px before you set it. Like every
   PNG it is stored as WebP.
@@ -69,3 +76,11 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
   field for either yet.
 - In section trees an Image's `src` and `alt` are one value for every language
   (`get_guide("translations")`).
+
+## PDFs and downloads
+
+- Upload a PDF (a menu, a price list, a brochure) and link its `media.url`
+  (`/uploads/<uuid>.pdf`) from a Button's `href` or an `<a href>` in a Text
+  block. Browsers open it in their PDF viewer. Name the link for what the
+  file is ("Download the menu (PDF)").
+- Don't put a PDF in an Image block: it is not a picture.

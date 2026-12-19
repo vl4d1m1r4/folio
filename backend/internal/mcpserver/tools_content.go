@@ -86,9 +86,10 @@ func addContentTools(s *mcp.Server, d Deps, scopes actor.ScopeSet) {
 	// Media.
 	addTool(s, scopes, actor.Content, &mcp.Tool{
 		Name: "upload_media",
-		Description: "Upload an image (JPEG, PNG, WebP or GIF; SVG and PDF are refused, render them to PNG) from a public url or from base64 data: give exactly one. " +
+		Description: "Upload an image (JPEG, PNG, WebP, GIF or SVG) or a PDF from a public url or from base64 data: give exactly one. " +
+			"The type is judged by the content, never the name; anything else (HTML, ZIP, fonts, video) is refused. " +
 			"Repeating the same url or the same bytes returns the first upload (existed: true), so re-running a build creates no duplicates. " +
-			"Use the returned url in block configs (image src, background image) and article covers. " +
+			"Use the returned url in block configs (image src, background image) and article covers; link a PDF's url from a Button or a Text link for a download. " +
 			"For a file on the local disk use request_upload instead (base64 only suits tiny images). Pass change_set_id from begin_change.",
 	}, func(ctx context.Context, in uploadMediaIn) (uploadMediaOut, error) { return uploadMedia(ctx, d, in) })
 

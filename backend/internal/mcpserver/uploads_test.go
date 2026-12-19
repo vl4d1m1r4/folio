@@ -173,10 +173,10 @@ func TestUploadRefusedTypeConsumesTicket(t *testing.T) {
 	cs := e.client(tok)
 
 	link := requestUploadOK(t, cs, map[string]any{})
-	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>`)
-	status, out, raw := e.postFile(link.UploadPath, "file", "logo.svg", svg)
-	if status != http.StatusUnsupportedMediaType || !strings.Contains(out.Error, "render SVG") {
-		t.Fatalf("SVG = %d %s", status, raw)
+	page := []byte(`<!DOCTYPE html><html><body><svg xmlns="http://www.w3.org/2000/svg"></svg></body></html>`)
+	status, out, raw := e.postFile(link.UploadPath, "file", "logo.svg", page)
+	if status != http.StatusUnsupportedMediaType || !strings.Contains(out.Error, "SVG and PDF") {
+		t.Fatalf("HTML = %d %s", status, raw)
 	}
 	if status, _, _ := e.postFile(link.UploadPath, "file", "a.png", pngBytes(t)); status != http.StatusNotFound {
 		t.Fatalf("ticket after a refused upload = %d, want 404", status)
@@ -338,7 +338,7 @@ func TestUploadNeverLogsTicket(t *testing.T) {
 	var tickets []string
 	for _, step := range []func(path string){
 		func(path string) { e.postFile(path, "file", "a.png", pngBytes(t)) },
-		func(path string) { e.postFile(path, "file", "a.svg", []byte("<svg/>")) },
+		func(path string) { e.postFile(path, "file", "a.html", []byte("<html></html>")) },
 		func(path string) { e.postFile(path, "", "", nil) },
 		func(path string) {
 			e.repo.RevokeAgentToken(context.Background(), id)
@@ -401,5 +401,25 @@ func TestUploadCredentialRevokedWhileStreaming(t *testing.T) {
 	}
 	if n, _, _ := e.repo.ListMediaFiles(context.Background(), 10, 0); len(n) != 0 {
 		t.Fatalf("media stored: %+v", n)
+	}
+}
+
+// SVG and PDF files go through request_upload too, stored by their content.
+func TestUploadAcceptsSVGAndPDF(t *testing.T) {
+	e := newEnv(t, 0, 0, nil)
+	tok, _ := e.pat("content")
+	cs := e.client(tok)
+	for _, tc := range []struct {
+		name, ext string
+		data      []byte
+	}{
+		{"logo.png", ".svg", []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>`)},
+		{"menu.html", ".pdf", []byte("%PDF-1.4\n%%EOF\n")},
+	} {
+		link := requestUploadOK(t, cs, map[string]any{})
+		status, out, raw := e.postFile(link.UploadPath, "file", tc.name, tc.data)
+		if status != http.StatusOK || !strings.HasSuffix(out.Media.URL, tc.ext) || out.Media.OriginalName != tc.name {
+			t.Fatalf("%s = %d %s", tc.name, status, raw)
+		}
 	}
 }

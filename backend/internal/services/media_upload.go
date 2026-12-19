@@ -70,6 +70,10 @@ func originalExtension(originalName, contentType string) string {
 		return ".jpg"
 	case "image/png":
 		return ".png"
+	case mimePDF:
+		return ".pdf"
+	case mimeSVG:
+		return ".svg"
 	default:
 		return strings.ToLower(filepath.Ext(filepath.Base(originalName)))
 	}
@@ -98,7 +102,7 @@ func storeMediaUpload(src io.Reader, originalName, uploadDir string, optimizer I
 		return storedMedia{}, errUploadTooLarge
 	}
 
-	contentType := detectContentType(data)
+	contentType := detectMediaType(data)
 	if contentType != "image/jpeg" && contentType != "image/png" {
 		return saveOriginalUpload(data, originalName, contentType, uploadDir)
 	}
