@@ -18,12 +18,10 @@
 {#- Text settings: applied to the top-level links only. -#}
 {%- set textStyle = cfg | subnavTextStyle -%}
 {%- set openCurrent = cfg.open_current !== false and childrenMode !== "dropdown" -%}
-{%- set hoverIn = "this.style.color='var(--color-text)'" -%}
-{%- set hoverOut = "this.style.color='" + linkColor + "'" -%}
 {%- set chevronSvg -%}<svg data-chevron class="inline h-3 w-3" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>{%- endset -%}
 
 {#- Nested rendering (children = show | expand | dropdown). Only for the top level; the server never hides children, nav.js collapses them in expand and dropdown mode. textStyle is passed for the top level only. -#}
-{% macro subnavItems(items, mode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg, markTrail) %}
+{% macro subnavItems(items, mode, linkColor, prefix, textStyle, chevronSvg, markTrail) %}
   {% for item in items %}
     {% if item.divider %}
       <li class="folio-subnav-divider" role="separator"></li>
@@ -34,19 +32,19 @@
       <li class="folio-subnav-item{% if item.current or (markTrail and item.trail) %} is-current{% endif %}{% if item.open %} is-open{% endif %}{% if hasKids %} has-children{% endif %}">
         {% if item.isGroup or not item.href %}
           {% if toggled %}
-            <button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:{{ linkColor }};{{ textStyle }}" aria-expanded="true" aria-controls="{{ kidsId }}" onmouseover="{{ hoverIn }}" onmouseout="{{ hoverOut }}">{{ item.label }}{% if mode === "dropdown" %} {{ chevronSvg | safe }}{% endif %}</button>
+            <button type="button" class="folio-subnav-link folio-subnav-toggle folio-hover-link cursor-pointer bg-transparent p-0 text-left" style="color:{{ linkColor }};{{ textStyle }}" aria-expanded="true" aria-controls="{{ kidsId }}">{{ item.label }}{% if mode === "dropdown" %} {{ chevronSvg | safe }}{% endif %}</button>
           {% else %}
             <span class="folio-subnav-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.label }}</span>
           {% endif %}
         {% else %}
-          <a class="folio-subnav-link{% if item.current %} font-semibold{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}{% if item.external %} target="_blank" rel="noopener noreferrer"{% endif %} style="color:{{ linkColor }};{{ textStyle }}" onmouseover="{{ hoverIn }}" onmouseout="{{ hoverOut }}">{{ item.label }}</a>
+          <a class="folio-subnav-link folio-hover-link{% if item.current %} font-semibold{% endif %}" href="{{ item.href }}"{% if item.current %} aria-current="page"{% endif %}{% if item.external %} target="_blank" rel="noopener noreferrer"{% endif %} style="color:{{ linkColor }};{{ textStyle }}">{{ item.label }}</a>
           {% if toggled %}
             <button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" hidden aria-label="{{ item.label }}" aria-expanded="true" aria-controls="{{ kidsId }}" style="color:{{ linkColor }};">{{ chevronSvg | safe }}</button>
           {% endif %}
         {% endif %}
         {% if hasKids %}
           <ul class="folio-subnav-children space-y-2 pl-4 pt-2" id="{{ kidsId }}">
-            {{ subnavItems(item.children, mode, linkColor, kidsId, hoverIn, hoverOut, "", chevronSvg, markTrail) }}
+            {{ subnavItems(item.children, mode, linkColor, kidsId, "", chevronSvg, markTrail) }}
           </ul>
         {% endif %}
       </li>
@@ -63,7 +61,7 @@
     <div class="folio-subnav--dropdown{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} data-subnav="dropdown">
       <button type="button" class="folio-subnav-burger" hidden aria-expanded="false" aria-controls="{{ prefix }}-panel" aria-label="{{ i18n[lang].nav_menu }}" style="color:{{ linkColor }};"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <ul class="folio-subnav folio-subnav-panel {{ layoutClass }} items-center text-sm" id="{{ prefix }}-panel">
-        {{ subnavItems(tree, childrenMode, linkColor, prefix, hoverIn, hoverOut, textStyle, chevronSvg, true) }}
+        {{ subnavItems(tree, childrenMode, linkColor, prefix, textStyle, chevronSvg, true) }}
       </ul>
     </div>
   {% endif %}
@@ -71,7 +69,7 @@
   {%- set tree = sourceLinks | navItems(lang, page.url, { openCurrent: openCurrent }) -%}
   {% if tree | length %}
     <ul class="folio-subnav {{ layoutClass }} text-sm{% if cfg.customClass %} {{ cfg.customClass }}{% endif %}"{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} data-subnav="{{ childrenMode }}">
-      {{ subnavItems(tree, childrenMode, linkColor, "subnav-" + (block.id or "x"), hoverIn, hoverOut, textStyle, chevronSvg, childrenMode === "expand" and not openCurrent) }}
+      {{ subnavItems(tree, childrenMode, linkColor, "subnav-" + (block.id or "x"), textStyle, chevronSvg, childrenMode === "expand" and not openCurrent) }}
     </ul>
   {% endif %}
 {% else %}
@@ -97,9 +95,9 @@
             {% if item.type === "group" %}
               <span style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</span>
             {% elif item.type === "builtin" or item.type === "page" %}
-              <a href="/{{ lang }}{{ item.url }}" style="color:{{ linkColor }};{{ textStyle }}" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+              <a href="/{{ lang }}{{ item.url }}" class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
             {% else %}
-              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" style="color:{{ linkColor }};{{ textStyle }}" onmouseover="this.style.color='var(--color-text)'" onmouseout="this.style.color='{{ linkColor }}'">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
+              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer" class="folio-hover-link" style="color:{{ linkColor }};{{ textStyle }}">{{ item.labels[lang] if (item.labels and item.labels[lang]) else item.label }}</a>
             {% endif %}
           </li>
         {% endif %}

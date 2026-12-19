@@ -8,9 +8,8 @@
     {% for s in social %}
       {% if s.url %}
         <li>
-          <a href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
-             style="color:{{ linkColor }};text-decoration:none;display:inline-flex;align-items:center;gap:6px;"
-             onmouseover="this.style.color='{{ hoverColor }}'" onmouseout="this.style.color='{{ linkColor }}'">
+          <a class="folio-hover-link" href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
+             style="color:{{ linkColor }};--folio-link-hover:{{ hoverColor }};text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
             {% if showIcons %}
               {{ s.platform | socialIcon | safe }}
             {% endif %}
