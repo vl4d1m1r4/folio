@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -838,6 +839,9 @@ func (c *Core) checkSetting(ctx context.Context, r *models.Repository, key strin
 			return nil, Forbidden(contactConfirmationForbidden)
 		}
 	}
+	if err := checkOwnerOnlyFields(ctx, key, val, stored); err != nil {
+		return nil, err
+	}
 	return val, nil
 }
 
@@ -955,4 +959,112 @@ func freshIDs(bs []blocks.Block) {
 			return
 		}
 	}
+}
+
+// ── Fields that route money or customer data ─────────────────────────────────
+
+// ownerOnlyFields are top-level fields of a setting that decide where
+// customers' money or personal data goes. An agent can't change them (a
+// prompt-injected agent could otherwise send bank transfers to another
+// account or contact and order emails, with names, addresses and phone
+// numbers, to another inbox); the owner sets them in the admin.
+var ownerOnlyFields = map[string]map[string]string{
+	"site": {
+		"contactEmail": "site.contactEmail receives the contact form's submissions; only the owner can change it, in the admin under Settings → General",
+	},
+	"shop": {
+		"owner_email": "shop.owner_email receives new-order emails with customers' details; only the owner can change it, in the admin under Settings → Shop",
+	},
+}
+
+// ownerOnlyStrings are ui_strings keys (in any language) an agent can't
+// change: the bank transfer instructions are the account customers pay to,
+// shown at checkout and in the order emails.
+var ownerOnlyStrings = map[string]string{
+	"checkout_bank_transfer_instructions": "ui_strings checkout_bank_transfer_instructions holds the account customers pay to; only the owner can set it, in the admin under Settings → Translations (in every language)",
+}
+
+// catalogFields are shop fields that change what customers pay or whether
+// they can buy: a currency change keeps the stored amounts (100.00 EUR
+// becomes 100.00 MKD), so they need the catalog scope as well as settings.
+var catalogFields = []string{"currency", "default_vat_rate_bp", "selling_enabled", "catalog_enabled"}
+
+// checkOwnerOnlyFields refuses an agent's change to the fields above.
+// Admin writes don't come through here.
+func checkOwnerOnlyFields(ctx context.Context, key string, val, stored json.RawMessage) error {
+	a := actor.From(ctx)
+	if a.Kind != actor.Agent {
+		return nil
+	}
+	next, prev := topLevel(val), topLevel(stored)
+	fields := ownerOnlyFields[key]
+	names := make([]string, 0, len(fields))
+	for f := range fields {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		if !jsonEqual(next[f], prev[f]) {
+			return Forbidden(fields[f])
+		}
+	}
+	if key == "shop" && !a.Scopes.Has(actor.Catalog) {
+		for _, f := range catalogFields {
+			if !jsonEqual(next[f], prev[f]) {
+				return Forbidden(fmt.Sprintf("shop.%s changes what customers pay or whether they can buy, so it needs the catalog scope as well as settings; ask the developer to reconnect with it", f))
+			}
+		}
+	}
+	if key == "ui_strings" {
+		langs := map[string]bool{}
+		for l := range next {
+			langs[l] = true
+		}
+		for l := range prev {
+			langs[l] = true
+		}
+		strKeys := make([]string, 0, len(ownerOnlyStrings))
+		for k := range ownerOnlyStrings {
+			strKeys = append(strKeys, k)
+		}
+		sort.Strings(strKeys)
+		for l := range langs {
+			nl, pl := topLevel(next[l]), topLevel(prev[l])
+			for _, k := range strKeys {
+				if !jsonEqual(nl[k], pl[k]) {
+					return Forbidden(ownerOnlyStrings[k])
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// topLevel returns the fields of a JSON object (nil when raw is absent or
+// not an object).
+func topLevel(raw json.RawMessage) map[string]json.RawMessage {
+	var m map[string]json.RawMessage
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &m)
+	}
+	return m
+}
+
+// jsonEqual compares two JSON values by meaning; absent, null and "" are
+// equal (an empty email falls back to the owner's contact email).
+func jsonEqual(a, b json.RawMessage) bool {
+	var x, y any
+	if len(a) > 0 {
+		_ = json.Unmarshal(a, &x)
+	}
+	if len(b) > 0 {
+		_ = json.Unmarshal(b, &y)
+	}
+	if x == "" {
+		x = nil
+	}
+	if y == "" {
+		y = nil
+	}
+	return reflect.DeepEqual(x, y)
 }

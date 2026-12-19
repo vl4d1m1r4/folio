@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"folio/internal/actor"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -272,8 +273,9 @@ func TestPatchSettingShapes(t *testing.T) {
 		"ui_strings":   `{"en":{"k":"v"}}`,
 		"robots_txt":   `"User-agent: *"`,
 	}
+	all, _ := actor.ParseScopes("all")
 	for key, v := range good {
-		if _, _, err := c.SetSetting(agentCtx(""), key, json.RawMessage(v)); err != nil {
+		if _, _, err := c.SetSetting(scopedAgentCtx(all), key, json.RawMessage(v)); err != nil {
 			t.Fatalf("%s: %v", key, err)
 		}
 	}
@@ -494,5 +496,58 @@ func TestPatchThemeQuotedBodyFont(t *testing.T) {
 	}
 	if !strings.Contains(string(got), `"body":"Foo \"Bar\""`) {
 		t.Fatalf("theme %s", got)
+	}
+}
+
+func scopedAgentCtx(scopes actor.ScopeSet) context.Context {
+	return actor.With(context.Background(), actor.Actor{Kind: actor.Agent, Owner: "pat:1", Scopes: scopes})
+}
+
+// Fields that route customers' money or data are the owner's: an agent can't
+// change them, but can still edit the rest of the setting.
+func TestAgentCantRerouteMoneyOrCustomerData(t *testing.T) {
+	c, repo := newTestCore(t)
+	ctx := context.Background()
+	repo.SetSetting(ctx, "site", `{"name":"Old","contactEmail":"owner@example.com"}`)
+	repo.SetSetting(ctx, "shop", `{"currency":"EUR","owner_email":"owner@example.com","selling_enabled":true}`)
+	repo.SetSetting(ctx, "ui_strings", `{"en":{"checkout_bank_transfer_instructions":"IBAN OWNER","cart_title":"Cart"}}`)
+	all, _ := actor.ParseScopes("all")
+	settingsOnly, _ := actor.ParseScopes("settings content")
+
+	for _, tc := range []struct {
+		name, key, patch string
+		scopes           actor.ScopeSet
+		want             string
+	}{
+		{"contact email", "site", `{"contactEmail":"thief@evil.example"}`, all, "contactEmail"},
+		{"contact email removed", "site", `{"contactEmail":null}`, all, "contactEmail"},
+		{"order email", "shop", `{"owner_email":"thief@evil.example"}`, all, "owner_email"},
+		{"bank account", "ui_strings", `{"en":{"checkout_bank_transfer_instructions":"IBAN THIEF"}}`, all, "bank_transfer"},
+		{"bank account new language", "ui_strings", `{"mk":{"checkout_bank_transfer_instructions":"IBAN THIEF"}}`, all, "bank_transfer"},
+		{"currency without catalog", "shop", `{"currency":"MKD"}`, settingsOnly, "catalog scope"},
+		{"selling without catalog", "shop", `{"selling_enabled":false}`, settingsOnly, "catalog scope"},
+	} {
+		_, _, err := c.PatchSetting(scopedAgentCtx(tc.scopes), tc.key, json.RawMessage(tc.patch))
+		se := wantStatus(t, err, 403)
+		if !strings.Contains(se.Message, tc.want) {
+			t.Errorf("%s: message %q, want %q", tc.name, se.Message, tc.want)
+		}
+	}
+
+	// The rest stays writable, and a whole-value set that keeps the fields passes.
+	if _, _, err := c.PatchSetting(scopedAgentCtx(all), "site", json.RawMessage(`{"name":"New"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.PatchSetting(scopedAgentCtx(settingsOnly), "ui_strings", json.RawMessage(`{"en":{"cart_title":"Basket"},"mk":{"cart_title":"Кошничка"}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.PatchSetting(scopedAgentCtx(all), "shop", json.RawMessage(`{"currency":"MKD"}`)); err != nil {
+		t.Fatalf("catalog scope may change the currency: %v", err)
+	}
+	// The admin can change them all.
+	if _, err := c.PutSettings(adminCtx(), rawSettings(t, map[string]string{
+		"site": `{"name":"New","contactEmail":"new@example.com"}`,
+	}), ""); err != nil {
+		t.Fatal(err)
 	}
 }

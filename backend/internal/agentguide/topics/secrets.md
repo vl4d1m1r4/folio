@@ -19,14 +19,20 @@ code or settings: everything there is public on the site.
 
 ## Where contact mail goes
 
-You **can** set the recipients, with the developer's addresses (never guess
-one):
+Only the **owner** sets the recipients, in the admin: agents can't change
+them, because they carry visitors' and customers' personal details. Ask the
+developer to set them:
 
-- Contact form messages go to `site.contactEmail`:
-  `update_settings({"key": "site", "patch": {"contactEmail": "hello@example.com"}})`.
+- Contact form messages go to `site.contactEmail` (Settings → General).
   Without it, they go to the address in the `CONTACT_EMAIL` environment
   variable or `config.yaml`.
-- New-order emails go to `shop.owner_email`, else to `site.contactEmail`.
+- New-order emails go to `shop.owner_email` (Settings → Shop), else to
+  `site.contactEmail`.
+
+The same holds for the bank transfer instructions customers pay by
+(`ui_strings` `checkout_bank_transfer_instructions`, in every language): the
+owner writes them under Settings → Translations. A write that changes any of
+these is refused with a 403.
 
 Either way, nothing is sent until the email provider is configured. Tell the
 developer so, and ask them to send a test message from the built site

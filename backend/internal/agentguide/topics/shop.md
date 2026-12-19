@@ -23,8 +23,13 @@ Send it with `update_settings()`. Then:
   `get_guide("secrets")`.
 - `currency` is an ISO code in capitals, and it is required: on a new site
   `shop` is empty, so the first patch must include it. Changing it later
-  re-sends the whole catalog to the shop service.
-- `owner_email` receives new-order emails (else `site.contactEmail`).
+  re-sends the whole catalog to the shop service with the same amounts
+  (100.00 EUR becomes 100.00 MKD).
+- `currency`, `default_vat_rate_bp`, `catalog_enabled` and `selling_enabled`
+  change what customers pay or whether they can buy, so changing them needs
+  the `catalog` scope as well as `settings`.
+- `owner_email` receives new-order emails (else `site.contactEmail`). Only the
+  owner can set it, in the admin (`get_guide("secrets")`).
 
 ## The model
 
@@ -72,9 +77,11 @@ Send it with `update_settings()`. Then:
 ```
 
 Send it with `create_product()`. To change a product, call `get_product()`,
-edit the result and send all of it to `update_product()`: fields you leave
-out are cleared, a variant keeps its `id` to be updated, and stored variants
-you leave out are deleted. `delete_product()` and `delete_category()` remove
+edit the result and send all of it to `update_product()`, with its `version`
+as `base_version`: fields you leave out are cleared, a variant keeps its `id`
+to be updated, and stored variants you leave out are deleted. If the product
+changed since your read (say the owner edited a price), the write is refused;
+call `get_product()` again and redo your change on that. `delete_product()` and `delete_category()` remove
 them (a category's products stay).
 
 The `description` is edited in the admin with the same rich-text editor as
