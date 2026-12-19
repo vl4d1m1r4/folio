@@ -6,14 +6,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/labstack/echo/v4"
 	ptotp "github.com/pquerna/otp/totp"
+	"golang.org/x/crypto/bcrypt"
 
+	"folio/internal/db"
 	"folio/internal/middleware"
 	"folio/internal/models"
 )
@@ -369,9 +373,24 @@ func TestAccount_RegenerateRecoveryCodes(t *testing.T) {
 // as main.go does, so the failure limiters are shared.
 func accountLimitEnv(t *testing.T) (*echo.Echo, *models.Repository, *AuthHandler) {
 	t.Helper()
-	_, repo := newAuthTestEnv(t)
+	// A file database: concurrent requests use several connections, and
+	// each connection to ":memory:" would be a separate, empty database.
+	database, err := db.Open(filepath.Join(t.TempDir(), "auth.db"))
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	hash, err := bcrypt.GenerateFromPassword([]byte("secret-pass"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`INSERT INTO admin_users (username, password_hash) VALUES (?, ?)`, "admin", string(hash)); err != nil {
+		t.Fatalf("insert admin: %v", err)
+	}
+	repo := models.NewRepository(database)
 	h := NewAuthHandler(repo, testJWTSecret)
 	e := echo.New()
+	e.POST("/api/v1/auth/login", h.Login)
 	e.POST("/api/v1/auth/login/2fa", h.LoginTwoFactor)
 	admin := e.Group("/api/v1/admin", middleware.JWTMiddleware(testJWTSecret, repo.AdminSessionCutoff))
 	admin.PUT("/account/password", h.ChangePassword)
@@ -476,4 +495,72 @@ func TestAccount_SuccessResetsLimit(t *testing.T) {
 	if rec := confirmReq(e, s, "disable", "brand-new-pass", "NOPE-NOPE1"); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("11th code attempt: status %d, want 429", rec.Code)
 	}
+}
+
+// admitted sends n requests at once and counts the answers that were not
+// 429, i.e. the attempts that were actually checked (answered wrongStatus).
+// Any other answer than 429, 500 or wrongStatus fails the test.
+func admitted(t *testing.T, n, wrongStatus int, send func() *httptest.ResponseRecorder) int {
+	t.Helper()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	got := 0
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			rec := send()
+			mu.Lock()
+			defer mu.Unlock()
+			switch rec.Code {
+			// 500: the recovery-code lookup can hit SQLITE_BUSY under this
+			// burst (Folio's DB has no busy_timeout); nothing was checked
+			// and the attempt is taken back.
+			case http.StatusTooManyRequests, http.StatusInternalServerError:
+			case wrongStatus:
+				got++
+			default:
+				t.Errorf("status %d, body %s", rec.Code, rec.Body)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return got
+}
+
+// A burst of concurrent wrong guesses can't get past the per-username limit:
+// every attempt is counted before it is checked.
+func TestAccount_ConcurrentGuessesAreLimited(t *testing.T) {
+	t.Run("codes", func(t *testing.T) {
+		e, repo, _ := accountLimitEnv(t)
+		enable2FA(t, repo)
+		s := oldSession(t)
+		if n := admitted(t, 50, http.StatusBadRequest, func() *httptest.ResponseRecorder {
+			return confirmReq(e, s, "disable", "secret-pass", "NOPE-NOPE1")
+		}); n > mfaMaxFails {
+			t.Fatalf("%d wrong codes were checked, want at most %d", n, mfaMaxFails)
+		}
+	})
+	t.Run("passwords", func(t *testing.T) {
+		e, _, _ := accountLimitEnv(t)
+		s := oldSession(t)
+		if n := admitted(t, 50, http.StatusBadRequest, func() *httptest.ResponseRecorder {
+			return changePassword(e, s, "wrong-pass", "brand-new-pass")
+		}); n > mfaMaxFails {
+			t.Fatalf("%d wrong passwords were checked, want at most %d", n, mfaMaxFails)
+		}
+	})
+	t.Run("login", func(t *testing.T) {
+		e, repo, _ := accountLimitEnv(t)
+		enable2FA(t, repo)
+		mfa := mfaLogin(t, e)
+		if n := admitted(t, 50, http.StatusUnauthorized, func() *httptest.ResponseRecorder {
+			return postCode(e, mfa, "NOPE-NOPE1")
+		}); n > mfaMaxFails {
+			t.Fatalf("%d wrong login codes were checked, want at most %d", n, mfaMaxFails)
+		}
+	})
 }

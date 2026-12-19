@@ -214,20 +214,22 @@ func (h *AuthHandler) LoginTwoFactor(c echo.Context) error {
 	if u == nil {
 		return respondError(c, http.StatusUnauthorized, msgLoginExpired)
 	}
-	// Checked before the code, so a blocked guess can't burn a valid one.
-	if h.mfaFails.Blocked(u.Username) {
-		return respondError(c, http.StatusTooManyRequests, "too many attempts, try again later")
+	// Counted before the code is checked (atomically, so a concurrent burst
+	// can't all pass), and a blocked guess can't burn a valid code.
+	if !h.mfaFails.Begin(u.Username) {
+		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
 	}
 	var req twoFactorRequest
 	if err := c.Bind(&req); err != nil {
+		h.mfaFails.Forgive(u.Username)
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
 	ok, err := h.checkSecondFactor(c.Request().Context(), u, req.Code)
 	if err != nil {
+		h.mfaFails.Forgive(u.Username)
 		return respondError(c, http.StatusInternalServerError, "internal error")
 	}
 	if !ok {
-		h.mfaFails.Fail(u.Username)
 		return respondError(c, http.StatusUnauthorized, "invalid code")
 	}
 	h.mfaFails.Reset(u.Username)

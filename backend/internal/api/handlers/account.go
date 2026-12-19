@@ -70,21 +70,31 @@ func passwordMatches(u *models.AdminUser, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)) == nil
 }
 
-// accountBlocked reports whether u has used up its wrong passwords, or with
-// codes as well its wrong second-factor codes (shared with login). Checked
-// before anything is verified, so a blocked guess can't burn a valid code.
-func (h *AuthHandler) accountBlocked(u *models.AdminUser, codes bool) bool {
-	return h.pwFails.Blocked(u.Username) || (codes && h.mfaFails.Blocked(u.Username))
+// beginAttempt counts this request against u's password failures and, with
+// codes, its second-factor failures (shared with login) before anything is
+// verified, so concurrent guesses can't all slip past the limit and a
+// blocked guess can't burn a valid code. It returns false, counting nothing,
+// when either is used up. A verified password or code then resets its own
+// count (pwFails.Reset / mfaFails.Reset); one that was never checked is
+// taken back with Forgive.
+func (h *AuthHandler) beginAttempt(u *models.AdminUser, codes bool) bool {
+	if !h.pwFails.Begin(u.Username) {
+		return false
+	}
+	if codes && !h.mfaFails.Begin(u.Username) {
+		h.pwFails.Forgive(u.Username)
+		return false
+	}
+	return true
 }
 
-// checkPassword verifies the current password, counting a wrong one against
-// u's password failures.
-func (h *AuthHandler) checkPassword(u *models.AdminUser, password string) bool {
-	if passwordMatches(u, password) {
-		return true
+// forgiveAttempt takes back what beginAttempt counted, for a request that
+// was refused before anything was checked.
+func (h *AuthHandler) forgiveAttempt(u *models.AdminUser, codes bool) {
+	h.pwFails.Forgive(u.Username)
+	if codes {
+		h.mfaFails.Forgive(u.Username)
 	}
-	h.pwFails.Fail(u.Username)
-	return false
 }
 
 type accountResponse struct {
@@ -120,14 +130,15 @@ func (h *AuthHandler) ChangePassword(c echo.Context) error {
 	if u == nil {
 		return err
 	}
-	if h.accountBlocked(u, false) {
+	if !h.beginAttempt(u, false) {
 		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
 	}
 	var req changePasswordRequest
 	if err := c.Bind(&req); err != nil {
+		h.forgiveAttempt(u, false)
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if !h.checkPassword(u, req.CurrentPassword) {
+	if !passwordMatches(u, req.CurrentPassword) {
 		return respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
 	h.pwFails.Reset(u.Username)
@@ -210,21 +221,22 @@ func (h *AuthHandler) EnableTwoFactor(c echo.Context) error {
 	if u.TOTPSecret == "" {
 		return respondError(c, http.StatusConflict, msgNo2FAPending)
 	}
-	if h.accountBlocked(u, true) {
+	if !h.beginAttempt(u, true) {
 		return respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
 	}
 	var req enableTwoFactorRequest
 	if err := c.Bind(&req); err != nil {
+		h.forgiveAttempt(u, true)
 		return respondError(c, http.StatusBadRequest, "invalid request")
 	}
 	// A leftover or stolen session must not enroll its own authenticator.
-	if !h.checkPassword(u, req.CurrentPassword) {
+	if !passwordMatches(u, req.CurrentPassword) {
+		h.mfaFails.Forgive(u.Username) // the code was not checked
 		return respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
 	h.pwFails.Reset(u.Username)
 	step, ok := totp.Verify(u.TOTPSecret, req.Code, time.Now())
 	if !ok {
-		h.mfaFails.Fail(u.Username)
 		return respondError(c, http.StatusBadRequest, msgInvalidCode)
 	}
 	h.mfaFails.Reset(u.Username)
@@ -262,23 +274,25 @@ func (h *AuthHandler) confirmPasswordAndCode(c echo.Context, u *models.AdminUser
 	if !u.TOTPEnabled {
 		return false, respondError(c, http.StatusConflict, msg2FAOff)
 	}
-	if h.accountBlocked(u, true) {
+	if !h.beginAttempt(u, true) {
 		return false, respondError(c, http.StatusTooManyRequests, msgTooManyAttempts)
 	}
 	var req passwordAndCodeRequest
 	if err := c.Bind(&req); err != nil {
+		h.forgiveAttempt(u, true)
 		return false, respondError(c, http.StatusBadRequest, "invalid request")
 	}
-	if !h.checkPassword(u, req.Password) {
+	if !passwordMatches(u, req.Password) {
+		h.mfaFails.Forgive(u.Username) // the code was not checked
 		return false, respondError(c, http.StatusBadRequest, msgWrongPassword)
 	}
 	h.pwFails.Reset(u.Username)
 	ok, err := h.checkSecondFactor(c.Request().Context(), u, req.Code)
 	if err != nil {
+		h.mfaFails.Forgive(u.Username)
 		return false, respondError(c, http.StatusInternalServerError, "internal error")
 	}
 	if !ok {
-		h.mfaFails.Fail(u.Username)
 		return false, respondError(c, http.StatusBadRequest, msgInvalidCode)
 	}
 	h.mfaFails.Reset(u.Username)
