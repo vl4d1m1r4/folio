@@ -54,24 +54,35 @@ by config key:
   `update_block({"tree": {"section": "home_sections"}, "block_id": …,
   "translations_patch": {"mk": {"label": "…"}}})`.
 - `config` is the fallback for languages without an entry. The admin writes
-  each language's text into `translations`, so write every language there too.
+  each language's text (and any link or alt text edited per language) into
+  `translations`, so write every language there too.
 - **Only translatable keys can vary by language**: Text `content`, Button
-  `label`, Rich text `content`, the Hero, CTA band, Image + Text, Newsletter
-  and Contact form texts, Video `title` and `caption`, and a few section
+  `label` and `href`, Image `alt` and `linkUrl`, Rich text `content`, the
+  Hero, CTA band, Image + Text, Newsletter and Contact form texts (and the
+  Hero and CTA band `cta_url`), Video `title` and `caption`, and a few section
   titles. `get_block_schema()` marks them `x-translatable`. Anything else is
-  one value for every language, notably a **Button's `href`** and an **Image's
-  `src` and `alt`**.
-- So links in section trees must work in every language:
+  one value for every language, notably an **Image's `src`** and **Gallery
+  items**.
+- **Links and alt texts can differ per language** in section trees: put them
+  in `translations[lang]` like the text. A button that opens each language's
+  own contact page:
+
+```json
+{"type": "button", "name": "Contact link",
+ "config": {"label": "Контакт", "href": "/mk/kontakt/"},
+ "translations": {"mk": {"label": "Контакт", "href": "/mk/kontakt/"}, "en": {"label": "Contact", "href": "/en/contact/"}}}
+```
+
+- Without a per-language link, `config.href` serves every language:
   - On the home page (`/mk/`, `/en/`), a relative link such as `projects/`
     opens each language's own page, provided the page has the same slug in
     every language.
-  - In the header and footer (on every page), relative links break. Use the
-    Navigation, Sub-navigation and Nav Item blocks (`nav-links`,
-    `subnav-links`, `single-nav-item`), which take each language's URL and label from the
-    link lists (`set_links()`), or put per-language `<a href>` links in a Text
-    block's translated `content`.
-  - Write alt texts that work in every language, or keep pictures with
-    language-specific alt texts in page trees.
+  - In the header and footer (on every page), relative links break: give the
+    link per language, or use the Navigation, Sub-navigation and Nav Item
+    blocks (`nav-links`, `subnav-links`, `single-nav-item`), which take each
+    language's URL and label from the link lists (`set_links()`).
+  - An Image's alt text works the same way: `translations[lang].alt`, falling
+    back to `config.alt`.
 
 ## Slugs and the language switcher
 

@@ -52,17 +52,29 @@
         "alt": {
           "type": "string",
           "default": "",
-          "description": "Alternative text for accessibility and SEO; \"\" for a purely decorative image. Not translated per language: in a multilingual site set it per language page/tree as needed."
+          "x-translatable": true,
+          "description": "Alternative text for accessibility and SEO; \"\" for a purely decorative image. In a home, article or product tree a language can have its own text in translations[lang].alt (falls back to config.alt); in a page tree it lives in config.alt."
         },
         "linkUrl": {
           "type": "string",
           "default": "",
-          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. The admin has no field for it yet: owners can't see or change it in the inspector."
+          "x-translatable": true,
+          "description": "Makes the picture a link: a URL, a path (/en/contact/) or an anchor (#contact). The link is named by alt, so give a linked image a real alt. \"\" = no link. In a home, article or product tree a language can have its own target in translations[lang].linkUrl (falls back to config.linkUrl); in a page tree it lives in config.linkUrl."
         },
         "eager": {
           "type": "boolean",
           "default": false,
           "description": "Load the picture at once with high priority (fetchpriority=high) instead of lazily. Set it only on the first large picture of a page (a hero), never on many."
+        },
+        "imgWidth": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Intrinsic width of the picture in px. With imgHeight it becomes the <img> width/height attributes, so the browser reserves the space while the image loads. Omit both when unknown."
+        },
+        "imgHeight": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Intrinsic height of the picture in px; see imgWidth. Only used when both are set."
         },
         "width": {
           "type": "string",

@@ -72,7 +72,7 @@ func TestLayoutBlocksStrictRejectsBadAgentInput(t *testing.T) {
 		`"backgroundOverlay":"#00000080"`, `"backgroundOverlay":"#00000080","bogus":1`,
 		`"direction":"row"`, `"direction":"diagonal"`,
 		`"swipe":true`, `"swipe":"yes"`,
-		`"translations":{"en":{"label":"Contact"}}`, `"translations":{"en":{"href":"/x"}}`,
+		`"translations":{"en":{"label":"Contact"}}`, `"translations":{"en":{"variant":"outline"}}`,
 	).Replace(layoutTree)
 	_, err := Default().ValidateTree(parseBlocks(t, bad), ValidateOptions{Mode: ModeHome, Strict: true})
 	if err == nil {
@@ -82,7 +82,7 @@ func TestLayoutBlocksStrictRejectsBadAgentInput(t *testing.T) {
 		"sections[1].config.bogus: unknown key",
 		"sections[0].config.direction: must be one of row|col",
 		"sections[1].children[1].config.swipe: must be boolean, got string",
-		"sections[0].children[1].translations.en.href: not a translatable field of \"button\"",
+		"sections[0].children[1].translations.en.variant: not a translatable field of \"button\"",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in: %v", want, err)

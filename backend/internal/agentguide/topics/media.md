@@ -74,8 +74,11 @@ site's `logo` and `favicon` (`update_settings({"key": "site", …})`).
   different shapes. `linkUrl` links the picture, and `eager: true` loads it at
   once (only the first large picture of a page); the admin's inspector has no
   field for either yet.
-- In section trees an Image's `src` and `alt` are one value for every language
-  (`get_guide("translations")`).
+- In section trees an Image's `src` is one value for every language, while
+  its `alt` and `linkUrl` can differ per language in `translations[lang]`
+  (`get_guide("translations")`). `imgWidth` and `imgHeight` (the picture's
+  size in px, both positive integers) let the browser reserve its space while
+  it loads.
 
 ## PDFs and downloads
 

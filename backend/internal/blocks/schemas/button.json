@@ -54,7 +54,8 @@
         "href": {
           "type": "string",
           "default": "",
-          "description": "Link target: a URL, a path (/en/contact.html) or an anchor (#contact). \"\" renders href=\"#\". Ignored when linkToProduct applies."
+          "x-translatable": true,
+          "description": "Link target: a URL, a path (/en/contact.html) or an anchor (#contact). \"\" renders href=\"#\". Ignored when linkToProduct applies. In a home, article or product tree a language can have its own target in translations[lang].href (falls back to config.href); in a page tree it lives in config.href."
         },
         "linkToProduct": {
           "type": "boolean",

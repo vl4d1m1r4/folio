@@ -105,8 +105,8 @@ func TestStoredPatternIssuesDoNotBlockSaves(t *testing.T) {
 }
 
 // I2 round 4: a tolerated hard issue must not switch off the unknown-key
-// check, or an agent can add keys a template prints raw (image.njk's
-// imgWidth/imgHeight).
+// check, or an agent can add keys a template prints raw. imgWidth/imgHeight
+// are known now (positive integers), so a string there fails its type.
 func TestToleratedHardIssueKeepsUnknownKeyCheck(t *testing.T) {
 	c, repo := newTestCore(t)
 	ctx := context.Background()
@@ -120,9 +120,10 @@ func TestToleratedHardIssueKeepsUnknownKeyCheck(t *testing.T) {
 		t.Fatalf("patch beside the tolerated issues: %v", err)
 	}
 	_, _, err := c.EditTree(agentCtx(""), home, updateOp("img", map[string]any{
-		"imgWidth": `1" onerror="alert(1)`, "imgHeight": "2"}))
+		"imgWidth": `1" onerror="alert(1)`, "imgHeight": "2", "bogus": 1}))
 	se := wantStatus(t, err, 422)
-	for _, want := range []string{"home_sections[0].config.imgWidth: unknown key", "home_sections[0].config.imgHeight: unknown key"} {
+	for _, want := range []string{"home_sections[0].config.bogus: unknown key",
+		"home_sections[0].config.imgWidth: must be integer", "home_sections[0].config.imgHeight: must be integer"} {
 		if !strings.Contains(se.Error(), want) {
 			t.Errorf("error %q lacks %q", se.Error(), want)
 		}

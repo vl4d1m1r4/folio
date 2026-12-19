@@ -49,10 +49,10 @@ a way the owner can't maintain.
   description is `site.description`, in every language. Choose a
   language-neutral name, or tell the developer. Custom pages, articles and
   products have their own `meta_title` and `meta_description` per language.
-- **In section trees (home, header, footer, layouts) links, pictures and alt
-  texts are one value for every language**: a Button's `href`, an Image's
-  `src` and `alt`, Gallery items. Use relative links, the navigation blocks,
-  or per-language links in a Text block's translated `content`
+- **In section trees (home, header, footer, layouts) pictures are one value
+  for every language**: an Image's `src` and Gallery items (with their alt
+  texts and captions). A Button's `href` and an Image's `alt` and `linkUrl`
+  can differ per language in `translations[lang]`
   (`get_guide("translations")`).
 
 ## Blocks and the editor
