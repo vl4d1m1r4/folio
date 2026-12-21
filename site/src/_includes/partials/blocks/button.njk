@@ -1,4 +1,4 @@
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 {#- linkToProduct: the href is the product page of _productCtx (a product page,
     grid or card; lib/productLinks.js buttonHref), else cc.href. A reference
     (folio:page/3) resolves per language (lib/links.js); one to nothing makes

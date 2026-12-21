@@ -1,4 +1,4 @@
-{%- set cfg = block.config -%}
+{%- set cfg = block.config or {} -%}
 {%- set source = cfg.source or "nav" -%}
 {%- set parentKey = cfg.parent_key or "" -%}
 {%- set layout = cfg.layout or "vertical" -%}

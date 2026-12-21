@@ -10,7 +10,7 @@
   product-price, product-excerpt, product-category, product-sku, product-duration) are dispatched via
   the same include chain as container.njk.
 #}
-{%- set _pcc = b.config -%}
+{%- set _pcc = b.config or {} -%}
 {#- Cards always render card images, even on a product page. -#}
 {%- set _productHero = false -%}
 

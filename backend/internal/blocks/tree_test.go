@@ -1,8 +1,10 @@
 package blocks
 
 import (
+	"encoding/json"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -182,5 +184,45 @@ func TestEmptyIDNeverMatches(t *testing.T) {
 	}
 	if _, err := Update(tree, "", map[string]any{"a": 1}, nil); err == nil {
 		t.Fatal("Update(\"\") must fail")
+	}
+}
+
+// An explicit empty children list must survive a round trip: the site's
+// container template relies on the key, and the admin writes "children": []
+// for an empty container. A block without the key keeps leaving it out.
+func TestMarshalKeepsEmptyChildren(t *testing.T) {
+	var bs []Block
+	if err := json.Unmarshal([]byte(`[
+		{"id":"box","type":"demo-box","visible":true,"order":0,"config":{},"children":[]},
+		{"id":"a","type":"demo-text","visible":true,"order":1,"config":{}}
+	]`), &bs); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(bs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := got[0]["children"]; !ok || len(c.([]any)) != 0 {
+		t.Fatalf("box lost its empty children: %s", out)
+	}
+	if _, ok := got[1]["children"]; ok {
+		t.Fatalf("leaf gained a children key: %s", out)
+	}
+
+	// Deleting the last child keeps the (now empty) list.
+	tree, err := Insert(bs, "box", 0, leaf("c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, _, err = Delete(tree, "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := json.Marshal(tree[0]); !strings.Contains(string(out), `"children":[]`) {
+		t.Fatalf("box after deleting its last child: %s", out)
 	}
 }

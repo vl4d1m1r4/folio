@@ -1,4 +1,4 @@
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 
 {%- set tag = "p" -%}
 {%- if cc.tag === "h1" or cc.tag === "h2" or cc.tag === "h3" or cc.tag === "h4" or cc.tag === "span" or cc.tag === "div" or cc.tag === "code" or cc.tag === "time" -%}

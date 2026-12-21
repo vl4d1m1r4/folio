@@ -1,4 +1,4 @@
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 {%- set _transition = cc.transition if cc.transition else "slide" -%}
 {%- set _direction = cc.direction if cc.direction else "horizontal" -%}
 {%- set _duration = cc.duration if cc.duration else 500 -%}

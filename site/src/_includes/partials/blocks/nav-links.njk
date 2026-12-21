@@ -1,4 +1,4 @@
-{%- set cfg = block.config -%}
+{%- set cfg = block.config or {} -%}
 {%- set isSticky = cfg.sticky !== false -%}
 {%- set bgColor = cfg.bg_color or "var(--color-bg-surface)" -%}
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}
