@@ -1,0 +1,25 @@
+{#- The product page's social meta tags (base.njk includes this for
+    `socialMeta: "product"`); `lang` is the page's language code. -#}
+{%- set product = item.product -%}
+{%- set _pi = product.images[0] | mediaImage if product.images and product.images.length else null -%}
+{%- set _pageUrl = ("/" + lang + "/products/" + product.slug + ".html") | absoluteUrl(site.url) -%}
+{%- set _ogImage = (_pi.og or _pi.src if _pi else "") | absoluteUrl(site.url) -%}
+    <meta property="og:site_name" content="{{ site.name }}" />
+    <meta property="og:type" content="product" />
+    <meta property="og:title" content="{{ product.meta_title or product.title }}" />
+    <meta property="og:description" content="{{ product.meta_description or product.excerpt }}" />
+    {%- if _pageUrl %}
+    <meta property="og:url" content="{{ _pageUrl }}" />
+    {%- endif %}
+    {%- if product.price_min_minor != null %}
+    <meta property="product:price:amount" content="{{ product.price_min_minor / 100 }}" />
+    <meta property="product:price:currency" content="{{ shop.currency }}" />
+    {%- endif %}
+    {%- if _ogImage %}
+    <meta property="og:image" content="{{ _ogImage }}" />
+    <meta property="og:image:alt" content="{{ product.title }}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="{{ _ogImage }}" />
+    {%- else %}
+    <meta name="twitter:card" content="summary" />
+    {%- endif %}

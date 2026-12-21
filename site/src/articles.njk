@@ -1,4 +1,5 @@
 ---
+layout: layouts/base.njk
 pagination:
   data: config.languages
   size: 1
@@ -6,17 +7,11 @@ pagination:
   addAllPagesToCollections: true
 permalink: "/{{ lang.code }}/articles/index.html"
 ---
-{% extends "layouts/base.njk" %}
-
 {% set langCode = lang.code %}
 {% set dir = lang.dir %}
 {% set lang = langCode %}
 {% set allArticles = articles.byLang[lang] %}
 
-{% block title %}{{ i18n[lang].articles_title }} · {{ site.name }}{% endblock %}
-{% block description %}{{ i18n[lang].articles_intro }}{% endblock %}
-
-{% block content %}
 <div class="max-w-5xl mx-auto px-6 py-12">
   <h1 class="text-4xl font-extrabold mb-2" style="color: var(--color-text);">{{ i18n[lang].articles_title }}</h1>
   <p class="mb-8" style="color: var(--color-muted);">{{ i18n[lang].articles_intro }}</p>
@@ -90,4 +85,3 @@ permalink: "/{{ lang.code }}/articles/index.html"
   });
 })();
 </script>
-{% endblock %}

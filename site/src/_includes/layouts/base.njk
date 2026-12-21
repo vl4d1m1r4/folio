@@ -1,36 +1,50 @@
+{#-
+  The page frame, an Eleventy layout: a page template sets
+  `layout: layouts/base.njk` and renders only its <main> content, which
+  arrives here as `content`. Eleventy keeps every page's content in memory
+  until the build ends, so the frame (nav, footer, scripts) stays out of it.
+  The head comes from the page's data (its *.11tydata.js):
+    pageTitle, pageDescription  plain text, escaped here (default: the site's)
+    noindex                     true for pages search engines should skip
+    headPartial                 an extra partial for the head (order.njk)
+    socialMeta                  "article" or "product": partials/social/<x>.njk
+    checkoutPage                true on the checkout (shop-strings.njk)
+  `lang` is the page's language code: from `item.lang` on item pages, else
+  from the `lang` pagination alias.
+-#}
+{%- set _pageLang = item.lang if item and item.lang else lang -%}
+{%- set lang = _pageLang.code -%}
+{%- set dir = _pageLang.dir -%}
+{%- set product = item.product if item else null -%}
 <!doctype html>
 <html lang="{{ lang }}" dir="{{ dir | default('ltr') }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{% block title %}{{ site.name }}{% endblock %}</title>
-    <meta name="description" content="{% block description %}{{ site.description }}{% endblock %}" />
-    {% block noindex %}{% endblock %}
-    {% block social %}
+    <title>{{ pageTitle if pageTitle is defined else site.name }}</title>
+    <meta name="description" content="{{ pageDescription if pageDescription is defined else site.description }}" />
+    {% if noindex %}<meta name="robots" content="noindex" />{% endif %}
+    {% if headPartial %}{% include headPartial %}{% endif %}
+    {% if socialMeta %}{% include "partials/social/" + socialMeta + ".njk" %}{% else %}
     <meta property="og:site_name" content="{{ site.name }}" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="{{ site.name }}" />
     <meta property="og:description" content="{{ site.tagline }}" />
     <meta name="twitter:card" content="summary" />
-    {% endblock %}
+    {% endif %}
     {% if site.favicon %}
       <link rel="icon" href="{{ site.favicon }}" />
     {% endif %}
     <link rel="stylesheet" href="{{ "/site-assets/tailwind.css" | assetUrl }}" />
-    {% block head %}{% endblock %}
   </head>
   <body class="min-h-screen flex flex-col">
-    {% block header %}
-      {% include "partials/nav.njk" %}
-    {% endblock %}
+    {% include "partials/nav.njk" %}
 
     <main class="flex-1">
-      {% block content %}{% endblock %}
+      {{ content | safe }}
     </main>
 
-    {% block footer %}
-      {% include "partials/footer.njk" %}
-    {% endblock %}
+    {% include "partials/footer.njk" %}
 
     <script src="{{ "/site-assets/nav.js" | assetUrl }}" defer></script>
     <script src="{{ "/site-assets/forms.js" | assetUrl }}" defer></script>
@@ -43,12 +57,11 @@
     {% include "partials/search-config.njk" %}{% endif %}
     {% if shop.selling %}{% include "partials/shop-strings.njk" %}{% endif %}
     {#- The booking block's script, on the product page of a bookable product
-        (product.njk sets `product`); it imports shop.js through the map. -#}
+        (`product` is its item's); it imports shop.js through the map. -#}
     {% if shop.selling and product and product.booking %}<script type="module" src="{{ "/site-assets/booking.js" | assetUrl }}"></script>{% endif %}
     {# Settings → Custom Code: site-only HTML, global JS, then one folio:render #}
     {% if customCode.site_html %}{{ customCode.site_html | safe }}{% endif %}
     {% if customCode.js %}<script id="folio-custom-js">{{ customCode.js | safe }}</script>{% endif %}
     <script>(function(){function r(){document.dispatchEvent(new Event("folio:render"));}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",r);}else{r();}})();</script>
-    {% block scripts %}{% endblock %}
   </body>
 </html>
