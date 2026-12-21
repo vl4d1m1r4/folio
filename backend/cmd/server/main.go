@@ -276,6 +276,7 @@ func main() {
 	e.IPExtractor = jwtMiddleware.CloudflareIPExtractor(echo.ExtractIPFromXFFHeader())
 	e.Use(middleware.Logger())
 	e.Use(middleware.Recover())
+	e.Use(jwtMiddleware.StaticCacheControl())
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: []string{"*"},
 		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAuthorization},
