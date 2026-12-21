@@ -40,3 +40,5 @@ Thumbs.db
 
 # locally built server binary
 /backend/server
+
+.local*/
