@@ -3,7 +3,7 @@
   b.children contains one article-card block (type === "article-card") used as the card template.
   _articleCtx is set for each article iteration; nested includes inherit scope.
 #}
-{%- set _gc = b.config -%}
+{%- set _gc = b.config or {} -%}
 {%- set _gSource = _gc.source if _gc.source else "latest" -%}
 {%- set _gMax = _gc.max_count if _gc.max_count else 6 -%}
 {%- set _gCols = _gc.grid_cols if _gc.grid_cols else 3 -%}

@@ -1,4 +1,4 @@
-{%- set vc = b.config -%}
+{%- set vc = b.config or {} -%}
 {%- set videoUrl = vc.url | videoEmbedUrl(vc.autoplay === true, vc.controls !== false) -%}
 {%- if videoUrl -%}
   {%- set videoTitle = vc.title or "Embedded video" -%}

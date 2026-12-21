@@ -1,4 +1,4 @@
-{%- set cfg = block.config -%}
+{%- set cfg = block.config or {} -%}
 {%- set platform = cfg.platform or "" -%}
 {%- set showIcon = cfg.show_icon !== false -%}
 {%- set linkColor = cfg.link_color or "var(--color-muted)" -%}

@@ -55,3 +55,20 @@ test("product-card.njk renders a child container without children as empty", () 
   assert.strictEqual(count(html, />Hello</g), 1);
   assert.strictEqual(count(html, /height:2px;/g), 1);
 });
+
+// Every block template copies b.config into a variable the same way, so a
+// block without "config" took its parent container's settings.
+test("a block without config does not take its parent's config", () => {
+  const bare = { id: "bare", type: "text", visible: true, order: 0 };
+  const outer = {
+    id: "outer",
+    type: "container",
+    visible: true,
+    order: 0,
+    config: { customClass: "parent-only", elementId: "parent-id" },
+    children: [bare],
+  };
+  const html = env.render("partials/blocks/container.njk", { ...data, b: outer });
+  assert.strictEqual(count(html, /parent-only/g), 1);
+  assert.strictEqual(count(html, /id="parent-id"/g), 1);
+});

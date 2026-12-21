@@ -1,4 +1,4 @@
-{%- set cfg = block.config -%}
+{%- set cfg = block.config or {} -%}
 {%- set source = cfg.source or "nav" -%}
 {%- set linkKey = cfg.link_key or "" -%}
 {%- set renderAs = cfg.render_as or "link" -%}

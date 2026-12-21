@@ -1,5 +1,5 @@
 {%- if _articleCtx -%}
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 
 {%- set _dir = "flex-row" if cc.direction !== "col" else "flex-col" -%}
 {%- set _wrap = " flex-wrap" if cc.wrap === "wrap" else "" -%}{%- set _wClass = "" -%}

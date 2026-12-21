@@ -1,4 +1,4 @@
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 {#- "or []" is required: a block saved without "children" leaves b.children
     undefined, and Nunjucks then resolves containerChildren from the enclosing
     container, which re-renders the parent's children (this one included)

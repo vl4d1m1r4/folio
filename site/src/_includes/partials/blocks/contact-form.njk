@@ -1,4 +1,4 @@
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 {%- set formId = "contact-" + b.id -%}
 {%- set columns = 2 if cc.columns === 2 else 1 -%}
 {%- set rows = cc.messageRows if cc.messageRows and cc.messageRows >= 3 and cc.messageRows <= 12 else 5 -%}

@@ -6,7 +6,7 @@
   elementId, customClass, customStyle.
 #}
 {%- if _productCtx and not _productCtx.__tpl and _productCtx.images and _productCtx.images.length -%}
-{%- set cc = b.config -%}
+{%- set cc = b.config or {} -%}
 {%- set _gh = cc.height if cc.height else 480 -%}
 {%- set _gThumbs = cc.thumbs !== false -%}
 {%- set _gRoundedMap = {"none": "rounded-none", "sm": "rounded-sm", "md": "rounded-md", "lg": "rounded-lg", "xl": "rounded-xl", "2xl": "rounded-2xl", "full": "rounded-full"} -%}
