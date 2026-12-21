@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/booking",
+  "x-label": "Booking",
+  "x-purpose": "The appointment form of a bookable product: choose a person (when the product offers several), a time zone, a day on a calendar and a free time, then \"Book\" (which adds the held slot to the cart). Days and times come live from the product's calendars. Bound to the product: nothing to set but an id and class. Product layout only.",
+  "x-use-when": [
+    "The product layout of an appointment shop: one Booking where the form should appear (without it the Buy Box shows the form for bookable products)"
+  ],
+  "x-avoid-when": [
+    "Products that are not bookable: it renders nothing",
+    "Inside a Product card, in a listing or in home, page and article layouts: it renders only on the bookable product's own page",
+    "Sites that do not sell: it is not rendered while the shop is not taking orders"
+  ],
+  "x-modes": [
+    "product"
+  ],
+  "x-children": {
+    "allowed": false,
+    "x-note": "Shown on the site only while the shop is selling, and only on its bookable product's own page; the admin refuses it inside product cards."
+  },
+  "x-example": {
+    "id": "booking-1766000800070-b1k2g",
+    "type": "booking",
+    "visible": true,
+    "order": 0,
+    "config": {}
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "Extra CSS classes added to the booking form's element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

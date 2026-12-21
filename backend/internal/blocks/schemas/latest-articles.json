@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/latest-articles",
+  "x-label": "Latest articles",
+  "x-purpose": "A section titled with a \"View all\" link to the language's article list and a grid (3 columns on wide screens) of the newest articles of the current language, up to max_count. Renders nothing when the language has no articles. The card design is fixed. Inside a Container it fills the parent's width, otherwise it is a centered section.",
+  "x-use-when": [
+    "The newest posts on the home page or an article page footer",
+    "Quick start with the default card design"
+  ],
+  "x-avoid-when": [
+    "Only featured articles: use Featured articles",
+    "A custom card layout or filtering: build it with an Article grid and Article card blocks",
+    "Product listings: use the Product grid block"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "latest-articles-1766000120000-l1a2t",
+    "type": "latest-articles",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "max_count": 6
+    },
+    "translations": {
+      "en": {
+        "title": "Latest Articles"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "default": "Latest Articles",
+          "x-translatable": true,
+          "description": "Section heading (h2). Empty falls back to \"Latest Articles\". In a home, article or product tree the per-language value lives in translations[lang].title; in a page tree it lives in config.title."
+        },
+        "max_count": {
+          "type": "number",
+          "default": 6,
+          "description": "Maximum number of cards shown (the admin's input suggests 1-20 but does not enforce it; use 1-20). New blocks start at 6, which is also the site's fallback."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

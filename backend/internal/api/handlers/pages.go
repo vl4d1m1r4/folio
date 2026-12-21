@@ -1,15 +1,12 @@
 package handlers
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"folio/internal/config"
 	"folio/internal/models"
+	"folio/internal/services"
 
 	"github.com/labstack/echo/v4"
 )
@@ -17,39 +14,24 @@ import (
 // PagesHandler handles admin CRUD and public read for custom pages.
 type PagesHandler struct {
 	repo *models.Repository
+	core *services.Core
 }
 
-// NewPagesHandler creates a new PagesHandler.
+// NewPagesHandler creates a new PagesHandler with its own service core;
+// main.go replaces it with the shared one through SetCore.
 func NewPagesHandler(repo *models.Repository, cfg *config.Config) *PagesHandler {
-	return &PagesHandler{repo: repo}
+	return &PagesHandler{repo: repo, core: newDefaultCore(repo, "")}
 }
 
-// defaultLangCode reads the default language code from the DB settings,
-// falling back to "en" if not found.
-func (h *PagesHandler) defaultLangCode(c echo.Context) string {
-	v, err := h.repo.GetSetting(c.Request().Context(), "languages")
-	if err == nil && v != "" && v != "null" {
-		var langs []config.Language
-		if json.Unmarshal([]byte(v), &langs) == nil {
-			for _, l := range langs {
-				if l.Default {
-					return l.Code
-				}
-			}
-			if len(langs) > 0 {
-				return langs[0].Code
-			}
-		}
-	}
-	return "en"
-}
+// SetCore makes the handler use the shared service core.
+func (h *PagesHandler) SetCore(core *services.Core) { h.core = core }
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 
 // ListPages — GET /api/v1/admin/pages
 func (h *PagesHandler) ListPages(c echo.Context) error {
 	limit, offset, page := paginationParams(c)
-	items, total, err := h.repo.ListAllPages(c.Request().Context(), limit, offset)
+	items, total, err := h.core.ListPages(c.Request().Context(), limit, offset)
 	if err != nil {
 		return respondError(c, http.StatusInternalServerError, "failed to load pages")
 	}
@@ -67,12 +49,9 @@ func (h *PagesHandler) GetPage(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid page id")
 	}
-	p, err := h.repo.GetPageByID(c.Request().Context(), id)
+	p, err := h.core.GetPage(c.Request().Context(), id)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load page")
-	}
-	if p == nil {
-		return respondError(c, http.StatusNotFound, "page not found")
+		return respondServiceError(c, err, "failed to load page")
 	}
 	return c.JSON(http.StatusOK, p)
 }
@@ -83,45 +62,12 @@ func (h *PagesHandler) CreatePage(c echo.Context) error {
 	if err := c.Bind(&p); err != nil {
 		return respondError(c, http.StatusBadRequest, "invalid JSON")
 	}
-	if len(p.Translations) == 0 {
-		return respondError(c, http.StatusUnprocessableEntity, "at least one translation is required")
-	}
-	defaultLang := h.defaultLangCode(c)
-	for _, t := range p.Translations {
-		// Only the default language is required to have slug and title.
-		if t.LangCode == defaultLang && (t.Slug == "" || t.Title == "") {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if t.Slug == "" {
-			continue // non-default, no slug — skip conflict check
-		}
-		if msg := reservedPageSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.PageSlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, 0)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
-	}
-
-	id, err := h.repo.CreatePage(c.Request().Context(), p)
+	created, res, err := h.core.CreatePage(adminContext(c), p)
 	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to create page")
+		return respondServiceError(c, err, "failed to create page")
 	}
-	p.ID = id
-
-	if p.IsPublished {
-		select {
-		case <-triggerSiteRebuild():
-		case <-time.After(30 * time.Second):
-		}
-	}
-	return c.JSON(http.StatusCreated, p)
+	waitForRebuild(res)
+	return c.JSON(http.StatusCreated, created)
 }
 
 // UpdatePage — PUT /api/v1/admin/pages/:id
@@ -130,12 +76,8 @@ func (h *PagesHandler) UpdatePage(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid page id")
 	}
-	existing, err := h.repo.GetPageByID(c.Request().Context(), id)
-	if err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to load page")
-	}
-	if existing == nil {
-		return respondError(c, http.StatusNotFound, "page not found")
+	if _, err := h.core.GetPage(c.Request().Context(), id); err != nil {
+		return respondServiceError(c, err, "failed to load page")
 	}
 
 	var p models.Page
@@ -144,45 +86,11 @@ func (h *PagesHandler) UpdatePage(c echo.Context) error {
 	}
 	p.ID = id
 
-	defaultLang := h.defaultLangCode(c)
-	for _, t := range p.Translations {
-		if t.LangCode == defaultLang && (t.Slug == "" || t.Title == "") {
-			return respondError(c, http.StatusUnprocessableEntity,
-				fmt.Sprintf("translation %q requires slug and title", t.LangCode))
-		}
-		if t.Slug == "" {
-			continue // non-default, no slug — skip conflict check
-		}
-		if msg := reservedPageSlugError(t.Slug); msg != "" {
-			return respondError(c, http.StatusUnprocessableEntity, msg)
-		}
-		conflict, err := h.repo.PageSlugConflictExists(c.Request().Context(), t.Slug, t.LangCode, id)
-		if err != nil {
-			return respondError(c, http.StatusInternalServerError, "failed to check slug")
-		}
-		if conflict {
-			return respondError(c, http.StatusConflict,
-				fmt.Sprintf("slug %q already used in language %q", t.Slug, t.LangCode))
-		}
+	updated, res, err := h.core.UpdatePage(adminContext(c), p, p.UpdatedAt.UTC().Format("2006-01-02 15:04:05"))
+	if err != nil {
+		return respondServiceError(c, err, "failed to update page")
 	}
-
-	if err := h.repo.UpdatePage(c.Request().Context(), p, p.UpdatedAt.UTC().Format("2006-01-02 15:04:05")); err != nil {
-		if errors.Is(err, models.ErrStaleWrite) {
-			return respondError(c, http.StatusConflict, "This record was modified by someone else since you opened it. Reload to get the latest version.")
-		}
-		return respondError(c, http.StatusInternalServerError, "failed to update page")
-	}
-
-	updated, _ := h.repo.GetPageByID(c.Request().Context(), id)
-	if updated == nil {
-		updated = &p
-	}
-
-	select {
-	case <-triggerSiteRebuild():
-	case <-time.After(30 * time.Second):
-	}
-
+	waitForRebuild(res)
 	return c.JSON(http.StatusOK, updated)
 }
 
@@ -192,14 +100,12 @@ func (h *PagesHandler) DeletePage(c echo.Context) error {
 	if err != nil || id <= 0 {
 		return respondError(c, http.StatusBadRequest, "invalid page id")
 	}
-	if err := h.repo.DeletePage(c.Request().Context(), id); err != nil {
-		return respondError(c, http.StatusInternalServerError, "failed to delete page")
+	// The service rebuilds so the deleted page leaves the static output.
+	res, err := h.core.DeletePage(adminContext(c), id)
+	if err != nil {
+		return respondServiceError(c, err, "failed to delete page")
 	}
-	// Rebuild so the deleted page is no longer in the static output.
-	select {
-	case <-triggerSiteRebuild():
-	case <-time.After(30 * time.Second):
-	}
+	waitForRebuild(res)
 	return c.NoContent(http.StatusNoContent)
 }
 

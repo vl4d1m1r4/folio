@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/social_links",
+  "title": "Social links",
+  "description": "Social profiles, rendered by the social-links blocks.",
+  "type": ["array", "null"],
+  "items": {
+    "type": "object",
+    "required": ["platform", "url"],
+    "properties": {
+      "platform": {
+        "type": "string",
+        "description": "Platform name, which picks the icon: github, twitter, x, linkedin, instagram, facebook, youtube, mastodon or bluesky. Any other value gets a generic icon."
+      },
+      "url": { "type": "string", "description": "Profile URL." }
+    }
+  }
+}

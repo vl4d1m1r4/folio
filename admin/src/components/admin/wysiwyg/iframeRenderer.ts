@@ -4,11 +4,13 @@
  */
 import type { BlockType, CustomCode } from "../../../api/types";
 import { videoEmbedUrl } from "./videoEmbed";
-import { translatedField } from "./blockText";
+import { translatedConfig, translatedField } from "./blockText";
+import { intrinsicSizeAttrs } from "./imageSize";
 import type { BuilderMode } from "./blockText";
 import { canvasThemeCss } from "../../../utils/theme";
 import { formatPrice } from "../../../utils/price";
 import { buttonHref, durationText } from "../../../utils/productLinks";
+import { canvasHref, isLinkRef } from "../../../utils/linkRefs";
 
 // ── Spacing class helper ──────────────────────────────────────────────────────
 // Converts a stored spacing value to a Tailwind class string.
@@ -494,7 +496,7 @@ function blockToHtmlInner(
     case "text":
       return textToHtml(block, activeLang, mode);
     case "image":
-      return imageToHtml(block);
+      return imageToHtml(block, activeLang, mode);
     case "video":
       return videoToHtml(block, activeLang, mode);
     case "button":
@@ -1404,7 +1406,7 @@ function marginClass(val: unknown, prefix: string): string {
  */
 function siteTextElement(c: Record<string, unknown>, content: string): string {
   const tagCfg = c.tag as string;
-  const tag = ["h1", "h2", "h3", "h4", "span", "code", "time"].includes(tagCfg)
+  const tag = ["h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tagCfg)
     ? tagCfg
     : "p";
   const cls: string[] = [];
@@ -2037,7 +2039,7 @@ function textToHtml(
     (translatedField(block, mode, activeLang, "content") as string) ?? "";
 
   const tag = (c.tag as string) || "p";
-  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "code"].includes(tag)
+  const safeTag = ["p", "h1", "h2", "h3", "h4", "span", "div", "code", "time"].includes(tag)
     ? tag
     : "p";
   const fontSize = (c.fontSize as number | null) || null;
@@ -2148,7 +2150,11 @@ function buttonToHtml(
   const c = block.config;
   const label = (translatedField(block, mode, lang, "label") as string) || "Button";
   // As button.njk: "Link to this product" inside a product context.
-  const href = buttonHref(c, productCtx, lang);
+  // The link can differ per language, as the site merges translations[lang].
+  // A reference (folio:page/3) shows as "#": links don't navigate here.
+  const href = canvasHref(
+    buttonHref(translatedConfig(block, mode, lang, ["href"]), productCtx, lang),
+  );
   const target = (c.target as string) || "_self";
   const variant = (c.variant as string) || "filled";
   const size = (c.size as string) || "md";
@@ -2237,10 +2243,16 @@ function buttonToHtml(
 
 // ── Image ─────────────────────────────────────────────────────────────────────
 
-function imageToHtml(block: RenderBlock): string {
-  const c = block.config;
+function imageToHtml(
+  block: RenderBlock,
+  activeLang: string,
+  mode: BuilderMode,
+): string {
+  // Alt text and link can differ per language, as on the site.
+  const c = translatedConfig(block, mode, activeLang, ["alt", "linkUrl"]);
   const src = (c.src as string) || "";
   const alt = escAttr((c.alt as string) || "");
+  const linkUrl = canvasHref((c.linkUrl as string) || "");
   const objectFit = (c.objectFit as string) || "cover";
   const borderRadius = (c.borderRadius as number) || 0;
   const width = (c.width as string) || "w-full";
@@ -2286,7 +2298,7 @@ function imageToHtml(block: RenderBlock): string {
     return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="block-placeholder ${escAttr(wrapCls.join(" "))}"><span class="wysiwyg-label">⬛ Image</span><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg><span>Select an image in the inspector</span></div>`;
   }
 
-  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span><img${imgIdAttr} src="${escAttr(src)}" alt="${alt}" class="${escAttr([...imgCls, customClassOf(c)].filter(Boolean).join(" "))}"${imgStyleAttr} /></div>`;
+  return `<div data-wysiwyg-id="${escAttr(block.id)}" data-wysiwyg-type="image" class="${escAttr(wrapCls.join(" "))}"${animStyle}${animData}><span class="wysiwyg-label">⬛ Image</span>${linkUrl ? `<a href="${escAttr(linkUrl)}">` : ""}<img${imgIdAttr} src="${escAttr(src)}" alt="${alt}"${intrinsicSizeAttrs(c)} class="${escAttr([...imgCls, customClassOf(c)].filter(Boolean).join(" "))}"${imgStyleAttr} />${linkUrl ? "</a>" : ""}</div>`;
 }
 
 // ── Rich text inline renderer ────────────────────────────────────────────────
@@ -2496,14 +2508,15 @@ function subnavTreeHtml(
         let head: string;
         if (!isLink) {
           head = expand
-            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
+            ? `<button type="button" class="folio-subnav-link folio-subnav-toggle folio-hover-link cursor-pointer bg-transparent p-0 text-left" style="color:${color};${ts}" aria-expanded="false" aria-controls="${escAttr(kidsId)}">${text}${mode === "dropdown" ? ` ${chevron}` : ""}</button>`
             : `<span class="folio-subnav-link" style="color:${color};${ts}">${text}</span>`;
         } else {
+          // As the site: a reference (folio:article/7) opens in the same tab.
           const ext =
-            l.type === "external"
+            l.type === "external" && !isLinkRef(l.url)
               ? ` target="_blank" rel="noopener noreferrer"`
               : "";
-          head = `<a class="folio-subnav-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;
+          head = `<a class="folio-subnav-link folio-hover-link" href="#"${ext} style="color:${color};${ts}">${text}</a>`;
           if (expand)
             head += `<button type="button" class="folio-subnav-toggle ml-1 cursor-pointer bg-transparent p-0" aria-label="${escAttr(raw)}" aria-expanded="false" aria-controls="${escAttr(kidsId)}" style="color:${color};">${chevron}</button>`;
         }
@@ -2608,7 +2621,7 @@ function navBlockHtml(
               const st = `color:${escAttr(linkColor)};text-decoration:none;${layout === "grid" ? "width:50%;" : ""}${escAttr(subnavTextStyle(c))}`;
               return (ch as any).type === "group"
                 ? `<span style="${st}">${escHtml(ch.label)}</span>`
-                : `<a href="#" style="${st}">${escHtml(ch.label)}</a>`;
+                : `<a href="#" class="folio-hover-link" style="${st}">${escHtml(ch.label)}</a>`;
             })
             .join("")
         : `<span style="color:#9ca3af;font-size:12px;">${parentKey ? "No children — select a parent link with dropdown children" : "No links configured"}</span>`;
@@ -2653,13 +2666,14 @@ function navBlockHtml(
       const socials = snap.socialLinks ?? [];
       const layout = (c.layout as string) ?? "horizontal";
       const linkColor = (c.link_color as string) || "var(--color-muted)";
+      const hoverColor = (c.hover_color as string) || "var(--color-text)";
       const showIcons = c.show_icons !== false;
       const flexDir = layout === "vertical" ? "column" : "row";
       const items = socials.length
         ? socials
             .map(
               (s) =>
-                `<a href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
+                `<a href="#" class="folio-hover-link" style="color:${escAttr(linkColor)};--folio-link-hover:${escAttr(hoverColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
                 ${showIcons ? socialIconSvg(s.platform) : ""}${escHtml(s.platform)}</a>`,
             )
             .join("")
@@ -2674,12 +2688,13 @@ function navBlockHtml(
       const platform = (c.platform as string) ?? "";
       const found = snap.socialLinks?.find((s) => s.platform === platform);
       const linkColor = (c.link_color as string) || "var(--color-muted)";
+      const hoverColor = (c.hover_color as string) || "var(--color-text)";
       const showIcon = c.show_icon !== false;
       const displayName =
         found?.platform ?? (platform || "— select a platform —");
       return `<div data-wysiwyg-id="${id}" data-wysiwyg-type="single-social-link" style="display:inline-block;padding:8px;">
         ${label}
-        <a${linkHooks(c)} href="#" style="color:${escAttr(linkColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
+        <a${linkHooks(c, "folio-hover-link")} href="#" style="color:${escAttr(linkColor)};--folio-link-hover:${escAttr(hoverColor)};text-decoration:none;display:flex;align-items:center;gap:4px;">
           ${showIcon ? socialIconSvg(displayName) : ""}${escHtml(displayName)}
         </a>
       </div>`;
@@ -2692,9 +2707,9 @@ function navBlockHtml(
 
 /** id/class attributes for the link a single nav item or social link renders
  *  (the site puts them on that element, not on a wrapper). */
-function linkHooks(c: Record<string, unknown>): string {
+function linkHooks(c: Record<string, unknown>, baseClass = ""): string {
   const id = typeof c.elementId === "string" ? c.elementId.trim() : "";
-  const cls = customClassOf(c);
+  const cls = [baseClass, customClassOf(c)].filter(Boolean).join(" ");
   return `${id ? ` id="${escAttr(id)}"` : ""}${cls ? ` class="${escAttr(cls)}"` : ""}`;
 }
 

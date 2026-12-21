@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/hero",
+  "x-label": "Hero",
+  "x-purpose": "A full-width banner section: a big centered headline, an optional subheadline and an optional call-to-action link, over an optional background image (darkened by a fixed 45% overlay, text turns white). A fixed-design template: layout, colors and sizes are not configurable. The headline falls back to the site name when empty. Its CTA renders only when cta_url is set. It is always a full-width section, even inside a Container.",
+  "x-use-when": [
+    "The opening banner of a home page or landing page with one headline, one sentence and one link",
+    "A quick start: it needs only text, no composition"
+  ],
+  "x-avoid-when": [
+    "Any custom hero layout (left-aligned text, two buttons, a card, a different overlay, a video or slideshow behind): compose it from a Container with backgroundImage + backgroundOverlay and Text/Button children instead",
+    "More than one call to action: use Button blocks",
+    "Mid-page call-to-action strips: use CTA band"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "hero-1766000100000-h1r2o",
+    "type": "hero",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "bg_image": "/uploads/3f2b8c1e-0a5d-4f7e-9a41-2c6d8e7b9f10.webp"
+    },
+    "translations": {
+      "en": {
+        "headline": "Slow travel, honest stories",
+        "subheadline": "Field notes from the road, every week.",
+        "cta_label": "Read the latest",
+        "cta_url": "/en/articles/"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "headline": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Main heading (an h1). Empty falls back to the site name. In a home, article or product tree the per-language value lives in translations[lang].headline; in a page tree it lives in config.headline."
+        },
+        "subheadline": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Sentence under the headline. Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].subheadline; in a page tree it lives in config.subheadline."
+        },
+        "cta_label": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Text of the call-to-action link. Empty falls back to \"Learn more\". In a home, article or product tree the per-language value lives in translations[lang].cta_label; in a page tree it lives in config.cta_label."
+        },
+        "cta_url": {
+          "type": "string",
+          "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$",
+          "default": "",
+          "x-translatable": true,
+          "description": "Target of the call-to-action link: a reference, a URL or a path such as /en/contact.html. Prefer a reference for the site's own content: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) links each language to its own translation (the default language's when it has none) and renders no link once the target is deleted; a file links by its /uploads/<filename> URL. Empty hides the whole CTA button; an unresolvable reference renders it as plain text. In section trees (home, header, footer) and article/product layouts, config.cta_url is the value every language shares and translations[lang].cta_url overrides it for one language; in a page tree it lives in config.cta_url."
+        },
+        "bg_image": {
+          "type": "string",
+          "default": "",
+          "description": "Background image URL, normally /uploads/<file>. Empty = no image (plain theme background, dark text). When set the image covers the section with a 45% black overlay and the text turns white."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

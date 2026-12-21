@@ -9,7 +9,8 @@ import { useRef, useState } from "react";
 import { BLOCK_LABELS } from "../blockShared";
 import { SavePatternForm } from "./SavePatternForm";
 import { ContainerInspector } from "./ContainerInspector";
-import { translatedField, usesTranslations } from "./blockText";
+import { sharedFieldView, translatedField, usesTranslations } from "./blockText";
+import type { SharedFields } from "./blockText";
 import { SlideshowInspector } from "./SlideshowInspector";
 import { TextInspector } from "./TextInspector";
 import { ImageInspector } from "./ImageInspector";
@@ -40,6 +41,10 @@ interface InspectorPanelProps {
   activeLang: string;
   onConfigChange: (id: string, key: string, value: unknown) => void;
   onTransChange: (id: string, key: string, value: string) => void;
+  /** Sets a link or alt text: shared value or per-language override. */
+  onSharedChange: (id: string, key: string, value: string) => void;
+  defaultLang: string;
+  langLabels: Record<string, string>;
   themeColors?: Record<string, string>;
   navSnapshot?: NavLink[];
   footerSnapshot?: NavLink[];
@@ -59,6 +64,9 @@ export function InspectorPanel({
   activeLang,
   onConfigChange,
   onTransChange,
+  onSharedChange,
+  defaultLang,
+  langLabels,
   themeColors,
   navSnapshot,
   footerSnapshot,
@@ -100,6 +108,13 @@ export function InspectorPanel({
     onConfigChange(block.id, key, value);
   const transChange = (key: string, value: string) =>
     onTransChange(block.id, key, value);
+  // Links and alt texts: shared by every language unless a language
+  // overrides them.
+  const shared: SharedFields = {
+    view: (key: string) =>
+      sharedFieldView(block as HomeBlock, mode, activeLang, defaultLang, key, langLabels),
+    onChange: (key: string, value: string) => onSharedChange(block.id, key, value),
+  };
 
   // Text content lives in translations (home/article) or config (page)
   const textContent =
@@ -159,7 +174,9 @@ export function InspectorPanel({
         {block.type === "image" && (
           <ImageInspector
             config={block.config}
+            activeLang={activeLang}
             onConfigChange={cfgChange}
+            shared={shared}
             themeColors={themeColors}
           />
         )}
@@ -172,6 +189,7 @@ export function InspectorPanel({
             activeLang={activeLang}
             onConfigChange={cfgChange}
             onTransChange={transChange}
+            shared={shared}
             themeColors={themeColors}
           />
         )}
@@ -330,6 +348,7 @@ export function InspectorPanel({
             activeLang={activeLang}
             onConfigChange={cfgChange}
             onTransChange={transChange}
+            shared={shared}
             themeColors={themeColors}
             navSnapshot={navSnapshot}
             footerSnapshot={footerSnapshot}

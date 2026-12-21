@@ -1,6 +1,6 @@
 // Slugs that would make two templates write the same output file, which fails
 // the whole Eleventy build. The backend rejects them on save
-// (backend/internal/api/handlers/reserved_slugs.go); the data files also drop
+// (backend/internal/services/reserved_slugs.go); the data files also drop
 // them so content saved before that check cannot break the site.
 
 // Built-in pages at /<lang>/<slug>/index.html.

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/ui_strings",
+  "title": "UI strings",
+  "description": "Built-in interface text per language (Settings → Translations): language code → string key → text. A missing key falls back to the English default.",
+  "type": "object",
+  "additionalProperties": {
+    "type": "object",
+    "additionalProperties": { "type": "string" }
+  }
+}

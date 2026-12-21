@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:setting/languages",
+  "title": "Languages",
+  "description": "The site languages (Settings → Languages). The one marked default is the primary locale; otherwise the first is. At least one is required.",
+  "type": "array",
+  "minItems": 1,
+  "items": {
+    "type": "object",
+    "required": ["code"],
+    "properties": {
+      "code": {
+        "type": "string",
+        "pattern": "^[a-z]{2,8}(-[a-zA-Z0-9]{1,8})*$",
+        "description": "Language code, e.g. en, fr, zh-TW. Used in URLs and as the translations key."
+      },
+      "label": { "type": "string", "description": "Name shown in the language switcher." },
+      "dir": {
+        "enum": ["ltr", "rtl", ""],
+        "description": "Text direction; empty means ltr."
+      },
+      "default": { "type": "boolean", "description": "True for the one default language." }
+    }
+  }
+}

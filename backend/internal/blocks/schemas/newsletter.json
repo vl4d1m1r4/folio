@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/newsletter",
+  "x-label": "Newsletter signup",
+  "x-purpose": "An email subscription form: optional headline and sentence, an email input and a submit button; subscribers are stored in the admin's newsletter list. It includes the spam protections (honeypot, Turnstile when enabled) and shows an inline success or error message. Outside a Container it is a centered section; inside one a centered block.",
+  "x-use-when": [
+    "A mailing-list signup on the home page, in an article footer or in the site footer"
+  ],
+  "x-avoid-when": [
+    "Sending a message to the site owner: use Contact form",
+    "Custom styling of the field and button: they follow the theme; only the texts are settings (use customClass and Custom Code CSS to restyle)"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "newsletter-1766000160000-n1w2s",
+    "type": "newsletter",
+    "visible": true,
+    "order": 0,
+    "config": {},
+    "translations": {
+      "en": {
+        "headline": "Stay in the loop",
+        "body": "Get the latest articles delivered to your inbox.",
+        "placeholder": "Your email address",
+        "button_label": "Subscribe",
+        "success_message": "You're subscribed, thank you!"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "headline": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading (h2). Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].headline; in a page tree it lives in config.headline."
+        },
+        "body": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Sentence under the heading, plain text. Empty hides it. In a home, article or product tree the per-language value lives in translations[lang].body; in a page tree it lives in config.body."
+        },
+        "placeholder": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Placeholder of the email field. Empty falls back to \"Your email address\". In a home, article or product tree the per-language value lives in translations[lang].placeholder; in a page tree it lives in config.placeholder."
+        },
+        "button_label": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Submit button text. Empty falls back to \"Subscribe\". In a home, article or product tree the per-language value lives in translations[lang].button_label; in a page tree it lives in config.button_label."
+        },
+        "success_message": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Message shown after a successful signup. Empty falls back to a built-in thank-you. In a home, article or product tree the per-language value lives in translations[lang].success_message; in a page tree it lives in config.success_message."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

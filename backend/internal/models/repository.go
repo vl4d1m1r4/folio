@@ -5,17 +5,49 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 )
 
+// DBTX is the query surface shared by *sql.DB and *sql.Tx, so repository
+// methods run the same inside or outside a transaction.
+type DBTX interface {
+	ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, q string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, q string, args ...any) *sql.Row
+}
+
 // Repository wraps *sql.DB and provides type-safe data-access methods.
+// A repository handed to an InTx callback is bound to that transaction.
 type Repository struct {
 	db *sql.DB
+	q  DBTX
+	tx bool
 }
 
 // NewRepository creates a new Repository.
 func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+	return &Repository{db: db, q: db}
+}
+
+// InTx runs fn in one transaction (immediate, via the DSN) and commits only
+// when fn returns nil. The repository passed to fn is bound to the
+// transaction. On a repository that is already transaction-bound it calls
+// fn(r) directly, so methods that open their own transaction join the outer
+// one.
+func (r *Repository) InTx(ctx context.Context, fn func(tx *Repository) error) error {
+	if r.tx {
+		return fn(r)
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(&Repository{db: r.db, q: tx, tx: true}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -69,7 +101,7 @@ func (r *Repository) getAdmin(ctx context.Context, where string, arg any) (*Admi
 	var createdAt string
 	var enabled int
 	var valid sql.NullString
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT `+adminUserColumns+` FROM admin_users WHERE `+where+` = ?`, arg,
 	).Scan(&u.ID, &u.Username, &u.PasswordHash, &createdAt, &u.TOTPSecret, &enabled, &u.TOTPLastStep, &valid)
 	if err == sql.ErrNoRows {
@@ -101,7 +133,7 @@ func cutoffStr(t time.Time) string {
 // which issued sessions are no longer valid (nil when never set).
 func (r *Repository) AdminSessionCutoff(ctx context.Context, username string) (bool, *time.Time, error) {
 	var valid sql.NullString
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT sessions_valid_after FROM admin_users WHERE username = ?`, username).Scan(&valid)
 	if err == sql.ErrNoRows {
 		return false, nil, nil
@@ -113,7 +145,7 @@ func (r *Repository) AdminSessionCutoff(ctx context.Context, username string) (b
 }
 
 func (r *Repository) UpdateAdminPassword(ctx context.Context, id int64, hash string, cutoff time.Time) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`UPDATE admin_users SET password_hash = ?, sessions_valid_after = ? WHERE id = ?`,
 		hash, cutoffStr(cutoff), id)
 	return err
@@ -121,12 +153,12 @@ func (r *Repository) UpdateAdminPassword(ctx context.Context, id int64, hash str
 
 // SetAdminTOTPPending stores a not-yet-confirmed secret; 2FA stays disabled.
 func (r *Repository) SetAdminTOTPPending(ctx context.Context, id int64, secret string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`UPDATE admin_users SET totp_secret = ?, totp_enabled = 0, totp_last_step = 0 WHERE id = ?`, secret, id)
 	return err
 }
 
-func insertRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64, hashes []string) error {
+func insertRecoveryCodes(ctx context.Context, tx DBTX, id int64, hashes []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_recovery_codes WHERE user_id = ?`, id); err != nil {
 		return err
 	}
@@ -144,59 +176,56 @@ func insertRecoveryCodes(ctx context.Context, tx *sql.Tx, id int64, hashes []str
 // recovery codes. False (nothing written) when 2FA is already on or the
 // pending secret is no longer the given one.
 func (r *Repository) EnableAdminTOTP(ctx context.Context, id int64, secret string, step int64, codeHashes []string, cutoff time.Time) (bool, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx,
-		`UPDATE admin_users SET totp_enabled = 1, totp_last_step = ?, sessions_valid_after = ?
-		 WHERE id = ? AND totp_enabled = 0 AND totp_secret = ? AND totp_secret != ''`,
-		step, cutoffStr(cutoff), id, secret)
-	if err != nil {
-		return false, err
-	}
-	if n, err := res.RowsAffected(); err != nil || n != 1 {
-		return false, err
-	}
-	if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	var result bool
+	err := r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		res, err := tx.ExecContext(ctx,
+			`UPDATE admin_users SET totp_enabled = 1, totp_last_step = ?, sessions_valid_after = ?
+			 WHERE id = ? AND totp_enabled = 0 AND totp_secret = ? AND totp_secret != ''`,
+			step, cutoffStr(cutoff), id, secret)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return err
+		}
+		if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
+			return err
+		}
+		result = true
+		return nil
+	})
+	return result, err
 }
 
 func (r *Repository) DisableAdminTOTP(ctx context.Context, id int64, cutoff time.Time) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE admin_users SET totp_secret = '', totp_enabled = 0, totp_last_step = 0, sessions_valid_after = ? WHERE id = ?`,
-		cutoffStr(cutoff), id); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM admin_recovery_codes WHERE user_id = ?`, id); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE admin_users SET totp_secret = '', totp_enabled = 0, totp_last_step = 0, sessions_valid_after = ? WHERE id = ?`,
+			cutoffStr(cutoff), id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM admin_recovery_codes WHERE user_id = ?`, id); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 func (r *Repository) ReplaceRecoveryCodes(ctx context.Context, id int64, codeHashes []string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if err := insertRecoveryCodes(ctx, tx, id, codeHashes); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // AdvanceTOTPStep atomically records step; false means it was already used or older.
 func (r *Repository) AdvanceTOTPStep(ctx context.Context, id int64, step int64) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`UPDATE admin_users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?`, step, id, step)
 	if err != nil {
 		return false, err
@@ -207,7 +236,7 @@ func (r *Repository) AdvanceTOTPStep(ctx context.Context, id int64, step int64) 
 
 // UseRecoveryCode consumes an unused code; false when unknown or already used.
 func (r *Repository) UseRecoveryCode(ctx context.Context, id int64, codeHash string) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`UPDATE admin_recovery_codes SET used_at = ? WHERE id = (
 			SELECT id FROM admin_recovery_codes WHERE user_id = ? AND code_hash = ? AND used_at IS NULL LIMIT 1)`,
 		time.Now().UTC().Format(sqliteDatetimeLayout), id, codeHash)
@@ -220,7 +249,7 @@ func (r *Repository) UseRecoveryCode(ctx context.Context, id int64, codeHash str
 
 func (r *Repository) CountRecoveryCodes(ctx context.Context, id int64) (int, error) {
 	var n int
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM admin_recovery_codes WHERE user_id = ? AND used_at IS NULL`, id).Scan(&n)
 	return n, err
 }
@@ -245,7 +274,7 @@ func (r *Repository) loadTranslations(ctx context.Context, ids []int64) (map[int
 		ph = append(ph, '?')
 	}
 
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT article_id, lang_code, slug, title, excerpt, body, tag, meta_title, meta_description
 		 FROM article_translations WHERE article_id IN (`+string(ph)+`)
 		 ORDER BY article_id, lang_code`,
@@ -296,11 +325,11 @@ const articleCols = `id, is_featured, cover_image_path, published_at, created_at
 // ListAllArticles returns all articles (including drafts) with all translations.
 func (r *Repository) ListAllArticles(ctx context.Context, limit, offset int) ([]Article, int, error) {
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM articles`).Scan(&total); err != nil {
+	if err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM articles`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT `+articleCols+` FROM articles ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
 	)
@@ -350,7 +379,7 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	}
 
 	var total int
-	if err := r.db.QueryRowContext(ctx,
+	if err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM articles a
 		 JOIN article_translations t ON t.article_id = a.id `+where,
 		args...,
@@ -359,7 +388,7 @@ func (r *Repository) ListPublishedArticles(ctx context.Context, langCode, tag st
 	}
 
 	queryArgs := append(args, limit, offset)
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at, a.content_updated_at,
 		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
 		       `+coverImageCols+`
@@ -416,7 +445,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 	var publishedAt, contentUpdatedAt sql.NullString
 	var createdAt, updatedAt string
 
-	err := r.db.QueryRowContext(ctx, `
+	err := r.q.QueryRowContext(ctx, `
 		SELECT a.id, a.is_featured, a.cover_image_path, a.published_at, a.created_at, a.updated_at, a.content_updated_at,
 		       t.lang_code, t.slug, t.title, t.excerpt, t.body, t.tag, t.meta_title, t.meta_description,
 		       `+coverImageCols+`
@@ -448,7 +477,7 @@ func (r *Repository) GetPublishedArticleBySlug(ctx context.Context, slug, langCo
 
 // GetArticleByID loads an article with all its translations (admin use).
 func (r *Repository) GetArticleByID(ctx context.Context, id int64) (*Article, error) {
-	row := r.db.QueryRowContext(ctx,
+	row := r.q.QueryRowContext(ctx,
 		`SELECT `+articleCols+` FROM articles WHERE id = ?`, id)
 	a, err := scanArticleRow(row)
 	if err == sql.ErrNoRows {
@@ -471,7 +500,7 @@ func (r *Repository) GetArticleByID(ctx context.Context, id int64) (*Article, er
 
 // CreateArticle inserts a new article and its translations.
 func (r *Repository) CreateArticle(ctx context.Context, a Article) (int64, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`INSERT INTO articles (is_featured, cover_image_path, published_at)
 		 VALUES (?, ?, ?)`,
 		boolToInt(a.IsFeatured), a.CoverImagePath, timePtrToStr(a.PublishedAt),
@@ -485,7 +514,7 @@ func (r *Repository) CreateArticle(ctx context.Context, a Article) (int64, error
 	}
 
 	for _, t := range a.Translations {
-		if _, err := r.db.ExecContext(ctx, `
+		if _, err := r.q.ExecContext(ctx, `
 			INSERT INTO article_translations
 				(article_id, lang_code, slug, title, excerpt, body, tag, meta_title, meta_description)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -550,7 +579,7 @@ func (r *Repository) UpdateArticle(ctx context.Context, a Article, knownUpdatedA
 	now := time.Now()
 	expr := contentUpdatedExpr(isLive(old.PublishedAt, now), isLive(a.PublishedAt, now), contentChanged(old, a))
 
-	res, err := r.db.ExecContext(ctx, `
+	res, err := r.q.ExecContext(ctx, `
 		UPDATE articles
 		SET is_featured=?, cover_image_path=?, published_at=?, updated_at=CURRENT_TIMESTAMP,
 		    content_updated_at=`+expr+`
@@ -569,7 +598,7 @@ func (r *Repository) UpdateArticle(ctx context.Context, a Article, knownUpdatedA
 	}
 
 	for _, t := range a.Translations {
-		if _, err := r.db.ExecContext(ctx, `
+		if _, err := r.q.ExecContext(ctx, `
 			INSERT INTO article_translations
 				(article_id, lang_code, slug, title, excerpt, body, tag, meta_title, meta_description)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -598,7 +627,7 @@ func (r *Repository) SetArticlePublishedAt(ctx context.Context, id int64, publis
 	}
 	now := time.Now()
 	expr := contentUpdatedExpr(isLive(old.PublishedAt, now), isLive(publishedAt, now), false)
-	res, err := r.db.ExecContext(ctx, `
+	res, err := r.q.ExecContext(ctx, `
 		UPDATE articles
 		SET published_at=?, updated_at=CURRENT_TIMESTAMP, content_updated_at=`+expr+`
 		WHERE id=? AND updated_at=?`,
@@ -621,7 +650,7 @@ func (r *Repository) SetArticlePublishedAt(ctx context.Context, id int64, publis
 // Both bounds use the SQLite datetime layout (UTC).
 func (r *Repository) CountArticlesPublishedBetween(ctx context.Context, after, upTo string) (int, error) {
 	var n int
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM articles WHERE published_at > ? AND published_at <= ?`,
 		after, upTo,
 	).Scan(&n)
@@ -630,7 +659,7 @@ func (r *Repository) CountArticlesPublishedBetween(ctx context.Context, after, u
 
 // GetSchedulerState reads a background-job value; ok is false when unset.
 func (r *Repository) GetSchedulerState(ctx context.Context, key string) (value string, ok bool, err error) {
-	err = r.db.QueryRowContext(ctx, `SELECT value FROM scheduler_state WHERE key = ?`, key).Scan(&value)
+	err = r.q.QueryRowContext(ctx, `SELECT value FROM scheduler_state WHERE key = ?`, key).Scan(&value)
 	if err == sql.ErrNoRows {
 		return "", false, nil
 	}
@@ -642,7 +671,7 @@ func (r *Repository) GetSchedulerState(ctx context.Context, key string) (value s
 
 // SetSchedulerState upserts a background-job value.
 func (r *Repository) SetSchedulerState(ctx context.Context, key, value string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO scheduler_state (key, value) VALUES (?, ?)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
 		key, value)
@@ -652,7 +681,7 @@ func (r *Repository) SetSchedulerState(ctx context.Context, key, value string) e
 // SlugConflictExists returns true if any translation (excluding the given articleID) uses the slug.
 func (r *Repository) SlugConflictExists(ctx context.Context, slug, langCode string, excludeArticleID int64) (bool, error) {
 	var count int
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM article_translations WHERE slug = ? AND lang_code = ? AND article_id != ?`,
 		slug, langCode, excludeArticleID,
 	).Scan(&count)
@@ -661,14 +690,47 @@ func (r *Repository) SlugConflictExists(ctx context.Context, slug, langCode stri
 
 // DeleteArticle deletes an article; CASCADE removes its translations.
 func (r *Repository) DeleteArticle(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM articles WHERE id = ?`, id)
+	_, err := r.q.ExecContext(ctx, `DELETE FROM articles WHERE id = ?`, id)
 	return err
+}
+
+// RestoreArticle puts an article back to a snapshot: the row is re-inserted
+// under a.ID when it was deleted (or updated in place, keeping created_at)
+// and its translations are replaced by a's. updated_at becomes now;
+// content_updated_at is kept, or NULL for a re-inserted row.
+func (r *Repository) RestoreArticle(ctx context.Context, a Article) error {
+	return r.InTx(ctx, func(tx *Repository) error {
+		if _, err := tx.q.ExecContext(ctx, `
+			INSERT INTO articles (id, is_featured, cover_image_path, published_at)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				is_featured=excluded.is_featured, cover_image_path=excluded.cover_image_path,
+				published_at=excluded.published_at, updated_at=CURRENT_TIMESTAMP`,
+			a.ID, boolToInt(a.IsFeatured), a.CoverImagePath, timePtrToStr(a.PublishedAt),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM article_translations WHERE article_id = ?`, a.ID); err != nil {
+			return err
+		}
+		for _, t := range a.Translations {
+			if _, err := tx.q.ExecContext(ctx, `
+				INSERT INTO article_translations
+					(article_id, lang_code, slug, title, excerpt, body, tag, meta_title, meta_description)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				a.ID, t.LangCode, t.Slug, t.Title, t.Excerpt, t.Body, t.Tag, t.MetaTitle, t.MetaDescription,
+			); err != nil {
+				return fmt.Errorf("restore translation %s: %w", t.LangCode, err)
+			}
+		}
+		return nil
+	})
 }
 
 // ── ContactSubmissions ────────────────────────────────────────────────────────
 
 func (r *Repository) CreateContactSubmission(ctx context.Context, cs ContactSubmission) (int64, error) {
-	res, err := r.db.ExecContext(ctx, `
+	res, err := r.q.ExecContext(ctx, `
 		INSERT INTO contact_submissions
 			(first_name, last_name, company, email, phone, message, privacy_agreed, ip_hash)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -683,11 +745,11 @@ func (r *Repository) CreateContactSubmission(ctx context.Context, cs ContactSubm
 
 func (r *Repository) ListContactSubmissions(ctx context.Context, limit, offset int) ([]ContactSubmission, int, error) {
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM contact_submissions`).Scan(&total); err != nil {
+	if err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM contact_submissions`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT id, first_name, last_name, company, email, phone, message, privacy_agreed, ip_hash, created_at
 		FROM contact_submissions ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
@@ -715,10 +777,21 @@ func (r *Repository) ListContactSubmissions(ctx context.Context, limit, offset i
 	return result, total, rows.Err()
 }
 
+// DeleteContactSubmission deletes a contact form submission; found is
+// false when there was none with that id.
+func (r *Repository) DeleteContactSubmission(ctx context.Context, id int64) (found bool, err error) {
+	res, err := r.q.ExecContext(ctx, `DELETE FROM contact_submissions WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // ── Newsletter ────────────────────────────────────────────────────────────────
 
 func (r *Repository) CreateNewsletterSubscriber(ctx context.Context, email, ipHash string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`INSERT OR IGNORE INTO newsletter_subscribers (email, ip_hash) VALUES (?, ?)`,
 		email, ipHash,
 	)
@@ -727,11 +800,11 @@ func (r *Repository) CreateNewsletterSubscriber(ctx context.Context, email, ipHa
 
 func (r *Repository) ListNewsletterSubscribers(ctx context.Context, limit, offset int) ([]NewsletterSubscriber, int, error) {
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM newsletter_subscribers`).Scan(&total); err != nil {
+	if err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM newsletter_subscribers`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT id, email, ip_hash, subscribed_at, unsubscribed_at
 		FROM newsletter_subscribers ORDER BY subscribed_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
@@ -757,7 +830,7 @@ func (r *Repository) ListNewsletterSubscribers(ctx context.Context, limit, offse
 }
 
 func (r *Repository) UnsubscribeByEmail(ctx context.Context, email string) (bool, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`UPDATE newsletter_subscribers SET unsubscribed_at = CURRENT_TIMESTAMP WHERE email = ?`, email)
 	if err != nil {
 		return false, err
@@ -769,10 +842,11 @@ func (r *Repository) UnsubscribeByEmail(ctx context.Context, email string) (bool
 // ── Media ─────────────────────────────────────────────────────────────────────
 
 func (r *Repository) CreateMediaFile(ctx context.Context, m MediaFile) (int64, error) {
-	res, err := r.db.ExecContext(ctx,
-		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+	res, err := r.q.ExecContext(ctx,
+		`INSERT INTO media_files (filename, original_name, mime_type, size_bytes, width, height, thumb_filename, og_filename, source_key)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		m.Filename, m.OriginalName, m.MimeType, m.SizeBytes, m.Width, m.Height, m.ThumbFilename, m.OGFilename,
+		nullIfEmpty(m.SourceKey),
 	)
 	if err != nil {
 		return 0, err
@@ -782,11 +856,11 @@ func (r *Repository) CreateMediaFile(ctx context.Context, m MediaFile) (int64, e
 
 func (r *Repository) ListMediaFiles(ctx context.Context, limit, offset int) ([]MediaFile, int, error) {
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files`).Scan(&total); err != nil {
+	if err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM media_files`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT `+mediaCols+`
 		FROM media_files ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
@@ -800,7 +874,7 @@ func (r *Repository) ListMediaFiles(ctx context.Context, limit, offset int) ([]M
 
 // ListAllMediaFiles returns every media row ordered by id (used by the backfill).
 func (r *Repository) ListAllMediaFiles(ctx context.Context) ([]MediaFile, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT `+mediaCols+` FROM media_files ORDER BY id`)
+	rows, err := r.q.QueryContext(ctx, `SELECT `+mediaCols+` FROM media_files ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -809,14 +883,14 @@ func (r *Repository) ListAllMediaFiles(ctx context.Context) ([]MediaFile, error)
 
 // UpdateMediaVariants records the dimensions and generated variant filenames of a media row.
 func (r *Repository) UpdateMediaVariants(ctx context.Context, id int64, width, height int, thumb, og string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`UPDATE media_files SET width = ?, height = ?, thumb_filename = ?, og_filename = ? WHERE id = ?`,
 		width, height, thumb, og, id,
 	)
 	return err
 }
 
-const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename`
+const mediaCols = `id, filename, original_name, mime_type, size_bytes, uploaded_at, width, height, thumb_filename, og_filename, COALESCE(source_key, '')`
 
 type rowScanner interface{ Scan(dest ...any) error }
 
@@ -824,7 +898,7 @@ func scanMediaRow(row rowScanner) (MediaFile, error) {
 	var mf MediaFile
 	var ua string
 	err := row.Scan(&mf.ID, &mf.Filename, &mf.OriginalName, &mf.MimeType, &mf.SizeBytes, &ua,
-		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename)
+		&mf.Width, &mf.Height, &mf.ThumbFilename, &mf.OGFilename, &mf.SourceKey)
 	if err != nil {
 		return mf, err
 	}
@@ -846,7 +920,7 @@ func scanMediaRows(rows *sql.Rows) ([]MediaFile, error) {
 }
 
 func (r *Repository) GetMediaFile(ctx context.Context, id int64) (*MediaFile, error) {
-	mf, err := scanMediaRow(r.db.QueryRowContext(ctx,
+	mf, err := scanMediaRow(r.q.QueryRowContext(ctx,
 		`SELECT `+mediaCols+` FROM media_files WHERE id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -858,8 +932,79 @@ func (r *Repository) GetMediaFile(ctx context.Context, id int64) (*MediaFile, er
 }
 
 func (r *Repository) DeleteMediaFile(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM media_files WHERE id = ?`, id)
+	_, err := r.q.ExecContext(ctx, `DELETE FROM media_files WHERE id = ?`, id)
 	return err
+}
+
+// FindMediaBySource returns the upload recorded under source key key, or nil.
+func (r *Repository) FindMediaBySource(ctx context.Context, key string) (*MediaFile, error) {
+	mf, err := scanMediaRow(r.q.QueryRowContext(ctx,
+		`SELECT `+mediaCols+` FROM media_files WHERE source_key = ?`, key))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &mf, nil
+}
+
+// SearchMediaFiles lists the media whose original or stored file name contains query
+// (case-insensitive for ASCII), newest first, with the total match count.
+func (r *Repository) SearchMediaFiles(ctx context.Context, query string, limit, offset int) ([]MediaFile, int, error) {
+	pattern := "%" + likeEscaper.Replace(query) + "%"
+	var total int
+	if err := r.q.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM media_files WHERE original_name LIKE ? ESCAPE '\' OR filename LIKE ? ESCAPE '\'`, pattern, pattern).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.q.QueryContext(ctx, `
+		SELECT `+mediaCols+`
+		FROM media_files WHERE original_name LIKE ? ESCAPE '\' OR filename LIKE ? ESCAPE '\'
+		ORDER BY uploaded_at DESC LIMIT ? OFFSET ?`,
+		pattern, pattern, limit, offset,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	result, err := scanMediaRows(rows)
+	return result, total, err
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// mediaReferenceColumns are the text columns the site renders that can name
+// an upload, as "table.column".
+var mediaReferenceColumns = []string{
+	"site_settings.value",
+	"page_translations.sections",
+	"page_translations.body",
+	"article_translations.body",
+	"articles.cover_image_path",
+	"product_images.path",
+	"product_translations.description",
+	"product_translations.excerpt",
+	"staff.image",
+	"staff_translations.description",
+}
+
+// MediaReferenced reports whether any rendered content mentions filename
+// (settings, pages, articles, products, staff). Upload names are UUIDs, so
+// a substring match does not confuse files.
+func (r *Repository) MediaReferenced(ctx context.Context, filename string) (bool, error) {
+	if filename == "" {
+		return false, nil
+	}
+	parts := make([]string, 0, len(mediaReferenceColumns))
+	args := make([]any, 0, len(mediaReferenceColumns))
+	for _, tc := range mediaReferenceColumns {
+		table, col, _ := strings.Cut(tc, ".")
+		parts = append(parts, `EXISTS (SELECT 1 FROM `+table+` WHERE instr(`+col+`, ?) > 0)`)
+		args = append(args, filename)
+	}
+	var found bool
+	err := r.q.QueryRowContext(ctx, `SELECT `+strings.Join(parts, " OR "), args...).Scan(&found)
+	return found, err
 }
 
 // ── Site Settings ─────────────────────────────────────────────────────────────
@@ -867,7 +1012,7 @@ func (r *Repository) DeleteMediaFile(ctx context.Context, id int64) error {
 // GetSetting fetches a single setting value by key. Returns "" if not found.
 func (r *Repository) GetSetting(ctx context.Context, key string) (string, error) {
 	var value string
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT value FROM site_settings WHERE key = ?`, key,
 	).Scan(&value)
 	if err == sql.ErrNoRows {
@@ -876,9 +1021,30 @@ func (r *Repository) GetSetting(ctx context.Context, key string) (string, error)
 	return value, err
 }
 
+// GetSettingRow returns a setting's value and updated_at stamp; ok is false
+// when the key does not exist.
+func (r *Repository) GetSettingRow(ctx context.Context, key string) (value, updatedAt string, ok bool, err error) {
+	err = r.q.QueryRowContext(ctx,
+		`SELECT value, updated_at FROM site_settings WHERE key = ?`, key,
+	).Scan(&value, &updatedAt)
+	if err == sql.ErrNoRows {
+		return "", "", false, nil
+	}
+	if err != nil {
+		return "", "", false, err
+	}
+	return value, updatedAt, true, nil
+}
+
+// DeleteSetting removes a setting row; a missing key is not an error.
+func (r *Repository) DeleteSetting(ctx context.Context, key string) error {
+	_, err := r.q.ExecContext(ctx, `DELETE FROM site_settings WHERE key = ?`, key)
+	return err
+}
+
 // SetSetting upserts a single setting row.
 func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO site_settings (key, value, updated_at)
 		 VALUES (?, ?, CURRENT_TIMESTAMP)
 		 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`,
@@ -887,56 +1053,69 @@ func (r *Repository) SetSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
-// blockPatternsKey holds the editor's saved block patterns. They are editor
-// data, saved mid-edit, so they must not make a builder's save stale.
-const blockPatternsKey = "block_patterns"
+// settingsStampExcluded are the settings keys that don't count towards the
+// global settings stamp: block_patterns is editor data saved mid-edit, and
+// agent_retention_days is set from Settings → Agents. Neither may make a
+// builder's or the settings page's save stale.
+var settingsStampExcluded = []string{"block_patterns", "agent_retention_days"}
 
-// GetSettingsMaxUpdatedAt returns MAX(updated_at) across all site_settings rows
-// (except block_patterns) as a datetime string ("2006-01-02 15:04:05"). Returns "" if the table is empty.
+// settingsMaxUpdatedAtQuery reads the global settings stamp; its arguments
+// are settingsStampExcluded.
+var settingsMaxUpdatedAtQuery = `SELECT MAX(updated_at) FROM site_settings WHERE key NOT IN (?` +
+	strings.Repeat(", ?", len(settingsStampExcluded)-1) + `)`
+
+func settingsStampArgs() []any {
+	args := make([]any, len(settingsStampExcluded))
+	for i, k := range settingsStampExcluded {
+		args[i] = k
+	}
+	return args
+}
+
+// GetSettingsMaxUpdatedAt returns MAX(updated_at) across the site_settings rows
+// (except settingsStampExcluded) as a datetime string ("2006-01-02 15:04:05"). Returns "" if there are none.
 func (r *Repository) GetSettingsMaxUpdatedAt(ctx context.Context) (string, error) {
 	var ns sql.NullString
-	err := r.db.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns)
+	err := r.q.QueryRowContext(ctx, settingsMaxUpdatedAtQuery, settingsStampArgs()...).Scan(&ns)
 	if err != nil {
 		return "", err
 	}
 	return ns.String, nil
 }
 
-// SetSettingIfFresh upserts a settings key only when MAX(updated_at) in site_settings
-// equals knownUpdatedAt, or when knownUpdatedAt is "" (first-ever write for any key).
+// SetSettingIfFresh upserts a settings key only when the global settings stamp
+// (see GetSettingsMaxUpdatedAt) equals knownUpdatedAt, or when knownUpdatedAt is "" (first-ever write for any key).
 // Returns ErrStaleWrite when the check fails.
 func (r *Repository) SetSettingIfFresh(ctx context.Context, key, value, knownUpdatedAt string) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
 
-	if knownUpdatedAt != "" {
-		var ns sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT MAX(updated_at) FROM site_settings WHERE key <> ?`, blockPatternsKey).Scan(&ns); err != nil {
+		if knownUpdatedAt != "" {
+			var ns sql.NullString
+			if err := tx.QueryRowContext(ctx, settingsMaxUpdatedAtQuery, settingsStampArgs()...).Scan(&ns); err != nil {
+				return err
+			}
+			if ns.String != knownUpdatedAt {
+				return ErrStaleWrite
+			}
+		}
+
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO site_settings (key, value, updated_at)
+			 VALUES (?, ?, CURRENT_TIMESTAMP)
+			 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`,
+			key, value,
+		); err != nil {
 			return err
 		}
-		if ns.String != knownUpdatedAt {
-			return ErrStaleWrite
-		}
-	}
 
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO site_settings (key, value, updated_at)
-		 VALUES (?, ?, CURRENT_TIMESTAMP)
-		 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=CURRENT_TIMESTAMP`,
-		key, value,
-	); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+		return nil
+	})
 }
 
 // GetAllSettings returns every settings row as a map[key]value.
 func (r *Repository) GetAllSettings(ctx context.Context) (map[string]string, error) {
-	rows, err := r.db.QueryContext(ctx, `SELECT key, value FROM site_settings`)
+	rows, err := r.q.QueryContext(ctx, `SELECT key, value FROM site_settings`)
 	if err != nil {
 		return nil, err
 	}
@@ -982,7 +1161,7 @@ func (r *Repository) loadPageTranslations(ctx context.Context, ids []int64) (map
 		}
 		ph = append(ph, '?')
 	}
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT page_id, lang_code, slug, title, body, sections, meta_title, meta_description
 		 FROM page_translations WHERE page_id IN (`+string(ph)+`)
 		 ORDER BY page_id, lang_code`,
@@ -1011,10 +1190,10 @@ func (r *Repository) loadPageTranslations(ctx context.Context, ids []int64) (map
 // ListAllPages returns all pages with translations (admin use).
 func (r *Repository) ListAllPages(ctx context.Context, limit, offset int) ([]Page, int, error) {
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pages`).Scan(&total); err != nil {
+	if err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM pages`).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.QueryContext(ctx,
+	rows, err := r.q.QueryContext(ctx,
 		`SELECT `+pageCols+` FROM pages ORDER BY created_at DESC LIMIT ? OFFSET ?`,
 		limit, offset,
 	)
@@ -1051,7 +1230,7 @@ func (r *Repository) ListAllPages(ctx context.Context, limit, offset int) ([]Pag
 
 // ListPublishedPages returns published pages for a given language.
 func (r *Repository) ListPublishedPages(ctx context.Context, langCode string) ([]PublicPage, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.q.QueryContext(ctx, `
 		SELECT p.id, p.is_published, p.created_at, p.updated_at,
 		       t.lang_code, t.slug, t.title, t.body, t.sections, t.meta_title, t.meta_description
 		FROM pages p
@@ -1095,7 +1274,7 @@ func (r *Repository) GetPublishedPageBySlug(ctx context.Context, slug, langCode 
 	var isPublished int
 	var ca, ua string
 	var sectionsStr string
-	err := r.db.QueryRowContext(ctx, `
+	err := r.q.QueryRowContext(ctx, `
 		SELECT p.id, p.is_published, p.created_at, p.updated_at,
 		       t.lang_code, t.slug, t.title, t.body, t.sections, t.meta_title, t.meta_description
 		FROM pages p
@@ -1122,7 +1301,7 @@ func (r *Repository) GetPublishedPageBySlug(ctx context.Context, slug, langCode 
 
 // GetPageByID returns a page with all translations (admin use).
 func (r *Repository) GetPageByID(ctx context.Context, id int64) (*Page, error) {
-	row := r.db.QueryRowContext(ctx, `SELECT `+pageCols+` FROM pages WHERE id = ?`, id)
+	row := r.q.QueryRowContext(ctx, `SELECT `+pageCols+` FROM pages WHERE id = ?`, id)
 	p, err := scanPageRow(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -1143,7 +1322,7 @@ func (r *Repository) GetPageByID(ctx context.Context, id int64) (*Page, error) {
 
 // CreatePage inserts a new page and its translations.
 func (r *Repository) CreatePage(ctx context.Context, p Page) (int64, error) {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`INSERT INTO pages (is_published) VALUES (?)`, boolToInt(p.IsPublished))
 	if err != nil {
 		return 0, err
@@ -1157,7 +1336,7 @@ func (r *Repository) CreatePage(ctx context.Context, p Page) (int64, error) {
 		if t.Slug == "" {
 			continue
 		}
-		if _, err := r.db.ExecContext(ctx, `
+		if _, err := r.q.ExecContext(ctx, `
 			INSERT INTO page_translations (page_id, lang_code, slug, title, body, sections, meta_title, meta_description)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, t.LangCode, t.Slug, t.Title, t.Body, sectionsJSON(t.Sections), t.MetaTitle, t.MetaDescription,
@@ -1170,7 +1349,7 @@ func (r *Repository) CreatePage(ctx context.Context, p Page) (int64, error) {
 
 // UpdatePage updates shared fields and upserts translations.
 func (r *Repository) UpdatePage(ctx context.Context, p Page, knownUpdatedAt string) error {
-	res, err := r.db.ExecContext(ctx,
+	res, err := r.q.ExecContext(ctx,
 		`UPDATE pages SET is_published=?, updated_at=CURRENT_TIMESTAMP WHERE id=? AND updated_at=?`,
 		boolToInt(p.IsPublished), p.ID, knownUpdatedAt,
 	)
@@ -1189,7 +1368,7 @@ func (r *Repository) UpdatePage(ctx context.Context, p Page, knownUpdatedAt stri
 		if t.Slug == "" {
 			continue
 		}
-		if _, err := r.db.ExecContext(ctx, `
+		if _, err := r.q.ExecContext(ctx, `
 			INSERT INTO page_translations (page_id, lang_code, slug, title, body, sections, meta_title, meta_description)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(page_id, lang_code) DO UPDATE SET
@@ -1206,14 +1385,43 @@ func (r *Repository) UpdatePage(ctx context.Context, p Page, knownUpdatedAt stri
 
 // DeletePage deletes a page; CASCADE removes its translations.
 func (r *Repository) DeletePage(ctx context.Context, id int64) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, id)
+	_, err := r.q.ExecContext(ctx, `DELETE FROM pages WHERE id = ?`, id)
 	return err
+}
+
+// RestorePage puts a page back to a snapshot: the row is re-inserted under
+// p.ID when it was deleted (or updated in place, keeping created_at) and its
+// translations are replaced by p's. updated_at becomes now.
+func (r *Repository) RestorePage(ctx context.Context, p Page) error {
+	return r.InTx(ctx, func(tx *Repository) error {
+		if _, err := tx.q.ExecContext(ctx, `
+			INSERT INTO pages (id, is_published) VALUES (?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				is_published=excluded.is_published, updated_at=CURRENT_TIMESTAMP`,
+			p.ID, boolToInt(p.IsPublished),
+		); err != nil {
+			return err
+		}
+		if _, err := tx.q.ExecContext(ctx, `DELETE FROM page_translations WHERE page_id = ?`, p.ID); err != nil {
+			return err
+		}
+		for _, t := range p.Translations {
+			if _, err := tx.q.ExecContext(ctx, `
+				INSERT INTO page_translations (page_id, lang_code, slug, title, body, sections, meta_title, meta_description)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+				p.ID, t.LangCode, t.Slug, t.Title, t.Body, sectionsJSON(t.Sections), t.MetaTitle, t.MetaDescription,
+			); err != nil {
+				return fmt.Errorf("restore page translation %s: %w", t.LangCode, err)
+			}
+		}
+		return nil
+	})
 }
 
 // PageSlugConflictExists returns true if a different page already uses the slug.
 func (r *Repository) PageSlugConflictExists(ctx context.Context, slug, langCode string, excludePageID int64) (bool, error) {
 	var count int
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM page_translations WHERE slug = ? AND lang_code = ? AND page_id != ?`,
 		slug, langCode, excludePageID,
 	).Scan(&count)
@@ -1225,40 +1433,53 @@ func (r *Repository) PageSlugConflictExists(ctx context.Context, slug, langCode 
 // CommerceEventSeen reports whether a commerce event was fully handled.
 func (r *Repository) CommerceEventSeen(ctx context.Context, id string) (bool, error) {
 	var n int
-	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commerce_events WHERE id = ?`, id).Scan(&n)
+	err := r.q.QueryRowContext(ctx, `SELECT COUNT(*) FROM commerce_events WHERE id = ?`, id).Scan(&n)
 	return n > 0, err
 }
 
 // RecordCommerceEvent marks a commerce event as handled and drops its
 // per-email records, in one transaction.
 func (r *Repository) RecordCommerceEvent(ctx context.Context, id, typ string, at time.Time) error {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO commerce_events (id, type, received_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`,
-		id, typ, at.UTC().Format(time.RFC3339)); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM commerce_event_emails WHERE event_id = ?`, id); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return r.InTx(ctx, func(t *Repository) error {
+		tx := t.q
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO commerce_events (id, type, received_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+			id, typ, at.UTC().Format(time.RFC3339)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM commerce_event_emails WHERE event_id = ?`, id); err != nil {
+			return err
+		}
+		return nil
+	})
 }
 
 // CommerceEventEmailSent reports whether the email kind was sent for the event.
 func (r *Repository) CommerceEventEmailSent(ctx context.Context, eventID, kind string) (bool, error) {
 	var n int
-	err := r.db.QueryRowContext(ctx,
+	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM commerce_event_emails WHERE event_id = ? AND kind = ?`, eventID, kind).Scan(&n)
 	return n > 0, err
 }
 
 // MarkCommerceEventEmailSent records that the email kind was sent for the event.
 func (r *Repository) MarkCommerceEventEmailSent(ctx context.Context, eventID, kind string) error {
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO commerce_event_emails (event_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING`, eventID, kind)
 	return err
+}
+
+// LinkTargetExists reports whether the page, article or product (kind) with
+// id exists, published or not. Used to check link references.
+func (r *Repository) LinkTargetExists(ctx context.Context, kind string, id int64) (bool, error) {
+	table := map[string]string{"page": "pages", "article": "articles", "product": "products"}[kind]
+	if table == "" {
+		return false, nil
+	}
+	var one int
+	err := r.q.QueryRowContext(ctx, `SELECT 1 FROM `+table+` WHERE id = ?`, id).Scan(&one)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	return err == nil, err
 }

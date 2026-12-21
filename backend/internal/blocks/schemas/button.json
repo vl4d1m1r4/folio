@@ -1,0 +1,193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/button",
+  "x-label": "Button",
+  "x-purpose": "A link styled as a button (filled, outline or ghost) with a label, target, size and colors. elementId and customClass land on the <a> element itself, the alignment, spacing and animation on a wrapper div. With linkToProduct it links to the current product's page.",
+  "x-use-when": [
+    "Calls to action and any styled link: \"Contact us\", \"Read more\", \"Shop now\"",
+    "Cards in a product grid or product card: set linkToProduct so each card links to its own product",
+    "A whole-card link: place a Button in the card Container and stretch it over the card with customClass CSS"
+  ],
+  "x-avoid-when": [
+    "Inline links inside a sentence: put an <a> in the Text content",
+    "Navigation menus: use the navigation blocks",
+    "Adding a product to the cart: use the Buy Box block"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "button-1766000050000-b1t2n",
+    "type": "button",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "label": "Book a visit",
+      "href": "/en/contact.html",
+      "variant": "filled",
+      "size": "lg",
+      "align": "center"
+    },
+    "translations": {
+      "en": {
+        "label": "Book a visit"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "default": "Click Me",
+          "x-translatable": true,
+          "description": "Button text. In a home/header/footer tree the per-language value lives in translations[lang].label; in a page tree it lives in config.label. Empty falls back to \"Button\"."
+        },
+        "href": {
+          "type": "string",
+          "pattern": "(?s)^(?:.{0,5}|(?:[^f]|f[^o]|fo[^l]|fol[^i]|foli[^o]|folio[^:]).*|folio:(?:page|article|product)/[1-9][0-9]*(?:#.*)?)$",
+          "default": "",
+          "x-translatable": true,
+          "description": "Link target: a reference, a URL, a path (/en/contact.html) or an anchor (#contact). Prefer a reference for the site's own content: folio:page/<id>, folio:article/<id> or folio:product/<id> (optionally with #fragment) links each language to its own translation (the default language's when it has none) and renders no link once the target is deleted; a file links by its /uploads/<filename> URL. An unresolvable reference renders the button as plain text (no link). \"\" renders href=\"#\". Ignored when linkToProduct applies. In section trees (home, header, footer) and article/product layouts, config.href is the value every language shares and translations[lang].href overrides it for one language; in a page tree it lives in config.href."
+        },
+        "linkToProduct": {
+          "type": "boolean",
+          "default": false,
+          "description": "When true and the button sits on a product page, in a product grid or in a product card, the button links to that product's page instead of href (outside a product context href is used). Use it on cards in product layouts so each card links to its own product."
+        },
+        "target": {
+          "enum": [
+            "_self",
+            "_blank"
+          ],
+          "default": "_self",
+          "description": "_self opens in the same tab, _blank in a new tab."
+        },
+        "variant": {
+          "enum": [
+            "filled",
+            "outline",
+            "ghost"
+          ],
+          "default": "filled",
+          "description": "filled = solid background, outline = border only, ghost = text only."
+        },
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "default": "md",
+          "description": "Button size preset (padding and font size)."
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ],
+          "default": "left",
+          "description": "Horizontal alignment of the button within its row."
+        },
+        "bgColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Fill color (filled) or accent color (outline/ghost). null = the theme accent."
+        },
+        "textColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Label color. null = white on filled, the accent on outline/ghost."
+        },
+        "borderColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Border color of the outline variant. null = the accent."
+        },
+        "borderRadius": {
+          "type": "number",
+          "default": 6,
+          "description": "Corner radius in px."
+        },
+        "fontWeight": {
+          "enum": [
+            "normal",
+            "medium",
+            "semibold",
+            "bold"
+          ],
+          "default": "semibold",
+          "description": "Label font weight."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the right (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        },
+        {
+          "$ref": "folio:common#/$defs/animation"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacing": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0
+    }
+  }
+}

@@ -23,6 +23,9 @@ type PublishScheduler struct {
 	repo    *models.Repository
 	now     func() time.Time
 	rebuild func() error
+	// hooks run after every Tick, whatever it returned (e.g. closing idle
+	// change sets, purging old ones).
+	hooks []func(ctx context.Context) error
 }
 
 // Tick runs one check: if any article's publish date falls after the
@@ -51,9 +54,23 @@ func (s *PublishScheduler) Tick(ctx context.Context) error {
 	return s.repo.SetSchedulerState(ctx, publishWatermarkKey, now)
 }
 
+// runTick runs Tick and then every hook, logging their errors. The hooks run
+// even when Tick fails or returns early on the first run.
+func (s *PublishScheduler) runTick(ctx context.Context) {
+	if err := s.Tick(ctx); err != nil {
+		log.Printf("[scheduler] %v", err)
+	}
+	for _, hook := range s.hooks {
+		if err := hook(ctx); err != nil {
+			log.Printf("[scheduler] %v", err)
+		}
+	}
+}
+
 // StartPublishScheduler checks for due articles at start and then every
-// minute. Run it in a goroutine. Set FOLIO_SKIP_SCHEDULER to disable it.
-func StartPublishScheduler(repo *models.Repository) {
+// minute, running hooks after each check. Run it in a goroutine. Set
+// FOLIO_SKIP_SCHEDULER to disable it.
+func StartPublishScheduler(repo *models.Repository, hooks ...func(ctx context.Context) error) {
 	if os.Getenv("FOLIO_SKIP_SCHEDULER") != "" {
 		return
 	}
@@ -61,12 +78,11 @@ func StartPublishScheduler(repo *models.Repository) {
 		repo:    repo,
 		now:     time.Now,
 		rebuild: func() error { return <-triggerSiteRebuild() },
+		hooks:   hooks,
 	}
 	ctx := context.Background()
 	for {
-		if err := s.Tick(ctx); err != nil {
-			log.Printf("[scheduler] %v", err)
-		}
+		s.runTick(ctx)
 		time.Sleep(schedulerInterval)
 	}
 }

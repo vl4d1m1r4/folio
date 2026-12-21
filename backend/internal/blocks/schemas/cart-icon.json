@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/cart-icon",
+  "x-label": "Cart Icon",
+  "x-purpose": "A shopping-cart button that opens the cart drawer and shows the number of items in a badge.",
+  "x-use-when": [
+    "Headers of sites that sell products: put it in the header Container row, next to Navigation items or Search",
+    "A floating or footer cart shortcut via customClass CSS"
+  ],
+  "x-avoid-when": [
+    "Sites that are not selling: it is not rendered, so it cannot be used as decoration",
+    "Adding a product to the cart: use the Buy Box block"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false,
+    "x-note": "Rendered on the site only while the shop is selling ."
+  },
+  "x-example": {
+    "id": "cart-icon-176600070000-cax7y",
+    "type": "cart-icon",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "size": "md",
+      "color": null
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "enum": [
+            "sm",
+            "md",
+            "lg"
+          ],
+          "default": "md",
+          "description": "Icon size."
+        },
+        "color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Icon color. null = inherits the text color of the surrounding element."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": "",
+          "description": "Extra CSS classes added to the <button> element, space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

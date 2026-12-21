@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:envelope",
+  "description": "The envelope every block shares. A block's own schema describes its config; children are validated one by one against their own type.",
+  "type": "object",
+  "required": ["id", "type", "config"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique id within the tree. Omit it on insert and the server generates <type>-<unix ms>-<5 base36 chars>."
+    },
+    "type": { "type": "string", "description": "The block type." },
+    "name": { "type": "string", "description": "Editor-only label shown in the admin's Layers panel." },
+    "visible": { "type": "boolean", "description": "false hides the block on the site." },
+    "order": { "type": "integer", "description": "Position among its siblings; the server renumbers it to the sibling index." },
+    "config": { "type": "object", "description": "Type-specific settings." },
+    "translations": {
+      "type": "object",
+      "description": "Per-language text, keyed by language code, then by x-translatable config key. Home, header, footer and layout trees only; page blocks keep their text in config.",
+      "additionalProperties": { "type": "object" }
+    },
+    "children": { "type": "array", "description": "Nested blocks, for types whose x-children allows them." }
+  }
+}

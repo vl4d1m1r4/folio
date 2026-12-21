@@ -5,9 +5,8 @@
 {%- set hoverColor = cfg.hover_color or "var(--color-text)" -%}
 {% for s in social %}
   {% if s.platform === platform and s.url %}
-    <a{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %}{% if cfg.customClass %} class="{{ cfg.customClass | escape }}"{% endif %} href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
-       style="color:{{ linkColor }};text-decoration:none;display:inline-flex;align-items:center;gap:6px;"
-       onmouseover="this.style.color='{{ hoverColor }}'" onmouseout="this.style.color='{{ linkColor }}'">
+    <a{% if cfg.elementId %} id="{{ cfg.elementId }}"{% endif %} class="folio-hover-link{% if cfg.customClass %} {{ cfg.customClass | escape }}{% endif %}" href="{{ s.url }}" target="_blank" rel="noopener noreferrer"
+       style="color:{{ linkColor }};--folio-link-hover:{{ hoverColor }};text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
       {% if showIcon %}{{ s.platform | socialIcon | safe }}{% endif %}
       {{ s.platform }}
     </a>

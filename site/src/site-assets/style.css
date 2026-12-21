@@ -1646,6 +1646,13 @@ html.folio-drawer-open {
     display: none;
 }
 
+/* Link hover for subnav-links and the social link blocks: the link keeps its
+   inline color, and hover switches to --folio-link-hover (default: the text
+   color). No inline JS, so a configured color can never reach a script. */
+.folio-hover-link:hover {
+    color: var(--folio-link-hover, var(--color-text)) !important;
+}
+
 /* Collapsed sub-navigation: custom CSS setting display must not defeat [hidden]. */
 .folio-subnav-children[hidden],
 .folio-subnav-toggle[hidden] {

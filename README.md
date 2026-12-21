@@ -272,6 +272,18 @@ To run it manually instead (safe to re-run; processed images are skipped):
 - `deploy/deploy.sh` servers: `sudo -u folio /opt/folio/backfill-media -db /opt/folio/data/blog.db -uploads /opt/folio/uploads`
 - Locally: `cd backend && go run ./cmd/backfill-media` (uses the dev server's `DB_PATH` / `UPLOAD_DIR` defaults)
 
+#### Upgrading: serve uploads through the backend
+
+The backend now serves `/uploads` with a sandbox Content-Security-Policy, so
+an uploaded SVG, HTML or other file opened directly can't run script on your
+site's origin (where it would act with the owner's admin session). Servers set
+up from an older `deploy/Caddyfile.server` serve `/uploads` with Caddy's
+`file_server`, which drops that header. Replace the `handle /uploads/*` block
+in `/etc/caddy/Caddyfile` with `reverse_proxy localhost:8082` (copy it from the
+current `deploy/Caddyfile.server`, together with the `@agents` block) and run
+`sudo systemctl reload caddy`. The same applies to any proxy or CDN that
+serves the upload directory itself.
+
 ### 5. Configure your site
 
 Log in at `https://blog.example.com/admin` and use **Settings** to set your
@@ -305,6 +317,47 @@ The `docker-compose.yml` wires together:
 - **proxy** — Caddy reverse proxy (automatic HTTPS when `DOMAIN` is set)
 
 ---
+
+## Connect an AI agent
+
+Folio serves an MCP server at `<site URL>/mcp`, so an AI agent (Claude Code,
+Claude Desktop, Cursor, …) can build and edit the site. The URL comes from
+`SITE_URL` when set, otherwise from Settings → General → URL; until one of them
+holds a real URL (not the placeholder `https://yourblog.com`) agents can't use
+OAuth. Settings → Agents shows the MCP URL.
+
+Agents authenticate with an OAuth sign-in (the agent opens the admin login) or
+with a personal API token sent as `Authorization: Bearer folio_pat_…`. Create a
+token in Settings → Agents (choose its scopes and expiry; it is shown once), or
+from the command line:
+
+```bash
+docker exec -it <container-name> ./create-token --name ci --scopes all
+```
+
+`--scopes` takes `all` or a comma-separated list of `content`, `design`,
+`settings`, `code`, `catalog` and `booking`. Add `--expires-days N` for an
+expiring token, and `--user <username>` when there is more than one admin. Only
+the token is printed on stdout. Like `create-admin`, it uses the database at
+`DB_PATH` and refuses to run if that file doesn't exist.
+
+To connect with OAuth, add `<site URL>/mcp` as a custom connector (Claude
+Desktop, claude.ai) or as an HTTP MCP server (`claude mcp add --transport http
+folio https://example.com/mcp` in Claude Code). The client finds Folio's OAuth
+endpoints through `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`, registers itself, and opens
+`/oauth/authorize` in your browser. Sign in to the admin if asked, check the
+app name and the scopes it asks for (untick any you don't want to grant), and
+approve. The app then gets an access token valid for an hour and a refresh
+token valid for 90 days, replaced each time it's used. Redirect URIs must be
+`https`, or `http` on `127.0.0.1` or `localhost` with a port. At most 100 apps
+can be registered, and apps never approved within 24 hours are removed.
+
+Revoke tokens and connected apps in Settings → Agents. Changing your password,
+or turning two-factor authentication on or off, revokes every agent
+credential of that user. If you
+change the site URL setting, OAuth-connected apps must reconnect unless
+`SITE_URL` pins the old URL; personal API tokens keep working.
 
 ## Configuration reference
 
@@ -360,8 +413,7 @@ Or edit `theme.json` directly, or use Settings → Theme in the admin. Key token
 | `MS_GRAPH_CLIENT_ID` | — | Azure AD app client ID (MS Graph provider) |
 | `MS_GRAPH_CLIENT_SECRET` | — | Azure AD app client secret (MS Graph provider) |
 | `MS_GRAPH_SENDER` | — | Sender mailbox UPN (MS Graph provider) |
-| `SITE_URL` | — | Public URL of the site (absolute http(s), e.g. `https://example.com`), used for sitemaps, robots.txt and og:url only while Settings → General → URL is empty or still the placeholder `https://yourblog.com`; a URL set there wins. Not written to the database; the site rebuilds on the next start after it changes |
-| `GOATCOUNTER_URL` | — | GoatCounter analytics endpoint injected into pages |
+| `SITE_URL` | — | Public URL of the site (absolute http(s), e.g. `https://example.com`). Used for sitemaps, robots.txt and og:url only while Settings → General → URL is empty or still the placeholder `https://yourblog.com`; a URL set there wins. For agents it pins the MCP URL (`<SITE_URL>/mcp`) and OAuth issuer ahead of that setting; see [Connect an AI agent](#connect-an-ai-agent). Not written to the database; the site rebuilds on the next start after it changes |
 | `TURNSTILE_SITE_KEY` | — | Cloudflare Turnstile site key; with `TURNSTILE_SECRET_KEY`, protects the contact and newsletter forms |
 | `TURNSTILE_SECRET_KEY` | — | Cloudflare Turnstile secret key (server-side only); Turnstile stays off unless both keys are set. The site rebuilds on the next start after the keys change |
 | `COMMERCE_ENABLED` | — | `true` runs the shop service (cart, checkout, orders); see below |

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/single-nav-item",
+  "x-label": "Nav Item",
+  "x-purpose": "One link picked from the navigation or footer settings (by its label, including a dropdown child), shown as a plain link or a styled button. The label and URL follow the settings, in each language.",
+  "x-use-when": [
+    "A single menu entry placed freely, e.g. a \"Contact\" button in the header Container next to the logo",
+    "A footer link in a custom layout: source \"footer\"",
+    "render_as \"button\" for a call-to-action that stays in sync with the navigation settings"
+  ],
+  "x-avoid-when": [
+    "Links that are not in the navigation settings: use Button or a Text with a link",
+    "A whole menu: use Navigation or Sub-navigation"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "single-nav-item-176600030000-six3y",
+    "type": "single-nav-item",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "source": "nav",
+      "link_key": "Contact",
+      "render_as": "button",
+      "link_color": null
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "nav",
+            "footer"
+          ],
+          "default": "nav",
+          "description": "Which link list to search: nav = Settings > Navigation, footer = footer_links."
+        },
+        "link_key": {
+          "type": "string",
+          "default": "",
+          "description": "The link's label as written in the settings (the default-language label, also matched for dropdown children). \"\" or no match renders nothing."
+        },
+        "render_as": {
+          "enum": [
+            "link",
+            "button"
+          ],
+          "default": "link",
+          "description": "link = plain colored text link, button = a filled button."
+        },
+        "link_color": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Text color of a link, or fill color of a button. null = var(--color-accent)."
+        },
+        "elementId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "HTML id attribute for the block's element (for anchors like #menu or custom CSS/JS). Empty or null = none. Must be unique on the page."
+        },
+        "customClass": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Extra CSS classes added to the link (the wrapper span for a button), space-separated (e.g. classes from Custom Code CSS)."
+        }
+      }
+    }
+  }
+}

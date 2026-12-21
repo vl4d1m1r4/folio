@@ -18,6 +18,8 @@ import { BLOCK_LABELS } from "../blockShared";
 import { NavBlockInspector } from "./NavBlockInspector";
 import { videoEmbedUrl } from "./videoEmbed";
 import { translatedField, usesTranslations } from "./blockText";
+import type { SharedFields } from "./blockText";
+import { LinkField } from "../LinkField";
 import {
   SpacingSection,
   CustomClassSection,
@@ -31,10 +33,32 @@ interface TemplateInspectorProps {
   activeLang: string;
   onConfigChange: (key: string, value: unknown) => void;
   onTransChange: (key: string, value: string) => void;
+  /** The CTA link: shared by every language unless one overrides it. */
+  shared: SharedFields;
   themeColors?: Record<string, string>;
   navSnapshot?: NavLink[];
   footerSnapshot?: NavLink[];
   socialSnapshot?: SocialLink[];
+}
+
+/** The Hero / CTA band button link (cta_url), shared across languages. */
+function CtaLinkField({ shared, activeLang }: { shared: SharedFields; activeLang: string }) {
+  const v = shared.view("cta_url");
+  return (
+    <div>
+      <label className="block text-xs font-medium mb-1">
+        CTA link
+        {v.hint && <span className="ml-1 font-normal text-(--color-muted)">{v.hint}</span>}
+      </label>
+      <LinkField
+        value={v.value}
+        onChange={(x) => shared.onChange("cta_url", x)}
+        placeholder={v.placeholder ?? "https://… or pick a page"}
+        lang={activeLang}
+        aria-label="CTA link"
+      />
+    </div>
+  );
 }
 
 export function TemplateInspector({
@@ -43,6 +67,7 @@ export function TemplateInspector({
   activeLang,
   onConfigChange,
   onTransChange,
+  shared,
   themeColors,
   navSnapshot,
   footerSnapshot,
@@ -74,6 +99,8 @@ export function TemplateInspector({
           t={t}
           setT={setT}
           onConfigChange={onConfigChange}
+          shared={shared}
+          activeLang={activeLang}
           themeColors={themeColors}
           navSnapshot={navSnapshot}
           footerSnapshot={footerSnapshot}
@@ -92,6 +119,8 @@ function BlockTypeFields({
   t,
   setT,
   onConfigChange,
+  shared,
+  activeLang,
   themeColors,
   navSnapshot,
   footerSnapshot,
@@ -102,6 +131,8 @@ function BlockTypeFields({
   t: (key: string) => string;
   setT: (key: string, value: string) => void;
   onConfigChange: (key: string, value: unknown) => void;
+  shared: SharedFields;
+  activeLang: string;
   themeColors?: Record<string, string>;
   navSnapshot?: NavLink[];
   footerSnapshot?: NavLink[];
@@ -199,11 +230,7 @@ function BlockTypeFields({
             value={t("cta_label")}
             onChange={(v) => setT("cta_label", v)}
           />
-          <Field
-            label="CTA URL"
-            value={t("cta_url")}
-            onChange={(v) => setT("cta_url", v)}
-          />
+          <CtaLinkField shared={shared} activeLang={activeLang} />
           <div>
             <label className="block text-xs font-medium mb-1">
               Background image
@@ -469,11 +496,7 @@ function BlockTypeFields({
             value={t("cta_label")}
             onChange={(v) => setT("cta_label", v)}
           />
-          <Field
-            label="CTA URL"
-            value={t("cta_url")}
-            onChange={(v) => setT("cta_url", v)}
-          />
+          <CtaLinkField shared={shared} activeLang={activeLang} />
           <div className="pt-2 border-t border-(--color-border) divide-y divide-(--color-border)">
             <ElementIdSection config={block.config} onChange={onConfigChange} />
             <CustomClassSection config={block.config} onChange={onConfigChange} />

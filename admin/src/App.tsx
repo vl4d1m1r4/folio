@@ -7,6 +7,7 @@ import {
   isRouteErrorResponse,
 } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useSiteTheme } from "./hooks/useSiteTheme";
 import { AuthProvider } from "./contexts/AuthContext";
 import AdminLayout from "./layouts/AdminLayout";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -38,6 +39,10 @@ const PagesPage = lazy(() => import("./pages/admin/PagesPage"));
 const PageEditPage = lazy(() => import("./pages/admin/PageEditPage"));
 const SettingsPage = lazy(() => import("./pages/admin/SettingsPage"));
 const AccountPage = lazy(() => import("./pages/admin/AccountPage"));
+const AgentsPage = lazy(() => import("./pages/admin/AgentsPage"));
+const OAuthAuthorizePage = lazy(
+  () => import("./pages/admin/OAuthAuthorizePage"),
+);
 const HomeBuilderPage = lazy(() => import("./pages/admin/HomeBuilderPage"));
 const HeaderBuilderPage = lazy(() => import("./pages/admin/HeaderBuilderPage"));
 const FooterBuilderPage = lazy(() => import("./pages/admin/FooterBuilderPage"));
@@ -267,6 +272,14 @@ const router = createBrowserRouter([
         ),
       },
       {
+        path: "agents",
+        element: (
+          <Suspense fallback={<Loading />}>
+            <AgentsPage />
+          </Suspense>
+        ),
+      },
+      {
         path: "account",
         element: (
           <Suspense fallback={<Loading />}>
@@ -333,12 +346,27 @@ const router = createBrowserRouter([
     ),
     errorElement: <RouteError />,
   },
+  {
+    path: "/admin/oauth/authorize",
+    element: (
+      <Suspense fallback={<Loading />}>
+        <OAuthAuthorizePage />
+      </Suspense>
+    ),
+    errorElement: <RouteError />,
+  },
   { path: "*", element: <NotFoundPage /> },
 ]);
+
+function SiteTheme() {
+  useSiteTheme();
+  return null;
+}
 
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
+      <SiteTheme />
       <AuthProvider>
         <RouterProvider router={router} />
       </AuthProvider>

@@ -86,7 +86,7 @@ function wire(root) {
   const cfg = shopConfig();
   let data;
   try {
-    data = JSON.parse(root.querySelector("[data-booking-data]").textContent);
+    data = JSON.parse(root.querySelector('script[type="application/json"][data-booking-data]').textContent);
   } catch {
     return;
   }
@@ -630,7 +630,7 @@ function wire(root) {
 
 function onRender() {
   document.querySelectorAll("[data-booking]").forEach((root) => {
-    if (root.dataset.bookingWired || !root.querySelector("[data-booking-data]")) return;
+    if (root.dataset.bookingWired || !root.querySelector('script[type="application/json"][data-booking-data]')) return;
     root.dataset.bookingWired = "1";
     wire(root);
   });

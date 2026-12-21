@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/article-grid",
+  "x-label": "Article grid",
+  "x-purpose": "A responsive grid of articles with a custom card design: it picks the articles (latest, featured or by tag, up to max_count) and repeats its single Article card child once per article, in grid_cols columns, with an optional \"View all\" link. Renders \"No articles found.\" when none match. The card child is the design: arrange Article image, title, excerpt, date and tag (and Containers, Text, Buttons) inside it. A new grid from the admin comes with a ready card (image, then a padded Container with tag, title, excerpt, date).",
+  "x-use-when": [
+    "A list of articles with your own card design",
+    "Filtering articles by tag, or showing only featured ones, with a custom look",
+    "Anywhere in a home, page, article or product layout"
+  ],
+  "x-avoid-when": [
+    "The default card design is enough: use Latest articles or Featured articles (simpler, no children)",
+    "One specific article: use a standalone Article card with articleId",
+    "More than one card child: only the last Article card child is used as the template",
+    "Do not put anything but one Article card in it"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": true,
+    "types": [
+      "article-card"
+    ],
+    "x-note": "Exactly one Article card, the template repeated for every article."
+  },
+  "x-example": {
+    "id": "article-grid-1766000700030-g1r2d",
+    "type": "article-grid",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "source": "latest",
+      "tag_filter": "",
+      "max_count": 3,
+      "grid_cols": 3,
+      "gap": 6,
+      "show_view_all": true,
+      "padding_top": 10,
+      "padding_bottom": 10
+    },
+    "children": [
+      {
+        "id": "article-card-1766000700010-c4r2d",
+        "type": "article-card",
+        "visible": true,
+        "order": 0,
+        "config": {
+          "direction": "col",
+          "gapY": 2,
+          "paddingTop": 0,
+          "paddingBottom": 0,
+          "paddingLeft": 0,
+          "paddingRight": 0,
+          "borderRadius": 8,
+          "backgroundColor": "var(--color-bg-surface)",
+          "customStyle": "border:1px solid var(--color-border);overflow:hidden;"
+        },
+        "children": [
+          {
+            "id": "article-image-1766000700011-i3m4g",
+            "type": "article-image",
+            "visible": true,
+            "order": 0,
+            "config": {
+              "aspectRatio": "16/9"
+            }
+          },
+          {
+            "id": "container-1766000700012-b0d1y",
+            "type": "container",
+            "visible": true,
+            "order": 1,
+            "config": {
+              "direction": "col",
+              "gapY": 2,
+              "paddingTop": 4,
+              "paddingBottom": 4,
+              "paddingLeft": 4,
+              "paddingRight": 4
+            },
+            "children": [
+              {
+                "id": "article-title-1766000700013-t1t2l",
+                "type": "article-title",
+                "visible": true,
+                "order": 0,
+                "config": {
+                  "tag": "h3",
+                  "fontWeight": "bold"
+                }
+              },
+              {
+                "id": "article-excerpt-1766000700014-e1x2c",
+                "type": "article-excerpt",
+                "visible": true,
+                "order": 1,
+                "config": {
+                  "fontSize": 14,
+                  "lineClamp": 3
+                }
+              },
+              {
+                "id": "article-date-1766000700015-d1a2t",
+                "type": "article-date",
+                "visible": true,
+                "order": 2,
+                "config": {
+                  "fontSize": 12
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "latest",
+            "featured",
+            "tag"
+          ],
+          "default": "latest",
+          "description": "Which articles of the current language: latest (newest first), featured (those marked featured) or tag (those whose tag equals tag_filter)."
+        },
+        "tag_filter": {
+          "type": "string",
+          "default": "",
+          "description": "The tag to match when source is tag (exact text, e.g. \"News\"). Ignored for other sources; with source tag and an empty filter all latest articles show."
+        },
+        "max_count": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 6,
+          "description": "Maximum number of cards (the admin offers 1-24 but does not enforce it; use 1-24). null (an emptied field) falls back to 6."
+        },
+        "grid_cols": {
+          "enum": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "default": 3,
+          "description": "Columns on wide screens (one column on phones). The admin offers 1-4 as buttons."
+        },
+        "gap": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 6,
+          "description": "Gap between cards, a Tailwind spacing step (1 = 4px, so 6 = 24px; the admin offers 0-16 but does not enforce it; use 0-16, other steps may be missing from the built CSS). null (an emptied field) falls back to 6."
+        },
+        "show_view_all": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a \"View all →\" link above the grid to the article list."
+        },
+        "padding_top": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 10,
+          "description": "Space above the grid, a Tailwind spacing step (1 = 4px; the admin offers 0-32 but does not enforce it; use 0-32). null (an emptied field) falls back to 10."
+        },
+        "padding_bottom": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "default": 10,
+          "description": "Space below the grid, a Tailwind spacing step (1 = 4px; the admin offers 0-32 but does not enforce it; use 0-32). null (an emptied field) falls back to 10."
+        },
+        "elementId": {
+          "$ref": "folio:common#/$defs/elementId"
+        },
+        "customClass": {
+          "$ref": "folio:common#/$defs/customClass"
+        }
+      }
+    }
+  }
+}

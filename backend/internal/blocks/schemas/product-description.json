@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/product-description",
+  "x-label": "Product description",
+  "x-purpose": "The product's own HTML description (the rich text written in the product editor), placed in the product layout inside a container-style box (layout, spacing, background and animation like a Container) with prose typography by default. Place it once, where the description goes, usually below the Buy Box. Renders nothing outside the product layout. Product layout only: not accepted inside a Product card.",
+  "x-use-when": [
+    "The product layout: put one Product description where the long text should appear",
+    "Limiting the reading width: set width w-prose, or a Container with w-prose around it"
+  ],
+  "x-avoid-when": [
+    "Home, page and article layouts: there is no product in scope",
+    "Inside a Product card: the admin does not offer it there (use Product excerpt for a teaser)",
+    "Writing the description text: edit the product itself, the block only displays it"
+  ],
+  "x-modes": [
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "product-description-1766000800040-d1e2s",
+    "type": "product-description",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "direction": "col",
+      "width": "w-prose",
+      "paddingTop": 6,
+      "paddingBottom": 6,
+      "prose": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "direction": {
+          "enum": [
+            "row",
+            "col"
+          ],
+          "default": "col",
+          "description": "Flex direction of the body container. Keep col: the article HTML is one block of content."
+        },
+        "wrap": {
+          "enum": [
+            "nowrap",
+            "wrap"
+          ],
+          "default": "nowrap",
+          "description": "wrap lets children flow onto new lines (use with a row for card grids)."
+        },
+        "justify": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "between"
+          ],
+          "default": "start",
+          "description": "Distribution along the main axis (justify-content): start, center, end, or between = spread to the edges."
+        },
+        "align": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "stretch"
+          ],
+          "default": "start",
+          "description": "Alignment on the cross axis (align-items)."
+        },
+        "width": {
+          "type": "string",
+          "default": "w-full",
+          "description": "w-full, w-1/2, w-1/3, w-1/4, w-page (max-w-5xl, centered), w-prose (max-w-prose, centered), w-auto (hug contents) or w-screen (100vw); or a CSS length such as \"400px\" or \"60%\" (set as inline style)."
+        },
+        "height": {
+          "type": "string",
+          "default": "h-auto",
+          "description": "h-auto (hug contents), h-full, h-screen (100vh); or a CSS length such as \"400px\" (set as inline style)."
+        },
+        "gapX": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Horizontal gap between children; default 0. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "gapY": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Vertical gap between children; default 0. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 6,
+          "description": "Inner space on the top; default 6 (24px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 6,
+          "description": "Inner space on the bottom; default 6 (24px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Inner space on the left; default 0 (0px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Inner space on the right; default 0 (0px). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacingNonNeg",
+          "default": 0,
+          "description": "Outer space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS)."
+        },
+        "backgroundColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Background fill of the container. null = transparent.",
+          "default": null
+        },
+        "backgroundImage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Background image URL, usually /uploads/<file> from the media library. null = none."
+        },
+        "backgroundSize": {
+          "enum": [
+            "cover",
+            "contain",
+            "auto",
+            "100% 100%"
+          ],
+          "default": "cover",
+          "description": "How the background image is sized (100% 100% = stretch). Only used with backgroundImage."
+        },
+        "backgroundPosition": {
+          "anyOf": [
+            {
+              "enum": [
+                "center",
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "top left",
+                "top right",
+                "bottom left",
+                "bottom right"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9.%\\s-]+$"
+            }
+          ],
+          "default": "center",
+          "description": "Where the background image is anchored: one of the listed keywords, or any CSS background-position made of keywords, lengths and percentages (e.g. \"center 60%\"). Only used with backgroundImage."
+        },
+        "backgroundOverlay": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Tint/scrim drawn over the background image: a CSS color, normally with alpha, e.g. #00000080 (50% black). Only drawn when backgroundImage is set. null = none."
+        },
+        "borderRadius": {
+          "type": "number",
+          "default": 0,
+          "description": "Corner radius in px (the admin offers 0-999 but does not enforce it)."
+        },
+        "textColor": {
+          "$ref": "folio:common#/$defs/color",
+          "description": "Text color inherited by everything inside. null = inherit.",
+          "default": null
+        },
+        "prose": {
+          "type": "boolean",
+          "default": true,
+          "description": "Apply the typography styles (prose) to the HTML of the article: headings, paragraphs, lists, quotes. When absent the site treats it as true."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        },
+        {
+          "$ref": "folio:common#/$defs/animation"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacingNonNeg": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0,
+      "description": "Spacing as a Tailwind step (number, 1 = 4px) or an exact \"[Npx]\" value. Use 0 or more; a negative value (which the admin can store) is accepted and has no effect."
+    }
+  }
+}

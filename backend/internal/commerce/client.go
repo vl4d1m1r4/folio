@@ -114,7 +114,30 @@ func (c *Client) PutCatalog(ctx context.Context, currency string, products []Cat
 	}{currency, ps})
 }
 
+// APIError is a non-2xx answer from commerce. Code and Message come from
+// commerce's {"error","code"} body; Field is set for invalid_field answers.
+type APIError struct {
+	Status  int
+	Code    string
+	Message string
+	Field   string
+}
+
+func (e *APIError) Error() string {
+	if e.Message != "" {
+		return fmt.Sprintf("commerce service error (HTTP %d): %s", e.Status, e.Message)
+	}
+	return fmt.Sprintf("commerce service error (HTTP %d)", e.Status)
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body any) error {
+	return c.doJSON(ctx, method, path, body, nil)
+}
+
+// doJSON sends body as JSON and decodes a 2xx answer into out (when out is
+// not nil). A non-2xx answer is an *APIError; no answer is an
+// *UnreachableError.
+func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -142,15 +165,21 @@ func (c *Client) do(ctx context.Context, method, path string, body any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 == 2 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		if out == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+			return nil
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out); err != nil {
+			return fmt.Errorf("commerce: %s %s: decode response: %w", method, path, err)
+		}
 		return nil
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	var e struct {
 		Error string `json:"error"`
+		Code  string `json:"code"`
+		Field string `json:"field"`
 	}
-	if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-		return fmt.Errorf("commerce service error (HTTP %d): %s", resp.StatusCode, e.Error)
-	}
-	return fmt.Errorf("commerce service error (HTTP %d)", resp.StatusCode)
+	_ = json.Unmarshal(raw, &e)
+	return &APIError{Status: resp.StatusCode, Code: e.Code, Message: e.Error, Field: e.Field}
 }

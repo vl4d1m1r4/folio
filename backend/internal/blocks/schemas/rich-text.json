@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/rich-text",
+  "x-label": "Rich text",
+  "x-purpose": "A block of formatted prose edited with the admin's WYSIWYG toolbar (double-click it on the canvas). It renders as one prose section: headings, paragraphs, lists and links styled with the theme typography. Meant for owners who write and format long text themselves.",
+  "x-use-when": [
+    "The site owner will keep editing long formatted text by hand in the admin's rich text editor",
+    "Imported article-like content that already is clean HTML (headings, paragraphs, lists, links)"
+  ],
+  "x-avoid-when": [
+    "Anything you are designing: build it from Container, Text, Image and Button so it stays editable block by block (composition guide)",
+    "SVG, iframes (maps, embeds) or custom markup: its editor strips SVG, iframes and unknown markup; put them in a plain Text block (raw-html guide)",
+    "Precise typography or layout: Rich text has no font, color or alignment settings, use Text blocks"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "rich-text-1766000060000-r1c2h",
+    "type": "rich-text",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "content": "<h2>About us</h2><p>We make <strong>small-batch</strong> ceramics.</p>"
+    },
+    "translations": {
+      "en": {
+        "content": "<h2>About us</h2><p>We make <strong>small-batch</strong> ceramics.</p>"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Formatted body as HTML from the admin's rich text editor (headings, paragraphs, lists, links, images, bold/italic). In a home/header/footer tree the per-language value lives in translations[lang].content; in a page tree it lives in config.content."
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the top. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "marginTop": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the top (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the bottom. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the bottom (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the left. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the left (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Inner space on the right. Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        },
+        "marginRight": {
+          "$ref": "#/$defs/spacing",
+          "default": 0,
+          "description": "Outer space on the right (may be negative to pull the block closer). Tailwind spacing step (1 step = 0.25rem = 4px, so 6 = 24px; the admin writes whole steps) or a \"[Npx]\" string for a pixel value that is not a multiple of 4 (prefer whole steps: arbitrary-value classes may be missing from the built CSS). Applied in the admin canvas preview only; the public site ignores it, so use a wrapping Container for real spacing."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "spacing": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "pattern": "^\\[-?\\d+(\\.\\d+)?px\\]$"
+        }
+      ],
+      "default": 0
+    }
+  }
+}

@@ -314,7 +314,7 @@ export function LeftSidebar({
               </button>
               {onCopyBlocksFrom && activeLang !== l.code && (
                 <button
-                  title={`Copy layers from ${l.label} into current language`}
+                  title={`Copy layers from ${l.label} into current language — replaces this language's blocks`}
                   onClick={() => onCopyBlocksFrom(l.code)}
                   className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-(--color-bg-surface) border border-(--color-border) text-(--color-muted) hover:text-(--color-accent) hover:border-(--color-accent) flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
                 >

@@ -49,10 +49,12 @@ ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "rm -rf ${REMOTE_DIR}/admin/dist &
 scp -r "${SSH_OPTS[@]}" admin/dist/. "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/admin/dist/"
 
 echo "==> Uploading site source..."
-ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "mkdir -p ${REMOTE_DIR}/site/src ${REMOTE_DIR}/site/dist"
+ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" "mkdir -p ${REMOTE_DIR}/site/src ${REMOTE_DIR}/site/lib ${REMOTE_DIR}/site/dist"
 scp "${SSH_OPTS[@]}" site/build.sh "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/build.sh"
 scp "${SSH_OPTS[@]}" site/package.json site/package-lock.json site/eleventy.config.js site/tailwind.config.js "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/"
 scp -r "${SSH_OPTS[@]}" site/src/. "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/src/"
+# eleventy.config.js and the _data files import the build helpers in lib/.
+scp -r "${SSH_OPTS[@]}" site/lib/. "${REMOTE_USER}@${HOST}:${REMOTE_DIR}/site/lib/"
 
 echo "==> Installing site dependencies and building on server..."
 ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${HOST}" \

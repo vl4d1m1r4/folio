@@ -9,6 +9,7 @@ import {
   DateTimePicker,
   formatDateTime,
 } from "../../components/admin/DateTimePicker";
+import { SandboxedHtml } from "../../components/admin/SandboxedHtml";
 
 // ── Empty translation factory ─────────────────────────────────────────────────
 
@@ -332,11 +333,10 @@ function ArticleForm({
             </div>
 
             {/* Body */}
-            <div
-              className="prose max-w-none"
-              dangerouslySetInnerHTML={{
-                __html: t.body || "<p class='text-gray-300'>(no body yet)</p>",
-              }}
+            {/* Sandboxed: the body may come from an agent (see SandboxedHtml). */}
+            <SandboxedHtml
+              title="Article body preview"
+              html={t.body || "<p class='text-gray-300'>(no body yet)</p>"}
             />
 
             {/* Back link */}

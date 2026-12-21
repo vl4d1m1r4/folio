@@ -17,7 +17,7 @@ import {
   bookingUrls,
 } from "./lib/shopData.js";
 import { SEARCH_CARD_PRODUCT, searchIndex, searchStrings } from "./lib/searchIndex.js";
-import { navItems } from "./lib/navTree.js";
+import { addLinkFilters } from "./lib/linkFilters.js";
 import { subnavTextStyle, subnavGap } from "./lib/subnavStyle.js";
 import { buttonHref, durationText } from "./lib/productLinks.js";
 import { hasBlockType } from "./lib/blockTree.js";
@@ -190,7 +190,9 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("calendarNames", calendarNames);
   // {{ blocks | hasBlockType("booking") }}: a visible block of that type anywhere
   eleventyConfig.addFilter("hasBlockType", hasBlockType);
-  eleventyConfig.addFilter("navItems", navItems);
+  // resolveLink, navLinks, navItems: link references (folio:page/3, …) resolve
+  // per language against pages/articles/products (lib/links.js).
+  addLinkFilters(eleventyConfig);
   eleventyConfig.addFilter("subnavTextStyle", subnavTextStyle);
   eleventyConfig.addFilter("subnavGap", subnavGap);
   // {{ b.config | buttonHref(_productCtx, lang) }} and
@@ -202,7 +204,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addFilter("searchStrings", searchStrings);
   // The import map of base.njk: module scripts import these plain URLs.
   eleventyConfig.addFilter("siteImportMap", (selling) => {
-    const files = ["/site-assets/search-core.js"];
+    const files = ["/site-assets/search-core.js", "/site-assets/page-config.js"];
     // booking.js imports shop.js by its plain URL: mapping it to the hashed
     // URL base.njk loads keeps one shop.js instance (one cart, one drawer).
     if (selling) {

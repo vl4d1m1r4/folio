@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "folio:block/video",
+  "x-label": "Video",
+  "x-purpose": "An embedded YouTube or Vimeo video in a responsive frame, with an optional heading and caption. Outside a Container or Slideshow it renders as a full section with its own page padding; inside one it fills the parent's width.",
+  "x-use-when": [
+    "Embedding a hosted YouTube or Vimeo video",
+    "A video section with a heading (title) and a caption"
+  ],
+  "x-avoid-when": [
+    "Self-hosted video files or other providers: not supported",
+    "A silent looping background video: not supported (autoplay is muted but shows the player frame)",
+    "Fine layout control inside a card: the heading/caption styling is fixed; compose with Text blocks if you need to style them"
+  ],
+  "x-modes": [
+    "home",
+    "page",
+    "article",
+    "product"
+  ],
+  "x-children": {
+    "allowed": false
+  },
+  "x-example": {
+    "id": "video-1766000040000-v1d2e",
+    "type": "video",
+    "visible": true,
+    "order": 0,
+    "config": {
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "aspectRatio": "16 / 9",
+      "controls": true
+    },
+    "translations": {
+      "en": {
+        "title": "Watch our intro",
+        "caption": ""
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "config": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "default": "",
+          "description": "A YouTube or Vimeo watch/share/embed URL. Other hosts are not supported and render nothing."
+        },
+        "title": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Heading shown above the video, also used as the iframe's accessible title. \"\" = no heading."
+        },
+        "caption": {
+          "type": "string",
+          "default": "",
+          "x-translatable": true,
+          "description": "Small text shown under the video. \"\" = none."
+        },
+        "aspectRatio": {
+          "enum": [
+            "16 / 9",
+            "4 / 3",
+            "1 / 1",
+            "9 / 16",
+            "21 / 9"
+          ],
+          "default": "16 / 9",
+          "description": "Shape of the video frame."
+        },
+        "autoplay": {
+          "type": "boolean",
+          "default": false,
+          "description": "Autoplay muted when the page loads."
+        },
+        "controls": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the player's controls."
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "folio:common#/$defs/blockBase"
+        }
+      ]
+    }
+  }
+}

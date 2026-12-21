@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "../../api/client";
 import type { MediaFile } from "../../api/types";
+import { fileExtensionLabel } from "../../utils/fileExtension";
 
 interface Props {
   /** "image" restricts to image/* mimes; "any" shows all files */
@@ -157,7 +158,12 @@ export function MediaPickerModal({ mode = "image", onSelect, onClose }: Props) {
                               className="h-full w-full object-cover"
                             />
                           ) : (
-                            <span className="text-2xl text-gray-300">📄</span>
+                            <span className="flex flex-col items-center text-gray-300">
+                              <span className="text-2xl">📄</span>
+                              <span className="text-xs font-semibold tracking-wide text-(--color-muted)">
+                                {fileExtensionLabel(f.filename)}
+                              </span>
+                            </span>
                           )}
                         </div>
                         <div className="p-1.5 text-left">
