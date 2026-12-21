@@ -15,6 +15,8 @@ sitemap: false
 {% set dir = lang.dir %}
 {% set lang = langCode %}
 {% set s = i18n[lang] %}
+{#- shop-strings.njk adds the country names and booking URLs on this page only. -#}
+{% set _checkoutPage = true %}
 
 {% macro field(name, label, type="text", autocomplete="", required=true) %}
 <div class="folio-field">

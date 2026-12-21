@@ -1,6 +1,9 @@
 {#
   shop-strings.njk — the browser shop config and shop.js. Included by base.njk
   only while the shop is selling (catalog, commerce and "Sell online" on).
+  The country names and the booking URLs are read only by the checkout form,
+  so only the checkout page (it sets _checkoutPage) carries them: they were a
+  quarter of every page and, built per page, a tenth of the build time.
   base.njk's import map gives shop-core.js the same content-hash cache
   busting as every other asset (shop.js imports it by its plain URL).
 #}
@@ -8,14 +11,14 @@
   lang: lang,
   currency: shop.currency,
   money: shop.currency | moneyFormat(lang),
-  regions: lang | regionNames,
+  regions: (lang | regionNames) if _checkoutPage else {},
   urls: {
     cart: "/" + lang + "/cart.html",
     checkout: "/" + lang + "/checkout.html",
     order: "/" + lang + "/order.html"
   },
   staff: staff.byLang[lang] | staffNames,
-  bookingUrls: products.byLang[lang] | bookingUrls(lang),
+  bookingUrls: (products.byLang[lang] | bookingUrls(lang)) if _checkoutPage else {},
   strings: i18n[lang] | shopStrings
 } | jsonScript | safe }}</script>
 <script type="module" src="{{ "/site-assets/shop.js" | assetUrl }}"></script>
