@@ -18,6 +18,21 @@
     # ── Static site ────────────────────────────────────────────────────────
     handle {
         root * /srv/site
+        # Pages revalidate on every load (a cheap 304); only content-hashed
+        # /site-assets/*?v=… URLs are cached for good. Without this, browsers
+        # reuse stale HTML for hours after a rebuild, and that HTML loads the
+        # newer CSS (the ?v= query doesn't select a file). Mirrors the
+        # backend's StaticCacheControl middleware.
+        @versioned {
+            path /site-assets/*
+            query v=*
+        }
+        @unversioned not {
+            path /site-assets/*
+            query v=*
+        }
+        header @versioned Cache-Control "public, max-age=31536000, immutable"
+        header @unversioned Cache-Control "no-cache"
         try_files {path} {path}/index.html =404
         file_server
     }
