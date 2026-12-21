@@ -1,5 +1,9 @@
 {%- set cc = b.config -%}
-{%- set containerChildren = b.children -%}
+{#- "or []" is required: a block saved without "children" leaves b.children
+    undefined, and Nunjucks then resolves containerChildren from the enclosing
+    container, which re-renders the parent's children (this one included)
+    without end until the build runs out of memory. -#}
+{%- set containerChildren = b.children or [] -%}
 
 {%- set _dir = "flex-row" if cc.direction !== "col" else "flex-col" -%}
 {%- set _wrap = " flex-wrap" if cc.wrap === "wrap" else "" -%}
