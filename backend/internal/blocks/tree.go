@@ -21,8 +21,9 @@ type Block struct {
 	Extra        map[string]json.RawMessage
 }
 
-// MarshalJSON writes the envelope; name, translations and children are
-// omitted when empty.
+// MarshalJSON writes the envelope; name and translations are omitted when
+// empty, children only when absent (nil): an empty list stays "children": [],
+// as the admin writes it for an empty container.
 func (b Block) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any, len(b.Extra)+8)
 	for k, v := range b.Extra {
@@ -43,7 +44,7 @@ func (b Block) MarshalJSON() ([]byte, error) {
 	if len(b.Translations) > 0 {
 		m["translations"] = b.Translations
 	}
-	if len(b.Children) > 0 {
+	if b.Children != nil {
 		m["children"] = b.Children
 	}
 	return json.Marshal(m)

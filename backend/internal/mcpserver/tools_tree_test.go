@@ -83,8 +83,10 @@ func TestCreatePageThenTreeEdits(t *testing.T) {
 		cfg, _ := b["config"].(map[string]any)
 		content, _ := cfg["content"].(string)
 		order = append(order, b["type"].(string)+":"+content)
-		if b["type"] == "container" && b["children"] != nil {
-			t.Errorf("container still has children: %+v", b["children"])
+		// The emptied container keeps "children": [] (the site's container
+		// template needs the key).
+		if kids, ok := b["children"].([]any); b["type"] == "container" && (!ok || len(kids) != 0) {
+			t.Errorf("container children = %#v, want []", b["children"])
 		}
 	}
 	if strings.Join(order, ",") != "text:top,container:,text:moved" {
