@@ -1,5 +1,5 @@
 # ── Stage 1: Build admin UI (Vite + React) ────────────────────────────────────
-FROM node:20-alpine AS admin-builder
+FROM node:26-alpine AS admin-builder
 
 WORKDIR /src/admin
 COPY admin/package.json ./
@@ -29,7 +29,7 @@ COPY commerce/ .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app/commerce ./cmd/commerce
 
 # ── Stage 3: Runtime — Node (for Eleventy rebuilds) + Go binary ───────────────
-FROM node:20-alpine
+FROM node:26-alpine
 
 # bash is required by site/build.sh and the admin rebuild handler
 RUN apk --no-cache add ca-certificates tzdata bash libwebp-tools

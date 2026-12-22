@@ -19,7 +19,7 @@ services:
 
   # ── Site builder (Eleventy) ───────────────────────────────────────────────
   site-builder:
-    image: node:20-alpine
+    image: node:26-alpine
     working_dir: /app/site
     command: sh -c "npm install && npm run build"
     environment:
