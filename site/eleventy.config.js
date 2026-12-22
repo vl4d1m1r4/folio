@@ -140,8 +140,20 @@ export default function (eleventyConfig) {
 
   // ── Asset URL filter ────────────────────────────────────────────────────────
   // Usage: {{ "/site-assets/tailwind.css" | assetUrl }} → …?v=<content hash>
+  // Each page asks for about eight assets, so the hashes are kept for the build
+  // (reset when a build starts, so --serve picks up edited assets).
   const assetsDir = path.join(import.meta.dirname, "src/site-assets");
-  eleventyConfig.addFilter("assetUrl", (url) => assetUrl(url, assetsDir));
+  const assetUrls = new Map();
+  eleventyConfig.on("eleventy.before", () => assetUrls.clear());
+  const cachedAssetUrl = (url) => {
+    let out = assetUrls.get(url);
+    if (out === undefined) {
+      out = assetUrl(url, assetsDir);
+      assetUrls.set(url, out);
+    }
+    return out;
+  };
+  eleventyConfig.addFilter("assetUrl", cachedAssetUrl);
 
   // ── Updated-date filter ─────────────────────────────────────────────────────
   // Usage: {% if article | showUpdated %}…{% endif %}
@@ -214,7 +226,7 @@ export default function (eleventyConfig) {
         "/site-assets/booking-core.js",
       );
     }
-    return { imports: Object.fromEntries(files.map((f) => [f, assetUrl(f, assetsDir)])) };
+    return { imports: Object.fromEntries(files.map((f) => [f, cachedAssetUrl(f)])) };
   });
   // The search page's card template product (fields are __f<name>__ tokens).
   eleventyConfig.addGlobalData("searchCardProduct", () => structuredClone(SEARCH_CARD_PRODUCT));

@@ -1,4 +1,5 @@
 ---
+layout: layouts/base.njk
 pagination:
   data: config.languages
   size: 1
@@ -6,17 +7,11 @@ pagination:
   addAllPagesToCollections: true
 permalink: "/{{ lang.code }}/index.html"
 ---
-{% extends "layouts/base.njk" %}
-
 {% set dir = lang.dir %}
 {% set langCode = lang.code %}
 {% set lang = langCode %}
 {% set sections = home.byLang[lang] %}
 
-{% block title %}{{ site.name }}{% endblock %}
-{% block description %}{{ site.description }}{% endblock %}
-
-{% block content %}
 {% for block in sections %}
   {% if block.type === "hero" %}
     {% set b = block %}
@@ -86,4 +81,3 @@ permalink: "/{{ lang.code }}/index.html"
     {% include "partials/blocks/slideshow.njk" %}
   {% endif %}
 {% endfor %}
-{% endblock %}

@@ -1,4 +1,5 @@
 ---
+layout: layouts/base.njk
 pagination:
   data: pages.items
   size: 1
@@ -6,17 +7,11 @@ pagination:
   addAllPagesToCollections: true
 permalink: "/{{ item.lang.code }}/{{ item.page.slug }}/index.html"
 ---
-{% extends "layouts/base.njk" %}
-
 {% set dir = item.lang.dir %}
 {% set langCode = item.lang.code %}
 {% set lang = langCode %}
 {% set customPage = item.page %}
 
-{% block title %}{{ customPage.meta_title or customPage.title }} — {{ site.name }}{% endblock %}
-{% block description %}{{ customPage.meta_description or site.tagline }}{% endblock %}
-
-{% block content %}
 {# Render the block builder sections if any exist, otherwise fall back to body HTML #}
 {% if customPage.sections and customPage.sections.length %}
   {% for block in customPage.sections %}
@@ -77,4 +72,3 @@ permalink: "/{{ item.lang.code }}/{{ item.page.slug }}/index.html"
     </div>
   </article>
 {% endif %}
-{% endblock %}

@@ -1,0 +1,5 @@
+{#- The order page's extra head tags (its headPartial). The ?t= token opens
+    the order: keep it out of referrers, and give analytics added as custom
+    code a URL without it. -#}
+    <meta name="referrer" content="no-referrer" />
+    <link rel="canonical" href="/{{ lang }}/order.html" />
